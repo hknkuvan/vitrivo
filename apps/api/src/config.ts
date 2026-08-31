@@ -18,7 +18,7 @@ const schema = z.object({
   DATA_RETENTION_DAYS: z.coerce.number().int().positive().default(30),
   RESEND_API_KEY: z.string().optional(),
   PASSWORD_RESET_FROM_EMAIL: z.string().optional(),
-  APP_DEEP_LINK: z.string().default("studioai://reset-password"),
+  APP_DEEP_LINK: z.string().default("vitrivo://reset-password"),
   STORAGE_MODE: z.enum(["auto", "local", "r2"]).default("auto"),
   R2_ACCOUNT_ID: z.string().optional(),
   R2_ACCESS_KEY_ID: z.string().optional(),

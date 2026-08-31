@@ -51,7 +51,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
 
   app.get("/health", (_request, response) => response.json({
     ok: true,
-    service: "aifoto-api",
+    service: "vitrivo-api",
     background_removal: imageService.backgroundRemovalMode(),
     scene_generation: imageService.compositionMode(),
     scene_quality: imageService.compositionMode() === "openai" ? config.OPENAI_IMAGE_QUALITY : "local",

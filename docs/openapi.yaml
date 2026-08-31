@@ -1,6 +1,6 @@
 openapi: 3.0.3
 info:
-  title: AI Ürün Fotoğrafçısı API
+  title: Vitrivo API
   version: 0.1.0
 servers:
   - url: http://localhost:3000/api
@@ -142,4 +142,3 @@ paths:
       summary: App Store işlem doğrulama uç noktası (henüz yapılandırılmadı)
       responses:
         '501': { description: App Store Server API yapılandırması gerekli }
-

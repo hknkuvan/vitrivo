@@ -2,7 +2,7 @@ import Foundation
 import Security
 
 struct TokenStore {
-    private let service = "com.example.aifotografci.auth"
+    private let service = "com.hakankuvan.vitrivo.auth"
     private let account = "access-token"
 
     func read() -> String? {
@@ -40,4 +40,3 @@ struct TokenStore {
         SecItemDelete(query as CFDictionary)
     }
 }
-

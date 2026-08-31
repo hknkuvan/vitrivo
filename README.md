@@ -1,4 +1,4 @@
-# AI Ürün Fotoğrafçısı
+# Vitrivo — AI Ürün Fotoğrafı
 
 Türk butik ve küçük e-ticaret satıcıları için ürün fotoğrafını hazır sahnelere yerleştiren ve Türkçe ilan açıklaması üreten iOS MVP'si.
 
@@ -76,12 +76,12 @@ iOS kaynakları `apps/ios` altındadır. SwiftUI/Xcode yalnızca macOS'ta derlen
 cd apps/ios
 brew install xcodegen
 xcodegen generate
-open AIFotografci.xcodeproj
+open Vitrivo.xcodeproj
 ```
 
 App Store'dan önce değiştirilmesi gereken iki değer:
 
-1. `apps/ios/project.yml` içindeki `com.example.aifotografci` bundle ID
+1. `apps/ios/project.yml` içindeki `com.hakankuvan.vitrivo` bundle ID
 2. `apps/ios/Sources/APIClient.swift` içindeki backend adresi
 
 Fiziksel iPhone ile yerel testte `127.0.0.1`, iPhone'u ifade eder. Windows bilgisayarın aynı Wi-Fi ağındaki IP adresi kullanılmalıdır. Yayında HTTPS zorunludur.

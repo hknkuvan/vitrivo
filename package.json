@@ -1,5 +1,5 @@
 {
-  "name": "ai-urun-fotografcisi",
+  "name": "vitrivo",
   "private": true,
   "workspaces": ["apps/api"],
   "scripts": {
@@ -9,4 +9,3 @@
     "typecheck": "npm run typecheck --workspace @aifoto/api"
   }
 }
-

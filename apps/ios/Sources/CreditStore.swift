@@ -4,9 +4,9 @@ import StoreKit
 final class CreditStore: ObservableObject {
     private let serverVerificationEnabled = false
     static let productIDs = [
-        "com.example.aifotografci.credit.10",
-        "com.example.aifotografci.credit.50",
-        "com.example.aifotografci.credit.200"
+        "com.hakankuvan.vitrivo.credit.10",
+        "com.hakankuvan.vitrivo.credit.50",
+        "com.hakankuvan.vitrivo.credit.200"
     ]
 
     @Published private(set) var products: [Product] = []

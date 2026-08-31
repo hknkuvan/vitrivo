@@ -5,6 +5,5 @@ const config = readConfig();
 const { app } = createApp({ config });
 
 app.listen(config.PORT, () => {
-  console.log(`AI Foto API ${config.PUBLIC_BASE_URL} adresinde hazır.`);
+  console.log(`Vitrivo API ${config.PUBLIC_BASE_URL} adresinde hazır.`);
 });
-

@@ -1,5 +1,5 @@
 ---
-name: Studio AI Visual Systems
+name: Vitrivo Visual Systems
 colors:
   surface: '#fcf8f8'
   surface-dim: '#ddd9d9'

@@ -14,8 +14,8 @@ import {
 } from 'react-native';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://192.168.1.101:3000';
-const TOKEN_KEY = 'studio-ai.access-token';
-const ACTIVE_JOB_KEY = 'studio-ai.active-job';
+const TOKEN_KEY = 'vitrivo.access-token';
+const ACTIVE_JOB_KEY = 'vitrivo.active-job';
 const API_HOST = API_URL.replace(/^https?:\/\//, '').split(':')[0];
 const C = { bg: '#FCF8F8', white: '#FFFFFF', low: '#F6F3F2', high: '#EBE7E7', ink: '#1A1C1E', muted: '#65676B', line: '#C5C6CA', purple: '#712AE2', purpleSoft: '#EADDFF', green: '#009768', greenSoft: '#D9FBE9' };
 
@@ -207,7 +207,7 @@ export default function App() {
 
   async function cacheResult() {
     if (!resultURL || !FileSystem.cacheDirectory) throw new Error('Görsel indirilemedi.');
-    return (await FileSystem.downloadAsync(resultURL, `${FileSystem.cacheDirectory}studio-ai-${Date.now()}.png`)).uri;
+    return (await FileSystem.downloadAsync(resultURL, `${FileSystem.cacheDirectory}vitrivo-${Date.now()}.png`)).uri;
   }
   async function downloadResult() {
     setBusy('Görsel kaydediliyor…');
@@ -298,7 +298,7 @@ function AuthScreen({ busy, onAuthenticate }: { busy: boolean; onAuthenticate: (
 
   const title = mode === 'signup' ? 'Hesap oluştur' : mode === 'forgot' ? 'Şifremi unuttum' : mode === 'reset' ? 'Yeni şifre belirle' : 'Tekrar hoş geldiniz';
   return <SafeAreaView style={s.safe}><StatusBar style="dark" /><KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView contentContainerStyle={s.authPage} keyboardShouldPersistTaps="handled">
-    <View style={s.brand}><Text style={s.brandStar}>✦</Text><Text style={s.brandText}>STUDIO AI</Text></View>
+    <View style={s.brand}><Text style={s.brandStar}>✦</Text><Text style={s.brandText}>VITRIVO</Text></View>
     <Image source={require('./assets/scenes/white-studio.jpg')} style={s.authHero} />
     <Text style={s.authTitle}>{title}</Text>
     <Text style={s.welcomeBody}>{mode === 'forgot' ? 'Şifre yenileme bağlantısını gönderebilmemiz için e-posta adresinizi yazın.' : mode === 'reset' ? 'En az 8 karakterden oluşan yeni şifrenizi belirleyin.' : 'Ürün fotoğraflarınızı profesyonel sahnelere dönüştürün.'}</Text>
@@ -332,7 +332,7 @@ function Processing({ step, message, onCancel }: { step: number; message?: strin
 }
 
 function Shell({ children }: PropsWithChildren) { return <SafeAreaView style={s.safe}><StatusBar style="dark" />{children}</SafeAreaView>; }
-function TopBar({ title, onBack, credits, right }: { title: string; onBack?: () => void; credits?: number; right?: string }) { return <View style={s.topbar}><View style={s.side}>{onBack ? <Pressable style={s.back} onPress={onBack}><Text style={s.arrow}>←</Text><Text style={s.backText}>Geri</Text></Pressable> : <Text style={s.topBrand}>STUDIO AI</Text>}</View><Text style={s.topTitle}>{title}</Text><View style={[s.side, s.sideRight]}>{credits !== undefined && <View style={s.credit}><Text style={s.creditText}>✦ {credits}</Text></View>}{right && <Text style={s.rightText}>{right}</Text>}</View></View>; }
+function TopBar({ title, onBack, credits, right }: { title: string; onBack?: () => void; credits?: number; right?: string }) { return <View style={s.topbar}><View style={s.side}>{onBack ? <Pressable style={s.back} onPress={onBack}><Text style={s.arrow}>←</Text><Text style={s.backText}>Geri</Text></Pressable> : <Text style={s.topBrand}>VITRIVO</Text>}</View><Text style={s.topTitle}>{title}</Text><View style={[s.side, s.sideRight]}>{credits !== undefined && <View style={s.credit}><Text style={s.creditText}>✦ {credits}</Text></View>}{right && <Text style={s.rightText}>{right}</Text>}</View></View>; }
 function SceneCard({ item, selected, onPress }: { item: Scene; selected: boolean; onPress: () => void }) { return <Pressable onPress={onPress} style={[s.card, selected && s.cardSelected]}><View><Image source={item.image} style={s.cardImage} />{selected && <View style={s.check}><Text style={s.checkText}>✓</Text></View>}</View><View style={s.cardCopy}><Text style={s.cardTitle}>{item.title}</Text><Text style={s.cardDesc}>{item.description}</Text></View></Pressable>; }
 function Primary({ title, onPress, disabled, purple }: { title: string; onPress: () => void; disabled?: boolean; purple?: boolean }) { return <Pressable onPress={onPress} disabled={disabled} style={({ pressed }) => [s.primary, purple && s.primaryPurple, disabled && s.disabled, pressed && s.pressed]}><Text style={s.primaryText}>{title}</Text></Pressable>; }
 function Outline({ title, onPress, disabled }: { title: string; onPress: () => void; disabled?: boolean }) { return <Pressable onPress={onPress} disabled={disabled} style={[s.outline, disabled && s.disabled]}><Text style={s.outlineText}>{title}</Text></Pressable>; }

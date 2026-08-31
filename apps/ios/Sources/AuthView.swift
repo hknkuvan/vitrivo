@@ -14,7 +14,7 @@ struct AuthView: View {
                     .font(.system(size: 64, weight: .semibold))
                     .foregroundStyle(.tint)
                 VStack(spacing: 8) {
-                    Text("AI Ürün Fotoğrafçısı").font(.largeTitle.bold()).multilineTextAlignment(.center)
+                    Text("Vitrivo").font(.largeTitle.bold()).multilineTextAlignment(.center)
                     Text("Ürününü yükle, satışa hazır görsel ve açıklaman dakikalar içinde hazır olsun.")
                         .foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
@@ -37,4 +37,3 @@ struct AuthView: View {
         }
     }
 }
-

@@ -17,12 +17,12 @@ export class PasswordResetService {
       headers: {
         Authorization: `Bearer ${this.config.RESEND_API_KEY}`,
         "Content-Type": "application/json",
-        "User-Agent": "studio-ai-api/1.0"
+        "User-Agent": "vitrivo-api/1.0"
       },
       body: JSON.stringify({
         from: this.config.PASSWORD_RESET_FROM_EMAIL,
         to: [email],
-        subject: "Studio AI şifre sıfırlama",
+        subject: "Vitrivo şifre sıfırlama",
         text: `Şifrenizi yenilemek için bu bağlantıyı açın: ${resetUrl}\n\nBu bağlantı 30 dakika geçerlidir.`
       })
     });

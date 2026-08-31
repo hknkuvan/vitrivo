@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct AIFotografciApp: App {
+struct VitrivoApp: App {
     @StateObject private var model = AppModel()
 
     var body: some Scene {
@@ -12,4 +12,3 @@ struct AIFotografciApp: App {
         }
     }
 }
-
