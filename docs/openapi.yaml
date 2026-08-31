@@ -92,7 +92,7 @@ paths:
   /images/compose:
     post:
       security: [{ bearerAuth: [] }]
-      summary: Ürünü seçilen sahneye yerleştirir ve bir kredi tüketir
+      summary: Ürünü hibrit veya perspektif modunda seçilen sahneye yerleştirir
       requestBody:
         required: true
         content:
@@ -103,6 +103,11 @@ paths:
               properties:
                 bg_removed_object_key: { type: string }
                 scene_id: { $ref: '#/components/schemas/SceneId' }
+                mode:
+                  type: string
+                  enum: [hybrid, perspective]
+                  default: hybrid
+                  description: Hibrit mod 1, tam AI perspektif modu 3 kredi tüketir.
       responses:
         '202': { description: Oluşturulan görsel URL'si }
         '402': { description: Kredi yetersiz }

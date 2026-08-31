@@ -82,17 +82,18 @@ describe("MVP API", () => {
     expect(composed.body.processing_mode).toBe("local");
   });
 
-  it("bekleyen işi iptal eder ve harcanan krediyi bir kez iade eder", async () => {
+  it("premium perspektif işinin üç kredisini iptalde bir kez iade eder", async () => {
     const isolated = createApp({ config, startWorker: false });
     const signup = await request(isolated.app).post("/api/auth/signup").send({ email: "cancel@example.com", password: "guclu-sifre" });
     const cancelToken = signup.body.access_token;
-    await request(isolated.app).post("/api/dev/credits").set("Authorization", `Bearer ${cancelToken}`).send({ amount: 1 }).expect(200);
+    await request(isolated.app).post("/api/dev/credits").set("Authorization", `Bearer ${cancelToken}`).send({ amount: 3 }).expect(200);
     const image = await sharp({ create: { width: 20, height: 20, channels: 4, background: "#fff" } }).png().toBuffer();
     const upload = await request(isolated.app).post("/api/images/upload").set("Authorization", `Bearer ${cancelToken}`).attach("image", image, "cancel.png");
-    const compose = await request(isolated.app).post("/api/images/compose").set("Authorization", `Bearer ${cancelToken}`).send({ bg_removed_object_key: upload.body.object_key, scene_id: "white_studio" });
+    const compose = await request(isolated.app).post("/api/images/compose").set("Authorization", `Bearer ${cancelToken}`).send({ bg_removed_object_key: upload.body.object_key, scene_id: "white_studio", mode: "perspective" });
+    expect(compose.body.balance).toBe(0);
     await request(isolated.app).post(`/api/images/${compose.body.job_id}/cancel`).set("Authorization", `Bearer ${cancelToken}`).expect(202);
     const credits = await request(isolated.app).get("/api/credits").set("Authorization", `Bearer ${cancelToken}`);
-    expect(credits.body.balance).toBe(1);
+    expect(credits.body.balance).toBe(3);
     const cancelled = await request(isolated.app).get(`/api/images/${compose.body.job_id}`).set("Authorization", `Bearer ${cancelToken}`);
     expect(cancelled.body.status).toBe("cancelled");
     expect(cancelled.body.credit_refunded).toBe(true);

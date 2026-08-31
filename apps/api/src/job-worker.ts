@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ImageJob } from "./domain.js";
+import type { CompositionStrategy, ImageJob } from "./domain.js";
 import type { ImageService } from "./services/image-service.js";
 import type { Store } from "./store.js";
 
@@ -67,7 +67,8 @@ export class ImageJobWorker {
       }
 
       if (!job.sceneId) throw new Error("Sahne seçimi bulunamadı.");
-      const result = await this.images.compose(job.objectKey, job.sceneId, job.userId);
+      const strategy: CompositionStrategy = job.processingMode === "perspective" ? "perspective" : "hybrid";
+      const result = await this.images.compose(job.objectKey, job.sceneId, job.userId, strategy);
       if ((await this.store.getJob(job.id))?.cancellationRequested) {
         await this.images.delete(result.objectKey);
         return void await this.cancel(job);

@@ -16,7 +16,7 @@ export interface Store {
   consumePasswordResetToken(tokenHash: string): Promise<string | undefined>;
   creditBalance(userId: string): Promise<number>;
   addCredits(userId: string, amount: number): Promise<number>;
-  consumeCredit(userId: string): Promise<boolean>;
+  consumeCredits(userId: string, amount: number): Promise<boolean>;
   registerObject(objectKey: string, userId: string): Promise<void>;
   listObjectsForUser(userId: string): Promise<string[]>;
   ownsObject(objectKey: string, userId: string): Promise<boolean>;
@@ -111,10 +111,10 @@ export class MemoryStore implements Store {
     return balance;
   }
 
-  async consumeCredit(userId: string) {
+  async consumeCredits(userId: string, amount: number) {
     const balance = await this.creditBalance(userId);
-    if (balance < 1) return false;
-    this.credits.set(userId, balance - 1);
+    if (amount < 1 || balance < amount) return false;
+    this.credits.set(userId, balance - amount);
     return true;
   }
 
@@ -292,10 +292,10 @@ export class PostgresStore implements Store {
     return rows[0].credit_balance;
   }
 
-  async consumeCredit(userId: string) {
+  async consumeCredits(userId: string, amount: number) {
     const rows = await this.sql<Array<{ credit_balance: number }>>`
-      update app_users set credit_balance = credit_balance - 1
-      where id = ${userId} and credit_balance >= 1 returning credit_balance
+      update app_users set credit_balance = credit_balance - ${amount}
+      where id = ${userId} and ${amount} >= 1 and credit_balance >= ${amount} returning credit_balance
     `;
     return Boolean(rows[0]);
   }

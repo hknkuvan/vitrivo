@@ -23,7 +23,7 @@ type Screen = 'upload' | 'scene' | 'processing' | 'result' | 'account';
 type AuthMode = 'login' | 'signup' | 'forgot' | 'reset';
 type PickedImage = { uri: string; fileName: string; mimeType: string };
 type Scene = { id: 'white_studio' | 'wood_table' | 'lifestyle_indoor' | 'outdoor'; title: string; description: string; image: ImageSourcePropType };
-type JobStatus = { id: string; status: 'pending' | 'processing' | 'completed' | 'failed' | 'cancelled'; bg_removed_object_key?: string; final_url?: string; processing_mode?: 'photoroom' | 'local-basic' | 'openai' | 'local'; error?: string };
+type JobStatus = { id: string; status: 'pending' | 'processing' | 'completed' | 'failed' | 'cancelled'; bg_removed_object_key?: string; final_url?: string; processing_mode?: 'photoroom' | 'local-basic' | 'hybrid' | 'openai' | 'local'; error?: string };
 type ActiveJob = { stage: 'remove' | 'compose'; jobId: string; sceneId: Scene['id'] };
 
 const scenes: Scene[] = [
@@ -52,7 +52,7 @@ export default function App() {
   const [resultURL, setResultURL] = useState<string>();
   const [showAfter, setShowAfter] = useState(true);
   const [basicMode, setBasicMode] = useState(false);
-  const [compositionMode, setCompositionMode] = useState<'openai' | 'local'>('local');
+  const [compositionMode, setCompositionMode] = useState<'hybrid' | 'openai' | 'local'>('local');
   const [busy, setBusy] = useState<string>();
   const [step, setStep] = useState(0);
   const [activeJobId, setActiveJobId] = useState<string>();
@@ -135,7 +135,7 @@ export default function App() {
       const removed = await waitForJob(removal.job_id, token);
       if (!removed.bg_removed_object_key) throw new Error('Arka plan sonucu alınamadı.');
       setBasicMode(removed.processing_mode === 'local-basic'); setStep(2); setBusy('Ürün sahneye yerleştiriliyor');
-      const composition = await requestJSON<{ job_id: string }>('/api/images/compose', { method: 'POST', body: JSON.stringify({ bg_removed_object_key: removed.bg_removed_object_key, scene_id: scene.id }) }, token);
+      const composition = await requestJSON<{ job_id: string }>('/api/images/compose', { method: 'POST', body: JSON.stringify({ bg_removed_object_key: removed.bg_removed_object_key, scene_id: scene.id, mode: 'hybrid' }) }, token);
       await saveActiveJob({ stage: 'compose', jobId: composition.job_id, sceneId: scene.id });
       const composed = await waitForJob(composition.job_id, token);
       await showCompletedJob(composed, token);
@@ -163,7 +163,7 @@ export default function App() {
     if (!job.final_url) throw new Error('Üretilen görsel bağlantısı alınamadı.');
     setStep(3); setBusy('Gölge ve ışık ayarlanıyor');
     setResultURL(job.final_url.replace('localhost', API_HOST));
-    setCompositionMode(job.processing_mode === 'openai' ? 'openai' : 'local');
+    setCompositionMode(job.processing_mode === 'openai' ? 'openai' : job.processing_mode === 'hybrid' ? 'hybrid' : 'local');
     setCredits((await requestJSON<{ balance: number }>('/api/credits', {}, authToken)).balance);
     setShowAfter(true); setScreen('result'); setActiveJobId(undefined);
     await SecureStore.deleteItemAsync(ACTIVE_JOB_KEY);
@@ -180,7 +180,7 @@ export default function App() {
       if (active.stage === 'compose') return void await showCompletedJob(current, authToken);
       if (!current.bg_removed_object_key) throw new Error('Arka plan sonucu alınamadı.');
       setBasicMode(current.processing_mode === 'local-basic'); setStep(2); setBusy('Ürün sahneye yerleştiriliyor');
-      const composition = await requestJSON<{ job_id: string }>('/api/images/compose', { method: 'POST', body: JSON.stringify({ bg_removed_object_key: current.bg_removed_object_key, scene_id: active.sceneId }) }, authToken);
+      const composition = await requestJSON<{ job_id: string }>('/api/images/compose', { method: 'POST', body: JSON.stringify({ bg_removed_object_key: current.bg_removed_object_key, scene_id: active.sceneId, mode: 'hybrid' }) }, authToken);
       await saveActiveJob({ stage: 'compose', jobId: composition.job_id, sceneId: active.sceneId });
       await showCompletedJob(await waitForJob(composition.job_id, authToken), authToken);
     } catch (error) {
@@ -263,7 +263,7 @@ export default function App() {
         <View style={s.resultFrame}>{(showAfter ? resultURL : image?.uri) && <Image source={{ uri: showAfter ? resultURL : image?.uri }} style={s.resultImage} />}
           <View style={s.toggle}><Toggle label="Önce" active={!showAfter} onPress={() => setShowAfter(false)} /><Toggle label="Sonra" active={showAfter} onPress={() => setShowAfter(true)} /></View>
         </View>
-        <View style={s.resultPanel}><View style={s.resultHeading}><View><Text style={s.headlineNoPad}>Görseliniz Hazır</Text><Text style={s.resultMeta}>✦ {scene.title} · {compositionMode === 'openai' ? 'AI sahne' : 'Hızlı sahne'} · 1 kredi</Text></View><View style={s.ready}><Text style={s.readyText}>HAZIR ✓</Text></View></View>
+        <View style={s.resultPanel}><View style={s.resultHeading}><View><Text style={s.headlineNoPad}>Görseliniz Hazır</Text><Text style={s.resultMeta}>✦ {scene.title} · {compositionMode === 'openai' ? 'Perspektif AI' : compositionMode === 'hybrid' ? 'Hibrit stüdyo' : 'Hızlı sahne'} · 1 kredi</Text></View><View style={s.ready}><Text style={s.readyText}>HAZIR ✓</Text></View></View>
           {basicMode && <Text style={s.warning}>Temel silme modu kullanıldı. Düz ve tek renkli fonlarda en iyi sonucu verir.</Text>}
           <View style={s.actions}><Outline title="↓  İndir" onPress={downloadResult} disabled={Boolean(busy)} /><Outline title="↗  Paylaş" onPress={shareResult} disabled={Boolean(busy)} /></View>
           <Pressable style={s.aiButton} onPress={() => setCopyOpen((x) => !x)}><Text style={s.aiText}>✦  Satış Açıklaması Oluştur</Text></Pressable>

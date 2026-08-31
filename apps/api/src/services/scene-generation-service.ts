@@ -2,7 +2,7 @@ import sharp from "sharp";
 import type { AppConfig } from "../config.js";
 import type { SceneId } from "../domain.js";
 
-export type CompositionMode = "openai" | "local";
+export type CompositionMode = "hybrid" | "openai" | "local";
 
 export class SceneGenerationError extends Error {
   constructor(
@@ -21,6 +21,13 @@ const scenePrompts: Record<SceneId, string> = {
   outdoor: "Place the product in a refined outdoor editorial setting on a pale stone surface, with natural daylight, subtle greenery in soft bokeh, fresh colors, and a realistic grounded shadow."
 };
 
+const emptyScenePrompts: Record<SceneId, string> = {
+  white_studio: "An empty seamless warm-white professional photo studio with a subtle light-gray floor sweep and large softbox lighting.",
+  wood_table: "An empty premium warm oak tabletop in a refined artisan studio, with soft directional window light and a neutral blurred wall.",
+  lifestyle_indoor: "An empty product display surface in an elegant minimal contemporary interior with warm neutral materials, soft daylight, and shallow depth of field.",
+  outdoor: "An empty pale stone product pedestal in a refined outdoor editorial setting with natural daylight and subtle greenery in soft bokeh."
+};
+
 export class SceneGenerationService {
   constructor(
     private readonly config: AppConfig,
@@ -30,17 +37,37 @@ export class SceneGenerationService {
   activeMode(): CompositionMode {
     if (this.config.IMAGE_COMPOSITION_MODE === "local") return "local";
     if (this.config.IMAGE_COMPOSITION_MODE === "openai") return "openai";
-    return this.config.OPENAI_API_KEY ? "openai" : "local";
+    if (this.config.IMAGE_COMPOSITION_MODE === "hybrid") return "hybrid";
+    return this.config.OPENAI_API_KEY ? "hybrid" : "local";
+  }
+
+  async generateBackground(sceneId: SceneId) {
+    this.assertConfigured();
+    const prompt = [
+      "Create one photorealistic premium ecommerce background plate with no product and no foreground subject.",
+      emptyScenePrompts[sceneId],
+      "Keep the central 65 percent of the frame empty and visually calm so a real isolated product can be composited there later.",
+      "Use believable perspective, a clear horizontal support surface around the lower third, coherent studio lighting, and natural depth.",
+      "Do not include products, people, hands, text, logos, packaging, floating objects, borders, collage, watermark, or UI. Square composition."
+    ].join(" ");
+
+    const response = await this.request("https://api.openai.com/v1/images/generations", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${this.config.OPENAI_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: this.config.OPENAI_IMAGE_MODEL,
+        prompt,
+        quality: this.config.OPENAI_BACKGROUND_QUALITY,
+        size: "1024x1024",
+        output_format: "png"
+      }),
+      signal: AbortSignal.timeout(180_000)
+    });
+    return this.readImage(response);
   }
 
   async generate(product: Buffer, sceneId: SceneId) {
-    if (!this.config.OPENAI_API_KEY) {
-      throw new SceneGenerationError(
-        "Yapay zekâ sahne üretimi seçili ancak OpenAI API anahtarı yapılandırılmamış.",
-        503,
-        "IMAGE_PROVIDER_NOT_CONFIGURED"
-      );
-    }
+    this.assertConfigured();
 
     const normalizedProduct = await sharp(product)
       .rotate()
@@ -64,14 +91,29 @@ export class SceneGenerationService {
     form.append("size", "1024x1024");
     form.append("output_format", "png");
 
-    let response: Response;
+    const response = await this.request("https://api.openai.com/v1/images/edits", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${this.config.OPENAI_API_KEY}` },
+      body: form,
+      signal: AbortSignal.timeout(180_000)
+    });
+
+    return this.readImage(response);
+  }
+
+  private assertConfigured() {
+    if (!this.config.OPENAI_API_KEY) {
+      throw new SceneGenerationError(
+        "Yapay zekâ sahne üretimi seçili ancak OpenAI API anahtarı yapılandırılmamış.",
+        503,
+        "IMAGE_PROVIDER_NOT_CONFIGURED"
+      );
+    }
+  }
+
+  private async request(url: string, init: RequestInit) {
     try {
-      response = await this.fetchImpl("https://api.openai.com/v1/images/edits", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${this.config.OPENAI_API_KEY}` },
-        body: form,
-        signal: AbortSignal.timeout(180_000)
-      });
+      return await this.fetchImpl(url, init);
     } catch (error) {
       throw new SceneGenerationError(
         error instanceof Error && error.name === "TimeoutError"
@@ -81,7 +123,9 @@ export class SceneGenerationService {
         "IMAGE_PROVIDER_UNAVAILABLE"
       );
     }
+  }
 
+  private async readImage(response: Response) {
     if (!response.ok) {
       const providerMessage = await extractProviderMessage(response);
       const authFailure = response.status === 401 || response.status === 403;

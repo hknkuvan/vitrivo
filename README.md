@@ -43,8 +43,12 @@ npm audit --omit=dev
 `apps/api/.env` dosyası hazırdır. Karmaşık arka planları kaliteli silmek için yalnızca sunucu tarafındaki
 `PHOTOROOM_API_KEY` alanını doldurun; `BACKGROUND_REMOVAL_MODE=auto` anahtarı otomatik algılar.
 `OPENAI_API_KEY` Türkçe ilan metnini yapay zekâyla üretmek için isteğe bağlıdır; boşken yerel şablon çalışır.
-Anahtar bulunduğunda sahneler varsayılan olarak `gpt-image-2` ve `medium` kaliteyle üretilir. Ücretsiz hızlı
-kompozisyona dönmek için `IMAGE_COMPOSITION_MODE=local` kullanılabilir.
+Anahtar bulunduğunda standart üretim hibrit çalışır: `gpt-image-2` yalnızca düşük maliyetli arka planı
+üretir, gerçek ürün kesiti gölgeyle birlikte sahneye kodla yerleştirilir. `POST /api/images/compose`
+isteğinde `mode=hybrid` 1 kredi, `mode=perspective` tam AI düzenlemesi 3 kredi kullanır.
+Tam AI kalitesi `OPENAI_IMAGE_QUALITY=medium`, hibrit arka plan kalitesi
+`OPENAI_BACKGROUND_QUALITY=low` ile ayarlanır. Ücretsiz yerel kompozisyona dönmek için
+`IMAGE_COMPOSITION_MODE=local` kullanılabilir.
 Anahtarları mobil uygulamanın içine, sohbete veya Git'e koymayın.
 
 ## Supabase veritabanını bağlama

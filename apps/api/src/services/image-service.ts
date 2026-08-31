@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import type { AppConfig } from "../config.js";
-import type { SceneId } from "../domain.js";
+import type { CompositionStrategy, SceneId } from "../domain.js";
 import { BackgroundRemovalService } from "./background-removal-service.js";
+import { HybridCompositionService } from "./hybrid-composition-service.js";
 import { SceneGenerationService } from "./scene-generation-service.js";
 import { createObjectStorage, type ObjectStorage } from "./object-storage.js";
 
@@ -16,7 +17,9 @@ const sceneBackgrounds: Record<SceneId, string> = {
 export class ImageService {
   private readonly backgroundRemoval: BackgroundRemovalService;
   private readonly sceneGeneration: SceneGenerationService;
+  private readonly hybridComposition = new HybridCompositionService();
   private readonly storage: ObjectStorage;
+  private readonly backgroundRequests = new Map<SceneId, Promise<Buffer>>();
 
   constructor(
     private readonly config: AppConfig,
@@ -66,13 +69,22 @@ export class ImageService {
     return { objectKey: outputKey, mode: result.mode, qualityNotice: result.qualityNotice };
   }
 
-  async compose(objectKey: string, sceneId: SceneId, userId = "anonymous") {
+  async compose(objectKey: string, sceneId: SceneId, userId = "anonymous", strategy: CompositionStrategy = "hybrid") {
     const input = await this.storage.get(objectKey);
-    if (this.sceneGeneration.activeMode() === "openai") {
+    const activeMode = this.sceneGeneration.activeMode();
+    if (activeMode !== "local" && (strategy === "perspective" || activeMode === "openai")) {
       const generated = await this.sceneGeneration.generate(input, sceneId);
       const outputKey = this.objectKey(userId, `${randomUUID()}-${sceneId}-ai.png`);
       await this.storage.put(outputKey, generated, "image/png");
       return { objectKey: outputKey, mode: "openai" as const };
+    }
+
+    if (activeMode === "hybrid") {
+      const background = await this.hybridBackground(sceneId);
+      const output = await this.hybridComposition.compose(input, background, sceneId);
+      const outputKey = this.objectKey(userId, `${randomUUID()}-${sceneId}-hybrid.png`);
+      await this.storage.put(outputKey, output, "image/png");
+      return { objectKey: outputKey, mode: "hybrid" as const };
     }
 
     const outputKey = this.objectKey(userId, `${randomUUID()}-${sceneId}.jpg`);
@@ -98,6 +110,22 @@ export class ImageService {
       ])
       .jpeg({ quality: 90 })
       .toBuffer();
+  }
+
+  private async hybridBackground(sceneId: SceneId) {
+    const cacheKey = `system/scenes/hybrid-v1-${this.config.OPENAI_IMAGE_MODEL}-${this.config.OPENAI_BACKGROUND_QUALITY}-${sceneId}.png`;
+    try {
+      return await this.storage.get(cacheKey);
+    } catch {
+      const pending = this.backgroundRequests.get(sceneId);
+      if (pending) return pending;
+      const request = this.sceneGeneration.generateBackground(sceneId).then(async (background) => {
+        await this.storage.put(cacheKey, background, "image/png");
+        return background;
+      }).finally(() => this.backgroundRequests.delete(sceneId));
+      this.backgroundRequests.set(sceneId, request);
+      return request;
+    }
   }
 
   publicUrl(objectKey: string) {

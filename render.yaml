@@ -30,8 +30,10 @@ services:
         value: studio-ai-images
       - key: OPENAI_IMAGE_QUALITY
         value: medium
+      - key: OPENAI_BACKGROUND_QUALITY
+        value: low
       - key: IMAGE_COMPOSITION_MODE
-        value: auto
+        value: hybrid
       - key: BACKGROUND_REMOVAL_MODE
         value: auto
       - key: DATA_RETENTION_DAYS

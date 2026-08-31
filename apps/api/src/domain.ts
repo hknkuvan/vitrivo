@@ -1,5 +1,6 @@
 export const sceneIds = ["white_studio", "wood_table", "lifestyle_indoor", "outdoor"] as const;
 export type SceneId = (typeof sceneIds)[number];
+export type CompositionStrategy = "hybrid" | "perspective";
 
 export type User = {
   id: string;
