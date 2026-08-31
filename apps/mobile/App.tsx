@@ -13,7 +13,7 @@ import {
   Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 
-const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://192.168.1.101:3000';
+const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'https://vitrivo-api.onrender.com';
 const TOKEN_KEY = 'vitrivo.access-token';
 const ACTIVE_JOB_KEY = 'vitrivo.active-job';
 const API_HOST = API_URL.replace(/^https?:\/\//, '').split(':')[0];

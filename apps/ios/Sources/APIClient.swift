@@ -14,7 +14,7 @@ enum APIClientError: LocalizedError {
 
 actor APIClient {
     // Fiziksel iPhone'da localhost bilgisayarı göstermez. Burayı bilgisayarın yerel IP adresiyle değiştirin.
-    static let shared = APIClient(baseURL: URL(string: "http://127.0.0.1:3000")!)
+    static let shared = APIClient(baseURL: URL(string: "https://vitrivo-api.onrender.com")!)
     private let baseURL: URL
     private let session: URLSession
 

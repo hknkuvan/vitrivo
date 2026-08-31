@@ -2,6 +2,8 @@
 
 Türk butik ve küçük e-ticaret satıcıları için ürün fotoğrafını hazır sahnelere yerleştiren ve Türkçe ilan açıklaması üreten iOS MVP'si.
 
+Üretim API adresi: `https://vitrivo-api.onrender.com`
+
 ## Şu an çalışanlar
 
 - E-posta/şifre ile kayıt ve giriş, JWT oturumu
@@ -82,7 +84,7 @@ open Vitrivo.xcodeproj
 App Store'dan önce değiştirilmesi gereken iki değer:
 
 1. `apps/ios/project.yml` içindeki `com.hakankuvan.vitrivo` bundle ID
-2. `apps/ios/Sources/APIClient.swift` içindeki backend adresi
+2. `apps/ios/Sources/APIClient.swift` içindeki üretim backend adresi
 
 Fiziksel iPhone ile yerel testte `127.0.0.1`, iPhone'u ifade eder. Windows bilgisayarın aynı Wi-Fi ağındaki IP adresi kullanılmalıdır. Yayında HTTPS zorunludur.
 
