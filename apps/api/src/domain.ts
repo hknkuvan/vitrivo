@@ -8,7 +8,27 @@ export type AngleVariant = (typeof angleVariants)[number];
 export type User = {
   id: string;
   email: string;
-  passwordHash: string;
+  passwordHash?: string;
+  emailVerifiedAt?: string;
+  createdAt: string;
+};
+
+export type AuthProvider = "apple" | "google";
+
+export type AuthIdentity = {
+  provider: AuthProvider;
+  providerSubject: string;
+  userId: string;
+  providerEmail?: string;
+  createdAt: string;
+  lastLoginAt: string;
+};
+
+export type EmailVerificationToken = {
+  id: string;
+  userId: string;
+  tokenHash: string;
+  expiresAt: string;
   createdAt: string;
 };
 

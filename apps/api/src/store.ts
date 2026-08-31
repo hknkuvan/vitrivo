@@ -1,12 +1,17 @@
 import postgres, { type Sql } from "postgres";
 import type { AppConfig } from "./config.js";
-import type { AuthSession, ImageJob, PasswordResetToken, User } from "./domain.js";
+import type { AuthIdentity, AuthProvider, AuthSession, EmailVerificationToken, ImageJob, PasswordResetToken, User } from "./domain.js";
 
 export interface Store {
   createUser(user: User): Promise<void>;
   findUserByEmail(email: string): Promise<User | undefined>;
   findUserById(userId: string): Promise<User | undefined>;
   updatePassword(userId: string, passwordHash: string): Promise<void>;
+  markEmailVerified(userId: string): Promise<void>;
+  findAuthIdentity(provider: AuthProvider, providerSubject: string): Promise<AuthIdentity | undefined>;
+  linkAuthIdentity(identity: AuthIdentity): Promise<void>;
+  touchAuthIdentity(provider: AuthProvider, providerSubject: string): Promise<void>;
+  listAuthProviders(userId: string): Promise<AuthProvider[]>;
   deleteUser(userId: string): Promise<void>;
   createSession(session: AuthSession): Promise<void>;
   isSessionActive(sessionId: string, userId: string): Promise<boolean>;
@@ -14,6 +19,8 @@ export interface Store {
   revokeAllSessions(userId: string): Promise<void>;
   createPasswordResetToken(token: PasswordResetToken): Promise<void>;
   consumePasswordResetToken(tokenHash: string): Promise<string | undefined>;
+  createEmailVerificationToken(token: EmailVerificationToken): Promise<void>;
+  consumeEmailVerificationToken(tokenHash: string): Promise<string | undefined>;
   creditBalance(userId: string): Promise<number>;
   addCredits(userId: string, amount: number): Promise<number>;
   consumeCredits(userId: string, amount: number): Promise<boolean>;
@@ -36,6 +43,8 @@ export class MemoryStore implements Store {
   private readonly objectOwners = new Map<string, string>();
   private readonly sessions = new Map<string, AuthSession & { revokedAt?: string }>();
   private readonly passwordResetTokens = new Map<string, PasswordResetToken & { usedAt?: string }>();
+  private readonly emailVerificationTokens = new Map<string, EmailVerificationToken & { usedAt?: string }>();
+  private readonly authIdentities = new Map<string, AuthIdentity>();
 
   async createUser(user: User) {
     this.users.set(user.id, user);
@@ -58,6 +67,30 @@ export class MemoryStore implements Store {
     this.users.set(userId, { ...user, passwordHash });
   }
 
+  async markEmailVerified(userId: string) {
+    const user = this.users.get(userId);
+    if (!user) throw new Error("Kullanıcı bulunamadı.");
+    this.users.set(userId, { ...user, emailVerifiedAt: user.emailVerifiedAt ?? new Date().toISOString() });
+  }
+
+  async findAuthIdentity(provider: AuthProvider, providerSubject: string) {
+    return this.authIdentities.get(`${provider}:${providerSubject}`);
+  }
+
+  async linkAuthIdentity(identity: AuthIdentity) {
+    this.authIdentities.set(`${identity.provider}:${identity.providerSubject}`, identity);
+  }
+
+  async touchAuthIdentity(provider: AuthProvider, providerSubject: string) {
+    const key = `${provider}:${providerSubject}`;
+    const identity = this.authIdentities.get(key);
+    if (identity) this.authIdentities.set(key, { ...identity, lastLoginAt: new Date().toISOString() });
+  }
+
+  async listAuthProviders(userId: string) {
+    return [...this.authIdentities.values()].filter((identity) => identity.userId === userId).map((identity) => identity.provider);
+  }
+
   async deleteUser(userId: string) {
     const user = this.users.get(userId);
     if (!user) return;
@@ -66,6 +99,8 @@ export class MemoryStore implements Store {
     this.credits.delete(userId);
     for (const [id, session] of this.sessions) if (session.userId === userId) this.sessions.delete(id);
     for (const [hash, token] of this.passwordResetTokens) if (token.userId === userId) this.passwordResetTokens.delete(hash);
+    for (const [hash, token] of this.emailVerificationTokens) if (token.userId === userId) this.emailVerificationTokens.delete(hash);
+    for (const [key, identity] of this.authIdentities) if (identity.userId === userId) this.authIdentities.delete(key);
     for (const [id, job] of this.jobs) if (job.userId === userId) this.jobs.delete(id);
     for (const [key, owner] of this.objectOwners) if (owner === userId) this.objectOwners.delete(key);
   }
@@ -98,6 +133,20 @@ export class MemoryStore implements Store {
     const token = this.passwordResetTokens.get(tokenHash);
     if (!token || token.usedAt || new Date(token.expiresAt) <= new Date()) return undefined;
     this.passwordResetTokens.set(tokenHash, { ...token, usedAt: new Date().toISOString() });
+    return token.userId;
+  }
+
+  async createEmailVerificationToken(token: EmailVerificationToken) {
+    for (const [hash, existing] of this.emailVerificationTokens) {
+      if (existing.userId === token.userId && !existing.usedAt) this.emailVerificationTokens.set(hash, { ...existing, usedAt: new Date().toISOString() });
+    }
+    this.emailVerificationTokens.set(token.tokenHash, token);
+  }
+
+  async consumeEmailVerificationToken(tokenHash: string) {
+    const token = this.emailVerificationTokens.get(tokenHash);
+    if (!token || token.usedAt || new Date(token.expiresAt) <= new Date()) return undefined;
+    this.emailVerificationTokens.set(tokenHash, { ...token, usedAt: new Date().toISOString() });
     return token.userId;
   }
 
@@ -173,7 +222,8 @@ export class MemoryStore implements Store {
   }
 }
 
-type UserRow = { id: string; email: string; password_hash: string; created_at: Date | string };
+type UserRow = { id: string; email: string; password_hash: string | null; email_verified_at: Date | string | null; created_at: Date | string };
+type AuthIdentityRow = { provider: AuthProvider; provider_subject: string; user_id: string; provider_email: string | null; created_at: Date | string; last_login_at: Date | string };
 type JobRow = {
   id: string;
   user_id: string;
@@ -202,27 +252,57 @@ export class PostgresStore implements Store {
 
   async createUser(user: User) {
     await this.sql`
-      insert into app_users (id, email, password_hash, credit_balance, created_at)
-      values (${user.id}, ${user.email}, ${user.passwordHash}, 0, ${user.createdAt})
+      insert into app_users (id, email, password_hash, email_verified_at, credit_balance, created_at)
+      values (${user.id}, ${user.email}, ${user.passwordHash ?? null}, ${user.emailVerifiedAt ?? null}, 0, ${user.createdAt})
     `;
   }
 
   async findUserByEmail(email: string) {
     const rows = await this.sql<UserRow[]>`
-      select id, email, password_hash, created_at from app_users where email = ${email} limit 1
+      select id, email, password_hash, email_verified_at, created_at from app_users where email = ${email} limit 1
     `;
     return rows[0] ? mapUser(rows[0]) : undefined;
   }
 
   async findUserById(userId: string) {
     const rows = await this.sql<UserRow[]>`
-      select id, email, password_hash, created_at from app_users where id = ${userId} limit 1
+      select id, email, password_hash, email_verified_at, created_at from app_users where id = ${userId} limit 1
     `;
     return rows[0] ? mapUser(rows[0]) : undefined;
   }
 
   async updatePassword(userId: string, passwordHash: string) {
     await this.sql`update app_users set password_hash = ${passwordHash} where id = ${userId}`;
+  }
+
+  async markEmailVerified(userId: string) {
+    await this.sql`update app_users set email_verified_at = coalesce(email_verified_at, now()) where id = ${userId}`;
+  }
+
+  async findAuthIdentity(provider: AuthProvider, providerSubject: string) {
+    const rows = await this.sql<AuthIdentityRow[]>`
+      select provider, provider_subject, user_id, provider_email, created_at, last_login_at
+      from auth_identities where provider = ${provider} and provider_subject = ${providerSubject} limit 1
+    `;
+    const row = rows[0];
+    return row ? { provider: row.provider, providerSubject: row.provider_subject, userId: row.user_id, providerEmail: row.provider_email ?? undefined, createdAt: new Date(row.created_at).toISOString(), lastLoginAt: new Date(row.last_login_at).toISOString() } : undefined;
+  }
+
+  async linkAuthIdentity(identity: AuthIdentity) {
+    await this.sql`
+      insert into auth_identities (provider, provider_subject, user_id, provider_email, created_at, last_login_at)
+      values (${identity.provider}, ${identity.providerSubject}, ${identity.userId}, ${identity.providerEmail ?? null}, ${identity.createdAt}, ${identity.lastLoginAt})
+      on conflict (provider, provider_subject) do update set last_login_at = excluded.last_login_at
+    `;
+  }
+
+  async touchAuthIdentity(provider: AuthProvider, providerSubject: string) {
+    await this.sql`update auth_identities set last_login_at = now() where provider = ${provider} and provider_subject = ${providerSubject}`;
+  }
+
+  async listAuthProviders(userId: string) {
+    const rows = await this.sql<Array<{ provider: AuthProvider }>>`select provider from auth_identities where user_id = ${userId} order by provider`;
+    return rows.map((row) => row.provider);
   }
 
   async deleteUser(userId: string) {
@@ -270,6 +350,25 @@ export class PostgresStore implements Store {
   async consumePasswordResetToken(tokenHash: string) {
     const rows = await this.sql<Array<{ user_id: string }>>`
       update password_reset_tokens set used_at = now()
+      where token_hash = ${tokenHash} and used_at is null and expires_at > now()
+      returning user_id
+    `;
+    return rows[0]?.user_id;
+  }
+
+  async createEmailVerificationToken(token: EmailVerificationToken) {
+    await this.sql.begin(async (sql) => {
+      await sql`update email_verification_tokens set used_at = now() where user_id = ${token.userId} and used_at is null`;
+      await sql`
+        insert into email_verification_tokens (id, user_id, token_hash, expires_at, created_at)
+        values (${token.id}, ${token.userId}, ${token.tokenHash}, ${token.expiresAt}, ${token.createdAt})
+      `;
+    });
+  }
+
+  async consumeEmailVerificationToken(tokenHash: string) {
+    const rows = await this.sql<Array<{ user_id: string }>>`
+      update email_verification_tokens set used_at = now()
       where token_hash = ${tokenHash} and used_at is null and expires_at > now()
       returning user_id
     `;
@@ -427,7 +526,7 @@ export function createStore(config: AppConfig): Store {
 }
 
 function mapUser(row: UserRow): User {
-  return { id: row.id, email: row.email, passwordHash: row.password_hash, createdAt: new Date(row.created_at).toISOString() };
+  return { id: row.id, email: row.email, passwordHash: row.password_hash ?? undefined, emailVerifiedAt: row.email_verified_at ? new Date(row.email_verified_at).toISOString() : undefined, createdAt: new Date(row.created_at).toISOString() };
 }
 
 function mapJob(row: JobRow): ImageJob {

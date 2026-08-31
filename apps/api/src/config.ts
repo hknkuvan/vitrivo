@@ -25,6 +25,9 @@ const schema = z.object({
   RESEND_API_KEY: z.string().optional(),
   PASSWORD_RESET_FROM_EMAIL: z.string().optional(),
   APP_DEEP_LINK: z.string().default("vitrivo://reset-password"),
+  APP_UNIVERSAL_LINK: z.string().url().optional(),
+  APPLE_CLIENT_ID: z.string().min(3).optional(),
+  GOOGLE_CLIENT_IDS: z.string().default(""),
   STORAGE_MODE: z.enum(["auto", "local", "r2"]).default("auto"),
   R2_ACCOUNT_ID: z.string().optional(),
   R2_ACCESS_KEY_ID: z.string().optional(),
@@ -35,6 +38,10 @@ const schema = z.object({
   GLOBAL_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(10).max(10000).default(120),
   AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(3).max(1000).default(10),
   AI_JOB_LIMIT_PER_DAY: z.coerce.number().int().min(1).max(10000).default(100)
+}).superRefine((value, context) => {
+  if (value.NODE_ENV === "production" && (value.JWT_SECRET === "development-secret-change-me" || value.JWT_SECRET.length < 32)) {
+    context.addIssue({ code: "custom", path: ["JWT_SECRET"], message: "Production JWT_SECRET en az 32 karakterlik rastgele bir değer olmalıdır." });
+  }
 });
 
 export type AppConfig = z.infer<typeof schema>;

@@ -6,7 +6,9 @@ Türk butik ve küçük e-ticaret satıcıları için ürün fotoğrafını haz�
 
 ## Şu an çalışanlar
 
-- E-posta/şifre ile kayıt ve giriş, JWT oturumu
+- E-posta doğrulamalı e-posta/şifre kaydı, şifre sıfırlama ve JWT oturumu
+- Apple ile Giriş ve Google ile Giriş; sağlayıcı token'ları sunucuda imza, issuer, audience ve nonce kontrollerinden geçer
+- Şifreli ve sosyal hesaplarda yeniden kimlik doğrulamalı hesap/veri silme
 - Supabase PostgreSQL varsa kalıcı kullanıcı, kredi, görsel sahipliği ve işlem kayıtları
 - Kredi bakiyesi ve geliştirme ortamında test kredisi
 - JPEG/PNG yükleme (12 MB sınırı)
@@ -19,7 +21,7 @@ Türk butik ve küçük e-ticaret satıcıları için ürün fotoğrafını haz�
 - Beyaz stüdyo, ahşap masa, ev yaşamı ve açık hava kompozisyonları
 - OpenAI `gpt-image-2` veya Azure `MAI-Image-2.5-Flash` ile açı, perspektif, ışık ve gölge uyumlu üretken sahneler
 - OpenAI API anahtarı varsa `gpt-4.1-mini` ile, yoksa yerel şablonla Türkçe açıklama
-- SwiftUI kayıt, stüdyo, sonuç, paylaşım ve kredi paketi ekranları
+- Expo/React Native kayıt, stüdyo, sonuç, paylaşım ve kredi paketi ekranları
 - StoreKit ürün kataloğu iskeleti (gerçek ödeme güvenli sunucu doğrulaması tamamlanana kadar kapalı)
 - Keychain'de oturum saklama
 
@@ -70,6 +72,23 @@ kaynağın `services.ai.azure.com` kök adresiyle verilmelidir. `auto` modu bu �
 doluysa Azure MAI'yi, değilse OpenAI'yi seçer.
 Anahtarları mobil uygulamanın içine, sohbete veya Git'e koymayın.
 
+## Üyelik ve sosyal giriş ayarları
+
+E-posta doğrulama ve şifre sıfırlama için Render'da `RESEND_API_KEY` ile doğrulanmış bir
+`PASSWORD_RESET_FROM_EMAIL` tanımlanır. Uygulama bağlantıları varsayılan olarak
+`vitrivo://verify-email` ve `vitrivo://reset-password` şemalarını kullanır. Bir alan adı ve
+Apple Associated Domains dosyası yayınlandıktan sonra `APP_UNIVERSAL_LINK` HTTPS adresiyle değiştirilebilir.
+
+Apple için App Store Connect/Developer portalında `com.hakankuvan.vitrivo` App ID'sinde
+Sign in with Apple yeteneği açılır ve Render'daki `APPLE_CLIENT_ID` aynı bundle ID olur.
+
+Google Cloud Console'da bir Web OAuth istemcisi ile bir iOS OAuth istemcisi oluşturulur.
+Render `GOOGLE_CLIENT_IDS` alanına iki Client ID virgülle ayrılarak, `apps/mobile/.env`
+dosyasına `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`, `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` ve ters
+çevrilmiş `GOOGLE_IOS_URL_SCHEME` yazılır. Google native modülü Expo Go'da bulunmadığı için
+bu akış EAS development build veya TestFlight build'iyle denenmelidir. Gizli anahtar gerekmez;
+OAuth Client ID değerleri gizli değildir, fakat sunucu yalnızca izin verilen audience değerlerini kabul eder.
+
 ## Supabase veritabanını bağlama
 
 1. Supabase Dashboard'da bir proje oluşturun.
@@ -95,27 +114,25 @@ npm run qa:background --workspace @aifoto/api
 
 ## iOS uygulamasını açma
 
-iOS kaynakları `apps/ios` altındadır. SwiftUI/Xcode yalnızca macOS'ta derlenebildiğinden proje dosyası bir Mac veya bulut Mac üzerinde üretilir:
+Mobil uygulama `apps/mobile` altındaki Expo SDK 54 projesidir. E-posta akışı Expo Go'da
+görülebilir; Apple ve Google native girişleri için EAS development build gerekir:
 
-```bash
-cd apps/ios
-brew install xcodegen
-xcodegen generate
-open Vitrivo.xcodeproj
+```powershell
+Copy-Item apps/mobile/.env.example apps/mobile/.env
+cd apps/mobile
+npm install
+npx eas build --profile development --platform ios
 ```
 
-App Store'dan önce değiştirilmesi gereken iki değer:
-
-1. `apps/ios/project.yml` içindeki `com.hakankuvan.vitrivo` bundle ID
-2. `apps/ios/Sources/APIClient.swift` içindeki üretim backend adresi
-
-Fiziksel iPhone ile yerel testte `127.0.0.1`, iPhone'u ifade eder. Windows bilgisayarın aynı Wi-Fi ağındaki IP adresi kullanılmalıdır. Yayında HTTPS zorunludur.
+Windows'tan EAS bulut derlemesi kullanılabildiği için yerel Mac zorunlu değildir. Fiziksel
+iPhone ile yerel API testinde `127.0.0.1` yerine Windows bilgisayarın aynı Wi-Fi ağındaki IP
+adresi kullanılmalıdır. Yayında HTTPS zorunludur.
 
 ## Kritik üretim işleri
 
 Bu sürüm geliştirme için çalışan dikey dilimdir. App Store'a gönderilmeden önce:
 
-- Yerel kullanıcı sistemi için e-posta doğrulama, şifre sıfırlama ve hesap silme akışları tamamlanmalı.
+- Apple/Google gerçek cihaz oturumları ve e-posta teslimatı production kimlik bilgileriyle uçtan uca doğrulanmalı.
 - Yerel dosya servisi Cloudflare R2/S3 ve süreli URL'lerle değiştirilmeli.
 - App Store Server API ile imzalı işlem doğrulaması ve tekrar-kredi engeli tamamlanmalı.
 - Gizlilik politikası, kullanım koşulları ve uygulama içinden veri/hesap silme eklenmeli.
@@ -126,6 +143,6 @@ Bu sürüm geliştirme için çalışan dikey dilimdir. App Store'a gönderilmed
 
 ```text
 apps/api   Node.js + TypeScript API
-apps/ios   SwiftUI istemci ve XcodeGen tanımı
+apps/mobile Expo/React Native iOS istemcisi
 docs       API sözleşmesi ve uygulama notları
 ```

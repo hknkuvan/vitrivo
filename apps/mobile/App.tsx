@@ -1,8 +1,11 @@
 import { Manrope_400Regular, Manrope_600SemiBold, Manrope_700Bold } from '@expo-google-fonts/manrope';
 import { PlusJakartaSans_600SemiBold, PlusJakartaSans_700Bold } from '@expo-google-fonts/plus-jakarta-sans';
 import { useFonts } from 'expo-font';
+import * as AppleAuthentication from 'expo-apple-authentication';
+import * as Crypto from 'expo-crypto';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as ImagePicker from 'expo-image-picker';
+import * as Linking from 'expo-linking';
 import * as MediaLibrary from 'expo-media-library';
 import * as SecureStore from 'expo-secure-store';
 import * as Sharing from 'expo-sharing';
@@ -20,7 +23,9 @@ const API_HOST = API_URL.replace(/^https?:\/\//, '').split(':')[0];
 const C = { bg: '#FCF8F8', white: '#FFFFFF', low: '#F6F3F2', high: '#EBE7E7', ink: '#1A1C1E', muted: '#65676B', line: '#C5C6CA', purple: '#712AE2', purpleSoft: '#EADDFF', green: '#009768', greenSoft: '#D9FBE9' };
 
 type Screen = 'upload' | 'scan' | 'scan-review' | 'package' | 'scene' | 'perspective' | 'processing' | 'result' | 'account';
-type AuthMode = 'login' | 'signup' | 'forgot' | 'reset';
+type AuthMode = 'login' | 'signup' | 'verify' | 'forgot' | 'reset';
+type SocialProvider = 'apple' | 'google';
+type AuthProfile = { email: string; has_password: boolean; providers: SocialProvider[] };
 type PickedImage = { uri: string; fileName: string; mimeType: string; width: number; height: number };
 type QualityIssue = { code: string; severity: 'warning' | 'critical'; message: string };
 type QualityReport = { grade: 'good' | 'usable' | 'retake'; score: number; width: number; height: number; brightness: number; contrast: number; blurScore: number; enhanced: boolean; issues: QualityIssue[] };
@@ -53,12 +58,30 @@ async function requestJSON<T>(path: string, options: RequestInit = {}, token?: s
   return data as T;
 }
 
+async function requestSocialCredential(provider: SocialProvider) {
+  if (provider === 'apple') {
+    const nonce = Crypto.randomUUID();
+    const credential = await AppleAuthentication.signInAsync({ nonce, requestedScopes: [AppleAuthentication.AppleAuthenticationScope.EMAIL, AppleAuthentication.AppleAuthenticationScope.FULL_NAME] });
+    if (!credential.identityToken) throw new Error('Apple kimlik bilgisi alınamadı.');
+    return { identityToken: credential.identityToken, nonce };
+  }
+  const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID;
+  const iosClientId = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID;
+  if (!webClientId || !iosClientId) throw new Error('Google Cloud OAuth Client ID değerleri henüz eklenmedi.');
+  const { GoogleSignin } = await import('@react-native-google-signin/google-signin');
+  GoogleSignin.configure({ webClientId, iosClientId, offlineAccess: false });
+  const response = await GoogleSignin.signIn();
+  if (response.type !== 'success' || !response.data.idToken) return undefined;
+  return { identityToken: response.data.idToken };
+}
+
 export default function App() {
   const [fontsLoaded] = useFonts({ Manrope_400Regular, Manrope_600SemiBold, Manrope_700Bold, PlusJakartaSans_600SemiBold, PlusJakartaSans_700Bold });
   const [screen, setScreen] = useState<Screen>('upload');
   const [token, setToken] = useState<string | null>(null);
   const [sessionReady, setSessionReady] = useState(false);
   const [userEmail, setUserEmail] = useState('');
+  const [authProfile, setAuthProfile] = useState<AuthProfile>({ email: '', has_password: true, providers: [] });
   const [credits, setCredits] = useState(0);
   const [image, setImage] = useState<PickedImage>();
   const [uploadedObjectKey, setUploadedObjectKey] = useState<string>();
@@ -98,10 +121,10 @@ export default function App() {
         const savedToken = await SecureStore.getItemAsync(TOKEN_KEY);
         if (!savedToken) return;
         const [user, balance] = await Promise.all([
-          requestJSON<{ email: string }>('/api/auth/me', {}, savedToken),
+          requestJSON<AuthProfile>('/api/auth/me', {}, savedToken),
           requestJSON<{ balance: number }>('/api/credits', {}, savedToken),
         ]);
-        setToken(savedToken); setUserEmail(user.email); setCredits(balance.balance);
+        setToken(savedToken); setUserEmail(user.email); setAuthProfile(user); setCredits(balance.balance);
         void resumeActiveJob(savedToken);
       } catch {
         await SecureStore.deleteItemAsync(TOKEN_KEY);
@@ -117,24 +140,49 @@ export default function App() {
 
   if (!fontsLoaded || !sessionReady) return <SafeAreaView style={s.center}><ActivityIndicator color={C.purple} /></SafeAreaView>;
 
+  async function completeAuthentication(accessToken: string, fallbackEmail?: string) {
+    await SecureStore.setItemAsync(TOKEN_KEY, accessToken, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
+    const [user, balance] = await Promise.all([
+      requestJSON<AuthProfile>('/api/auth/me', {}, accessToken),
+      requestJSON<{ balance: number }>('/api/credits', {}, accessToken),
+    ]);
+    setToken(accessToken); setUserEmail(user.email || fallbackEmail || ''); setAuthProfile(user); setCredits(balance.balance); setScreen('upload');
+  }
+
   async function authenticate(mode: 'login' | 'signup', email: string, password: string) {
     setBusy(mode === 'signup' ? 'Hesabınız oluşturuluyor…' : 'Giriş yapılıyor…');
     try {
-      const auth = await requestJSON<{ access_token: string }>(`/api/auth/${mode}`, { method: 'POST', body: JSON.stringify({ email, password }) });
-      await SecureStore.setItemAsync(TOKEN_KEY, auth.access_token, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
-      let balance = 0;
       if (mode === 'signup') {
-        try { balance = (await requestJSON<{ balance: number }>('/api/dev/credits', { method: 'POST', body: JSON.stringify({ amount: 100 }) }, auth.access_token)).balance; } catch { /* Üretimde promosyon sunucu tarafından yönetilir. */ }
+        const result = await requestJSON<{ verification_token?: string }>('/api/auth/signup', { method: 'POST', body: JSON.stringify({ email, password, accepted_terms: true }) });
+        return { verificationToken: result.verification_token };
       }
-      if (mode === 'login' || balance === 0) balance = (await requestJSON<{ balance: number }>('/api/credits', {}, auth.access_token)).balance;
-      setToken(auth.access_token); setUserEmail(email.toLowerCase()); setCredits(balance); setScreen('upload');
+      const auth = await requestJSON<{ access_token: string }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+      await completeAuthentication(auth.access_token, email.toLowerCase());
+      return {};
+    } catch (error) { showError(error); return undefined; } finally { setBusy(undefined); }
+  }
+
+  async function authenticateSocial(provider: SocialProvider, identityToken: string, nonce?: string) {
+    setBusy(`${provider === 'apple' ? 'Apple' : 'Google'} hesabınız doğrulanıyor…`);
+    try {
+      const auth = await requestJSON<{ access_token: string }>('/api/auth/social', { method: 'POST', body: JSON.stringify({ provider, identity_token: identityToken, nonce }) });
+      await completeAuthentication(auth.access_token);
     } catch (error) { showError(error); } finally { setBusy(undefined); }
+  }
+
+  async function verifyEmail(verificationToken: string) {
+    setBusy('E-posta doğrulanıyor…');
+    try {
+      const auth = await requestJSON<{ access_token: string }>('/api/auth/verify-email', { method: 'POST', body: JSON.stringify({ token: verificationToken }) });
+      await completeAuthentication(auth.access_token);
+      return true;
+    } catch (error) { showError(error); return false; } finally { setBusy(undefined); }
   }
 
   async function logout() {
     if (token) { try { await requestJSON('/api/auth/logout', { method: 'POST' }, token); } catch { /* Yerel oturumu yine de kapat. */ } }
     await SecureStore.deleteItemAsync(TOKEN_KEY);
-    setToken(null); setUserEmail(''); setCredits(0); setScreen('upload');
+    setToken(null); setUserEmail(''); setAuthProfile({ email: '', has_password: true, providers: [] }); setCredits(0); setScreen('upload');
   }
 
   async function deleteAccount(password: string) {
@@ -143,8 +191,21 @@ export default function App() {
     try {
       await requestJSON('/api/account', { method: 'DELETE', body: JSON.stringify({ password }) }, token);
       await SecureStore.deleteItemAsync(TOKEN_KEY);
-      setToken(null); setUserEmail(''); setCredits(0); setScreen('upload');
+      setToken(null); setUserEmail(''); setAuthProfile({ email: '', has_password: true, providers: [] }); setCredits(0); setScreen('upload');
       Alert.alert('Hesap silindi', 'Hesabınız ve ilişkili veritabanı kayıtlarınız silindi.');
+    } catch (error) { showError(error); } finally { setBusy(undefined); }
+  }
+
+  async function deleteSocialAccount(provider: SocialProvider) {
+    if (!token) return;
+    setBusy('Hesabınız doğrulanıyor…');
+    try {
+      const credential = await requestSocialCredential(provider);
+      if (!credential) return;
+      await requestJSON('/api/account', { method: 'DELETE', body: JSON.stringify({ provider, identity_token: credential.identityToken, nonce: credential.nonce }) }, token);
+      await SecureStore.deleteItemAsync(TOKEN_KEY);
+      setToken(null); setUserEmail(''); setAuthProfile({ email: '', has_password: true, providers: [] }); setCredits(0); setScreen('upload');
+      Alert.alert('Hesap silindi', 'Hesabınız ve ilişkili verileriniz silindi.');
     } catch (error) { showError(error); } finally { setBusy(undefined); }
   }
 
@@ -457,9 +518,9 @@ export default function App() {
     } catch (error) { showError(error); } finally { setBusy(undefined); }
   }
 
-  if (!token) return <AuthScreen busy={Boolean(busy)} onAuthenticate={authenticate} />;
+  if (!token) return <AuthScreen busy={Boolean(busy)} onAuthenticate={authenticate} onSocialAuthenticate={authenticateSocial} onVerifyEmail={verifyEmail} />;
   if (screen === 'processing') return <Processing step={step} message={busy} onCancel={activeJobId ? cancelActiveJob : undefined} />;
-  if (screen === 'account') return <AccountScreen email={userEmail} credits={credits} busy={Boolean(busy)} onBack={() => setScreen('upload')} onLogout={logout} onDelete={deleteAccount} />;
+  if (screen === 'account') return <AccountScreen email={userEmail} credits={credits} busy={Boolean(busy)} hasPassword={authProfile.has_password} providers={authProfile.providers} onBack={() => setScreen('upload')} onLogout={logout} onDelete={deleteAccount} onDeleteSocial={deleteSocialAccount} />;
   if (screen === 'scan') return (
     <Shell><View style={s.flex}><TopBar title="Ürünü Tara" onBack={() => setScreen('upload')} credits={credits} />
       <ScrollView contentContainerStyle={s.scanPage}>
@@ -595,14 +656,48 @@ export default function App() {
   );
 }
 
-function AuthScreen({ busy, onAuthenticate }: { busy: boolean; onAuthenticate: (mode: 'login' | 'signup', email: string, password: string) => Promise<void> }) {
+function AuthScreen({ busy, onAuthenticate, onSocialAuthenticate, onVerifyEmail }: {
+  busy: boolean;
+  onAuthenticate: (mode: 'login' | 'signup', email: string, password: string) => Promise<{ verificationToken?: string } | undefined>;
+  onSocialAuthenticate: (provider: SocialProvider, identityToken: string, nonce?: string) => Promise<void>;
+  onVerifyEmail: (token: string) => Promise<boolean>;
+}) {
   const [mode, setMode] = useState<AuthMode>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [passwordAgain, setPasswordAgain] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(false);
   const [resetToken, setResetToken] = useState('');
+  const [verificationToken, setVerificationToken] = useState('');
+  const [appleAvailable, setAppleAvailable] = useState(false);
+  const incomingUrl = Linking.useURL();
+
+  useEffect(() => { void AppleAuthentication.isAvailableAsync().then(setAppleAvailable).catch(() => setAppleAvailable(false)); }, []);
+  useEffect(() => {
+    if (!incomingUrl) return;
+    const parsed = Linking.parse(incomingUrl);
+    const tokenValue = parsed.queryParams?.token;
+    const linkToken = Array.isArray(tokenValue) ? tokenValue[0] : tokenValue;
+    if (!linkToken) return;
+    const destination = `${parsed.hostname ?? ''}/${parsed.path ?? ''}`;
+    if (destination.includes('verify-email')) { setVerificationToken(linkToken); setMode('verify'); }
+    if (destination.includes('reset-password')) { setResetToken(linkToken); setMode('reset'); }
+  }, [incomingUrl]);
 
   async function submit() {
-    if (mode === 'login' || mode === 'signup') return onAuthenticate(mode, email.trim(), password);
+    if (mode === 'login') return void await onAuthenticate(mode, email.trim(), password);
+    if (mode === 'signup') {
+      if (password !== passwordAgain) return void Alert.alert('Şifreler eşleşmiyor', 'İki şifre alanını aynı girin.');
+      const result = await onAuthenticate(mode, email.trim(), password);
+      if (result) { setVerificationToken(result.verificationToken ?? ''); setMode('verify'); }
+      return;
+    }
+    if (mode === 'verify') {
+      if (!verificationToken) return void Alert.alert('E-postanızı kontrol edin', 'Doğrulama bağlantısını bu iPhone’da açın.');
+      await onVerifyEmail(verificationToken);
+      return;
+    }
     if (mode === 'forgot') {
       try {
         const result = await requestJSON<{ message: string; reset_token?: string }>('/api/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email: email.trim() }) });
@@ -617,33 +712,78 @@ function AuthScreen({ busy, onAuthenticate }: { busy: boolean; onAuthenticate: (
     } catch (error) { showError(error); }
   }
 
-  const title = mode === 'signup' ? 'Hesap oluştur' : mode === 'forgot' ? 'Şifremi unuttum' : mode === 'reset' ? 'Yeni şifre belirle' : 'Tekrar hoş geldiniz';
+  async function signInWithProvider(provider: SocialProvider) {
+    try {
+      const credential = await requestSocialCredential(provider);
+      if (credential) await onSocialAuthenticate(provider, credential.identityToken, credential.nonce);
+    } catch (error) {
+      if ((error as { code?: string }).code === 'ERR_REQUEST_CANCELED') return;
+      showError(error);
+    }
+  }
+
+  async function resendVerification() {
+    try {
+      const result = await requestJSON<{ message: string; verification_token?: string }>('/api/auth/resend-verification', { method: 'POST', body: JSON.stringify({ email: email.trim() }) });
+      if (result.verification_token) setVerificationToken(result.verification_token);
+      Alert.alert('Bağlantı gönderildi', result.message);
+    } catch (error) { showError(error); }
+  }
+
+  const title = mode === 'signup' ? 'Hesap oluştur' : mode === 'verify' ? 'E-postanızı doğrulayın' : mode === 'forgot' ? 'Şifremi unuttum' : mode === 'reset' ? 'Yeni şifre belirle' : 'Tekrar hoş geldiniz';
+  const passwordStrong = password.length >= 10 && /\p{L}/u.test(password) && /\d/.test(password);
   return <SafeAreaView style={s.safe}><StatusBar style="dark" /><KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView contentContainerStyle={s.authPage} keyboardShouldPersistTaps="handled">
     <View style={s.brand}><Text style={s.brandStar}>✦</Text><Text style={s.brandText}>VITRIVO</Text></View>
     <Image source={require('./assets/scenes/white-studio.jpg')} style={s.authHero} />
     <Text style={s.authTitle}>{title}</Text>
-    <Text style={s.welcomeBody}>{mode === 'forgot' ? 'Şifre yenileme bağlantısını gönderebilmemiz için e-posta adresinizi yazın.' : mode === 'reset' ? 'En az 8 karakterden oluşan yeni şifrenizi belirleyin.' : 'Ürün fotoğraflarınızı profesyonel sahnelere dönüştürün.'}</Text>
-    {mode !== 'reset' && <><Text style={s.meta}>E-POSTA</Text><TextInput autoCapitalize="none" autoComplete="email" keyboardType="email-address" value={email} onChangeText={setEmail} placeholder="ornek@eposta.com" placeholderTextColor="#929398" style={s.authInput} /></>}
-    {mode !== 'forgot' && <><Text style={s.meta}>ŞİFRE</Text><TextInput secureTextEntry autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={password} onChangeText={setPassword} placeholder="En az 8 karakter" placeholderTextColor="#929398" style={s.authInput} /></>}
-    <Primary title={busy ? 'Lütfen bekleyin…' : mode === 'signup' ? 'Hesap Oluştur' : mode === 'forgot' ? 'Bağlantı Gönder' : mode === 'reset' ? 'Şifreyi Yenile' : 'Giriş Yap'} onPress={submit} disabled={busy || (mode !== 'reset' && !email.trim()) || (mode !== 'forgot' && password.length < 8)} />
+    <Text style={s.welcomeBody}>{mode === 'verify' ? `${email || 'E-posta adresinize'} gönderdiğimiz bağlantıyı açın.` : mode === 'forgot' ? 'Şifre yenileme bağlantısını gönderebilmemiz için e-posta adresinizi yazın.' : mode === 'reset' ? 'En az 10 karakter, bir harf ve bir rakam içeren yeni şifrenizi belirleyin.' : 'Ürün fotoğraflarınızı profesyonel sahnelere dönüştürün.'}</Text>
+    {(mode === 'login' || mode === 'signup') && <View style={s.socialStack}>
+      {appleAvailable && <AppleAuthentication.AppleAuthenticationButton buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE} buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.BLACK} cornerRadius={14} style={s.appleButton} onPress={() => void signInWithProvider('apple')} />}
+      <Pressable disabled={busy} onPress={() => void signInWithProvider('google')} style={s.googleButton}><Text style={s.googleIcon}>G</Text><Text style={s.googleText}>Google ile devam et</Text></Pressable>
+      <View style={s.authDivider}><View style={s.dividerLine} /><Text style={s.dividerText}>VEYA</Text><View style={s.dividerLine} /></View>
+    </View>}
+    {mode !== 'reset' && mode !== 'verify' && <><Text style={s.meta}>E-POSTA</Text><TextInput autoCapitalize="none" autoComplete="email" keyboardType="email-address" value={email} onChangeText={setEmail} placeholder="ornek@eposta.com" placeholderTextColor="#929398" style={s.authInput} /></>}
+    {mode !== 'forgot' && mode !== 'verify' && <><View style={s.passwordLabel}><Text style={s.meta}>ŞİFRE</Text><Pressable onPress={() => setShowPassword((value) => !value)}><Text style={s.showPassword}>{showPassword ? 'Gizle' : 'Göster'}</Text></Pressable></View><TextInput secureTextEntry={!showPassword} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={password} onChangeText={setPassword} placeholder="En az 10 karakter" placeholderTextColor="#929398" style={s.authInput} /></>}
+    {mode === 'signup' && <><Text style={s.meta}>ŞİFREYİ TEKRAR YAZIN</Text><TextInput secureTextEntry={!showPassword} autoComplete="new-password" value={passwordAgain} onChangeText={setPasswordAgain} placeholder="Şifrenizi tekrar yazın" placeholderTextColor="#929398" style={s.authInput} /><Text style={[s.passwordRule, passwordStrong && s.passwordRuleGood]}>{passwordStrong ? '✓ Güçlü parola koşulları tamam' : '10+ karakter · en az 1 harf · en az 1 rakam'}</Text><Pressable onPress={() => setTermsAccepted((value) => !value)} style={s.termsRow}><View style={[s.checkbox, termsAccepted && s.checkboxActive]}><Text style={s.checkboxText}>{termsAccepted ? '✓' : ''}</Text></View><Text style={s.termsText}>Kullanım Koşulları ve Gizlilik Politikası’nı kabul ediyorum.</Text></Pressable></>}
+    <Primary title={busy ? 'Lütfen bekleyin…' : mode === 'signup' ? 'Hesap Oluştur' : mode === 'verify' ? 'Doğrulamayı Tamamla' : mode === 'forgot' ? 'Bağlantı Gönder' : mode === 'reset' ? 'Şifreyi Yenile' : 'Giriş Yap'} onPress={submit} disabled={busy || ((mode === 'login' || mode === 'signup' || mode === 'forgot') && !email.trim()) || ((mode === 'signup' || mode === 'reset') && !passwordStrong) || (mode === 'login' && !password) || (mode === 'signup' && (!termsAccepted || password !== passwordAgain))} />
+    {mode === 'verify' && <Pressable onPress={resendVerification}><Text style={s.authLink}>Doğrulama bağlantısını tekrar gönder</Text></Pressable>}
     {mode === 'login' && <Pressable onPress={() => setMode('forgot')}><Text style={s.authLink}>Şifremi unuttum</Text></Pressable>}
     {(mode === 'login' || mode === 'signup') && <Pressable onPress={() => setMode(mode === 'login' ? 'signup' : 'login')}><Text style={s.authLink}>{mode === 'login' ? 'Hesabınız yok mu? Kayıt olun' : 'Zaten hesabınız var mı? Giriş yapın'}</Text></Pressable>}
-    {(mode === 'forgot' || mode === 'reset') && <Pressable onPress={() => setMode('login')}><Text style={s.authLink}>Giriş ekranına dön</Text></Pressable>}
+    {(mode === 'forgot' || mode === 'reset' || mode === 'verify') && <Pressable onPress={() => setMode('login')}><Text style={s.authLink}>Giriş ekranına dön</Text></Pressable>}
   </ScrollView></KeyboardAvoidingView></SafeAreaView>;
 }
 
-function AccountScreen({ email, credits, busy, onBack, onLogout, onDelete }: { email: string; credits: number; busy: boolean; onBack: () => void; onLogout: () => void; onDelete: (password: string) => void }) {
+function AccountScreen({ email, credits, busy, hasPassword, providers, onBack, onLogout, onDelete, onDeleteSocial }: {
+  email: string;
+  credits: number;
+  busy: boolean;
+  hasPassword: boolean;
+  providers: SocialProvider[];
+  onBack: () => void;
+  onLogout: () => void;
+  onDelete: (password: string) => void;
+  onDeleteSocial: (provider: SocialProvider) => void;
+}) {
   const [password, setPassword] = useState('');
-  function confirmDelete() {
+  function confirmPasswordDelete() {
     Alert.alert('Hesabı kalıcı olarak sil', 'Hesabınız ve ilişkili kayıtlarınız geri alınamayacak şekilde silinecek.', [
       { text: 'Vazgeç', style: 'cancel' },
       { text: 'Hesabı Sil', style: 'destructive', onPress: () => onDelete(password) },
     ]);
   }
+  function confirmSocialDelete(provider: SocialProvider) {
+    const providerName = provider === 'apple' ? 'Apple' : 'Google';
+    Alert.alert('Hesabı kalıcı olarak sil', `Önce ${providerName} hesabınızla kimliğinizi tekrar doğrulayacağız. Tüm verileriniz kalıcı olarak silinecek.`, [
+      { text: 'Vazgeç', style: 'cancel' },
+      { text: `${providerName} ile Doğrula ve Sil`, style: 'destructive', onPress: () => onDeleteSocial(provider) },
+    ]);
+  }
   return <Shell><TopBar title="Hesabım" onBack={onBack} /><ScrollView contentContainerStyle={s.accountPage} keyboardShouldPersistTaps="handled">
     <View style={s.accountCard}><Text style={s.meta}>E-POSTA</Text><Text style={s.accountEmail}>{email}</Text><Text style={s.meta}>KREDİ BAKİYESİ</Text><Text style={s.accountCredits}>✦ {credits}</Text></View>
     <Outline title="Çıkış Yap" onPress={onLogout} disabled={busy} />
-    <View style={s.dangerCard}><Text style={s.dangerTitle}>Hesabı ve verileri sil</Text><Text style={s.dangerText}>Devam etmek için mevcut şifrenizi yazın.</Text><TextInput secureTextEntry value={password} onChangeText={setPassword} placeholder="Mevcut şifreniz" placeholderTextColor="#929398" style={s.authInput} /><Pressable disabled={password.length < 8 || busy} onPress={confirmDelete} style={[s.deleteButton, (password.length < 8 || busy) && s.disabled]}><Text style={s.deleteText}>Hesabı Kalıcı Olarak Sil</Text></Pressable></View>
+    <View style={s.dangerCard}><Text style={s.dangerTitle}>Hesabı ve verileri sil</Text>
+      {hasPassword ? <><Text style={s.dangerText}>Devam etmek için mevcut şifrenizi yazın.</Text><TextInput secureTextEntry value={password} onChangeText={setPassword} placeholder="Mevcut şifreniz" placeholderTextColor="#929398" style={s.authInput} /><Pressable disabled={password.length < 10 || busy} onPress={confirmPasswordDelete} style={[s.deleteButton, (password.length < 10 || busy) && s.disabled]}><Text style={s.deleteText}>Hesabı Kalıcı Olarak Sil</Text></Pressable></> : <><Text style={s.dangerText}>Hesabınızı oluşturduğunuz sağlayıcıyla tekrar doğrulayın.</Text>{providers.map((provider) => <Pressable key={provider} disabled={busy} onPress={() => confirmSocialDelete(provider)} style={[s.deleteButton, busy && s.disabled]}><Text style={s.deleteText}>{provider === 'apple' ? 'Apple' : 'Google'} ile Doğrula ve Sil</Text></Pressable>)}</>}
+    </View>
   </ScrollView></Shell>;
 }
 
@@ -680,7 +820,7 @@ const s = StyleSheet.create({
   scenePage: { paddingTop: 34, paddingBottom: 20, gap: 20 }, headline: { paddingHorizontal: 20, fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 24, color: C.ink }, headlineNoPad: { fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 23, color: C.ink }, subhead: { paddingHorizontal: 20, fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 14, marginTop: -13 }, productStrip: { marginHorizontal: 20, flexDirection: 'row', alignItems: 'center', padding: 8, borderRadius: 16, backgroundColor: C.low, gap: 10 }, thumb: { width: 48, height: 48, borderRadius: 11 }, meta: { fontFamily: 'Manrope_700Bold', color: C.muted, fontSize: 8, letterSpacing: 1 }, filename: { fontFamily: 'Manrope_600SemiBold', fontSize: 12, marginTop: 2 }, change: { fontFamily: 'Manrope_700Bold', color: C.purple, fontSize: 11, padding: 8 }, carousel: { paddingHorizontal: 20, gap: 16, paddingBottom: 5 }, card: { width: 290, borderRadius: 17, overflow: 'hidden', borderWidth: 1, borderColor: C.high, backgroundColor: C.white }, cardSelected: { borderWidth: 2, borderColor: C.purple }, cardImage: { width: '100%', height: 205 }, check: { position: 'absolute', top: 12, right: 12, width: 30, height: 30, borderRadius: 15, backgroundColor: C.purple, borderWidth: 2, borderColor: '#FFF', alignItems: 'center', justifyContent: 'center' }, checkText: { color: '#FFF', fontFamily: 'Manrope_700Bold' }, cardCopy: { padding: 17 }, cardTitle: { fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 18 }, cardDesc: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 12, lineHeight: 18, marginTop: 5 }, sticky: { paddingHorizontal: 20, paddingTop: 13, paddingBottom: 10, borderTopWidth: StyleSheet.hairlineWidth, borderColor: C.high }, hint: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 10, textAlign: 'center', marginTop: 8 }, primary: { minHeight: 56, backgroundColor: C.ink, borderRadius: 99, alignItems: 'center', justifyContent: 'center' }, primaryPurple: { backgroundColor: C.purple }, primaryText: { color: '#FFF', fontFamily: 'Manrope_700Bold', fontSize: 14 },
   processing: { flex: 1, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 28 }, orb: { width: 132, height: 132, borderRadius: 66, borderWidth: 4, borderColor: C.purpleSoft, alignItems: 'center', justifyContent: 'center' }, orbStar: { position: 'absolute', color: C.purple, fontSize: 31 }, processingTitle: { fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 25, marginTop: 32 }, steps: { width: '100%', maxWidth: 360, gap: 17, marginTop: 30 }, step: { flexDirection: 'row', alignItems: 'center', gap: 12 }, dot: { width: 27, height: 27, borderRadius: 14, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' }, done: { backgroundColor: C.green, borderColor: C.green }, activeDot: { backgroundColor: C.purple, borderColor: C.purple }, dotText: { fontFamily: 'Manrope_700Bold', color: C.muted }, stepText: { fontFamily: 'Manrope_400Regular', fontSize: 13 }, processingNote: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 12, lineHeight: 19, textAlign: 'center', marginTop: 32 }, cancelJob: { marginTop: 22, paddingHorizontal: 18, paddingVertical: 11 }, cancelJobText: { color: '#A12626', fontFamily: 'Manrope_700Bold', fontSize: 12 },
   resultScroll: { paddingBottom: 120 }, resultFrame: { width: '100%', aspectRatio: 1, backgroundColor: C.low }, resultImage: { width: '100%', height: '100%' }, resultGallery: { paddingHorizontal: 16, paddingVertical: 13, gap: 9, backgroundColor: C.bg }, resultGalleryItem: { width: 92, borderRadius: 13, borderWidth: 1, borderColor: C.high, padding: 4, backgroundColor: C.white }, resultGallerySelected: { borderWidth: 2, borderColor: C.purple }, resultGalleryImage: { width: '100%', aspectRatio: 1, borderRadius: 9 }, resultGalleryLabel: { fontFamily: 'Manrope_700Bold', color: C.muted, fontSize: 8, textAlign: 'center', paddingVertical: 5 }, toggle: { position: 'absolute', bottom: 15, left: '50%', marginLeft: -84, width: 168, borderRadius: 99, padding: 4, backgroundColor: 'rgba(255,255,255,.92)', flexDirection: 'row' }, toggleButton: { flex: 1, borderRadius: 99, paddingVertical: 8, alignItems: 'center' }, toggleActive: { backgroundColor: C.ink }, toggleText: { fontFamily: 'Manrope_700Bold', color: C.muted, fontSize: 10 }, resultPanel: { marginTop: -18, borderTopLeftRadius: 32, borderTopRightRadius: 32, backgroundColor: C.white, padding: 20, gap: 15 }, resultHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, resultMeta: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 11, marginTop: 6 }, ready: { backgroundColor: C.greenSoft, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 99 }, readyText: { fontFamily: 'Manrope_700Bold', color: C.green, fontSize: 9 }, warning: { fontFamily: 'Manrope_400Regular', color: '#8A6326', backgroundColor: '#FFF2D8', padding: 12, borderRadius: 14, fontSize: 11 }, actions: { flexDirection: 'row', gap: 12 }, outline: { flex: 1, minHeight: 48, borderRadius: 99, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' }, outlineText: { fontFamily: 'Manrope_700Bold', fontSize: 12 }, aiButton: { minHeight: 55, borderRadius: 99, backgroundColor: C.purple, alignItems: 'center', justifyContent: 'center' }, aiText: { fontFamily: 'Manrope_700Bold', color: '#FFF', fontSize: 13 }, copyForm: { backgroundColor: C.low, borderRadius: 22, padding: 16, gap: 9 }, input: { minHeight: 48, borderRadius: 15, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, paddingHorizontal: 14, fontFamily: 'Manrope_400Regular' }, copy: { fontFamily: 'Manrope_400Regular', fontSize: 13, lineHeight: 21, backgroundColor: C.white, borderRadius: 14, padding: 14 },
-  authPage: { flexGrow: 1, paddingHorizontal: 24, paddingTop: 30, paddingBottom: 44, backgroundColor: C.bg, justifyContent: 'center' }, authHero: { width: '100%', height: 170, borderRadius: 26, marginBottom: 24 }, authTitle: { fontFamily: 'PlusJakartaSans_700Bold', color: C.ink, fontSize: 30, lineHeight: 37 }, authInput: { minHeight: 52, borderRadius: 16, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, paddingHorizontal: 15, fontFamily: 'Manrope_400Regular', marginTop: 7, marginBottom: 14 }, authLink: { color: C.purple, fontFamily: 'Manrope_700Bold', textAlign: 'center', paddingVertical: 13, fontSize: 12 },
+  authPage: { flexGrow: 1, paddingHorizontal: 24, paddingTop: 30, paddingBottom: 44, backgroundColor: C.bg, justifyContent: 'center' }, authHero: { width: '100%', height: 170, borderRadius: 26, marginBottom: 24 }, authTitle: { fontFamily: 'PlusJakartaSans_700Bold', color: C.ink, fontSize: 30, lineHeight: 37 }, authInput: { minHeight: 52, borderRadius: 16, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, paddingHorizontal: 15, fontFamily: 'Manrope_400Regular', marginTop: 7, marginBottom: 14 }, authLink: { color: C.purple, fontFamily: 'Manrope_700Bold', textAlign: 'center', paddingVertical: 13, fontSize: 12 }, socialStack: { gap: 10, marginBottom: 13 }, appleButton: { width: '100%', height: 52 }, googleButton: { minHeight: 52, borderRadius: 14, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12 }, googleIcon: { color: '#4285F4', fontFamily: 'Manrope_700Bold', fontSize: 18 }, googleText: { color: C.ink, fontFamily: 'Manrope_700Bold', fontSize: 13 }, authDivider: { flexDirection: 'row', alignItems: 'center', gap: 10, marginVertical: 5 }, dividerLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: C.line }, dividerText: { color: C.muted, fontFamily: 'Manrope_700Bold', fontSize: 8, letterSpacing: 1 }, passwordLabel: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, showPassword: { color: C.purple, fontFamily: 'Manrope_700Bold', fontSize: 10 }, passwordRule: { color: C.muted, fontFamily: 'Manrope_400Regular', fontSize: 10, marginTop: -8, marginBottom: 13 }, passwordRuleGood: { color: C.green, fontFamily: 'Manrope_700Bold' }, termsRow: { flexDirection: 'row', alignItems: 'center', gap: 9, marginBottom: 16 }, checkbox: { width: 22, height: 22, borderRadius: 6, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' }, checkboxActive: { backgroundColor: C.purple, borderColor: C.purple }, checkboxText: { color: '#FFF', fontFamily: 'Manrope_700Bold', fontSize: 12 }, termsText: { flex: 1, color: C.muted, fontFamily: 'Manrope_400Regular', fontSize: 10, lineHeight: 15 },
   accountPage: { padding: 20, paddingBottom: 50, gap: 20 }, accountCard: { backgroundColor: C.low, borderRadius: 24, padding: 20, gap: 8 }, accountEmail: { fontFamily: 'Manrope_600SemiBold', fontSize: 16, marginBottom: 17 }, accountCredits: { fontFamily: 'PlusJakartaSans_700Bold', color: C.purple, fontSize: 31 }, dangerCard: { marginTop: 15, backgroundColor: '#FFF2F1', borderRadius: 24, padding: 20 }, dangerTitle: { fontFamily: 'PlusJakartaSans_700Bold', color: '#A12626', fontSize: 19 }, dangerText: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 12, lineHeight: 19, marginTop: 7, marginBottom: 8 }, deleteButton: { minHeight: 50, borderRadius: 99, backgroundColor: '#B3261E', alignItems: 'center', justifyContent: 'center' }, deleteText: { color: '#FFF', fontFamily: 'Manrope_700Bold', fontSize: 12 },
   bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, minHeight: 76, paddingHorizontal: 28, paddingTop: 7, paddingBottom: Platform.OS === 'ios' ? 12 : 7, backgroundColor: C.bg, borderTopWidth: StyleSheet.hairlineWidth, borderColor: C.high, flexDirection: 'row', justifyContent: 'space-around' }, nav: { minWidth: 72, alignItems: 'center', justifyContent: 'center' }, navActive: { minWidth: 72, alignItems: 'center', justifyContent: 'center', backgroundColor: C.purpleSoft, borderRadius: 22 }, navIcon: { fontFamily: 'Manrope_700Bold', color: C.muted, fontSize: 18 }, navText: { fontFamily: 'Manrope_700Bold', color: C.muted, fontSize: 9 }, navIconActive: { fontFamily: 'Manrope_700Bold', color: C.purple, fontSize: 18 }, navTextActive: { fontFamily: 'Manrope_700Bold', color: C.purple, fontSize: 9 },
   welcome: { flex: 1, backgroundColor: C.bg, paddingHorizontal: 24, justifyContent: 'center' }, brand: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 22 }, brandStar: { color: C.purple, fontSize: 20 }, brandText: { fontFamily: 'Manrope_700Bold', letterSpacing: 1.6, fontSize: 12 }, heroImageWrap: { height: 255, borderRadius: 30, overflow: 'hidden' }, heroImage: { width: '100%', height: '100%' }, floatPill: { position: 'absolute', left: 14, bottom: 14, backgroundColor: 'rgba(255,255,255,.92)', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 99 }, floatText: { fontFamily: 'Manrope_700Bold', fontSize: 10, color: C.purple }, welcomeTitle: { fontFamily: 'PlusJakartaSans_700Bold', fontSize: 31, lineHeight: 38, letterSpacing: -.8, marginTop: 27 }, welcomeBody: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 14, lineHeight: 22, marginTop: 10, marginBottom: 23 },

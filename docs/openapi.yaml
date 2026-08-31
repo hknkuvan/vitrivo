@@ -30,12 +30,13 @@ paths:
           application/json:
             schema:
               type: object
-              required: [email, password]
+              required: [email, password, accepted_terms]
               properties:
                 email: { type: string, format: email }
-                password: { type: string, minLength: 8 }
+                password: { type: string, minLength: 10 }
+                accepted_terms: { type: boolean, enum: [true] }
       responses:
-        '201': { description: Kullanıcı ve erişim token'ı }
+        '201': { description: Kullanıcı oluşturuldu; erişim için e-posta doğrulaması gerekir }
         '409': { description: E-posta zaten kayıtlı }
   /auth/login:
     post:
@@ -53,6 +54,55 @@ paths:
       responses:
         '200': { description: Başarılı giriş }
         '401': { description: Hatalı kimlik bilgisi }
+        '403': { description: E-posta henüz doğrulanmamış }
+  /auth/social:
+    post:
+      summary: Apple veya Google kimlik token'ını doğrular ve Vitrivo oturumu açar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider, identity_token]
+              properties:
+                provider: { type: string, enum: [apple, google] }
+                identity_token: { type: string }
+                nonce: { type: string, description: Apple isteğinde kullanılan nonce }
+      responses:
+        '200': { description: Başarılı sosyal giriş }
+        '401': { description: Sağlayıcı token'ı geçersiz }
+        '422': { description: Sağlayıcı doğrulanmış e-posta göndermedi }
+  /auth/verify-email:
+    post:
+      summary: Tek kullanımlık e-posta doğrulama token'ını tüketir ve oturum açar
+      responses:
+        '200': { description: E-posta doğrulandı }
+        '400': { description: Token geçersiz, kullanılmış veya süresi dolmuş }
+  /auth/forgot-password:
+    post:
+      summary: Hesap varlığını açıklamadan şifre sıfırlama bağlantısı yollar
+      responses:
+        '202': { description: İstek kabul edildi }
+  /auth/reset-password:
+    post:
+      summary: Tek kullanımlık token ile parolayı yeniler ve eski oturumları iptal eder
+      responses:
+        '200': { description: Şifre yenilendi }
+        '400': { description: Token geçersiz, kullanılmış veya süresi dolmuş }
+  /auth/me:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Giriş türlerini ve doğrulama durumunu içeren hesap profilini döndürür
+      responses:
+        '200': { description: Hesap profili }
+  /account:
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Şifre veya yeniden sosyal kimlik doğrulaması sonrası hesabı ve verilerini siler
+      responses:
+        '204': { description: Hesap silindi }
+        '401': { description: Yeniden kimlik doğrulama başarısız }
   /credits:
     get:
       security: [{ bearerAuth: [] }]

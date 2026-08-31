@@ -1,3 +1,4 @@
+import { Resend } from "resend";
 import type { AppConfig } from "../config.js";
 
 export class PasswordResetService {
@@ -8,24 +9,41 @@ export class PasswordResetService {
   }
 
   async send(email: string, token: string) {
-    if (!this.config.RESEND_API_KEY || !this.config.PASSWORD_RESET_FROM_EMAIL) {
-      throw new Error("Şifre sıfırlama e-posta servisi yapılandırılmamış.");
-    }
     const resetUrl = `${this.config.APP_DEEP_LINK}?token=${encodeURIComponent(token)}`;
-    const response = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${this.config.RESEND_API_KEY}`,
-        "Content-Type": "application/json",
-        "User-Agent": "vitrivo-api/1.0"
-      },
-      body: JSON.stringify({
-        from: this.config.PASSWORD_RESET_FROM_EMAIL,
-        to: [email],
-        subject: "Vitrivo şifre sıfırlama",
-        text: `Şifrenizi yenilemek için bu bağlantıyı açın: ${resetUrl}\n\nBu bağlantı 30 dakika geçerlidir.`
-      })
-    });
-    if (!response.ok) throw new Error(`Şifre sıfırlama e-postası gönderilemedi (${response.status}).`);
+    await this.sendMessage(
+      email,
+      "Vitrivo şifre sıfırlama",
+      `Şifrenizi yenilemek için bu bağlantıyı açın: ${resetUrl}\n\nBu bağlantı 30 dakika geçerlidir.`,
+      `<p>Şifrenizi yenilemek için aşağıdaki bağlantıyı açın:</p><p><a href="${escapeHtml(resetUrl)}">Şifremi yenile</a></p><p>Bu bağlantı 30 dakika geçerlidir.</p>`
+    );
   }
+
+  async sendVerification(email: string, token: string) {
+    const base = this.config.APP_UNIVERSAL_LINK?.replace(/\/$/, "") ?? "vitrivo://verify-email";
+    const verificationUrl = this.config.APP_UNIVERSAL_LINK
+      ? `${base}/verify-email?token=${encodeURIComponent(token)}`
+      : `${base}?token=${encodeURIComponent(token)}`;
+    await this.sendMessage(
+      email,
+      "Vitrivo e-posta doğrulama",
+      `E-posta adresinizi doğrulamak için bu bağlantıyı açın: ${verificationUrl}\n\nBu bağlantı 24 saat geçerlidir.`,
+      `<p>Vitrivo hesabınızı doğrulamak için aşağıdaki bağlantıyı açın:</p><p><a href="${escapeHtml(verificationUrl)}">E-postamı doğrula</a></p><p>Bu bağlantı 24 saat geçerlidir.</p>`
+    );
+  }
+
+  private async sendMessage(email: string, subject: string, text: string, html: string) {
+    if (!this.config.RESEND_API_KEY || !this.config.PASSWORD_RESET_FROM_EMAIL) throw new Error("E-posta servisi yapılandırılmamış.");
+    const { error } = await new Resend(this.config.RESEND_API_KEY).emails.send({
+      from: this.config.PASSWORD_RESET_FROM_EMAIL,
+      to: [email],
+      subject,
+      text,
+      html
+    });
+    if (error) throw new Error(`E-posta gönderilemedi: ${error.message}`);
+  }
+}
+
+function escapeHtml(value: string) {
+  return value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character] ?? character);
 }

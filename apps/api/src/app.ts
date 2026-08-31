@@ -18,9 +18,18 @@ import { ImageService } from "./services/image-service.js";
 import { PasswordResetService } from "./services/password-reset-service.js";
 import { SceneGenerationError } from "./services/scene-generation-service.js";
 import { PerspectiveCorrectionError } from "./services/perspective-correction-service.js";
+import { SocialIdentityError, SocialIdentityService, type SocialIdentityVerifier } from "./services/social-identity-service.js";
 import { createStore, type Store } from "./store.js";
 
-const credentialsSchema = z.object({ email: z.string().email().transform((v) => v.toLowerCase()), password: z.string().min(8).max(128) });
+const emailSchema = z.string().trim().email().transform((value) => value.toLowerCase());
+const passwordSchema = z.string().min(10).max(128).refine((value) => /\p{L}/u.test(value) && /\d/.test(value), "Şifre en az bir harf ve bir rakam içermelidir.");
+const signupSchema = z.object({ email: emailSchema, password: passwordSchema, accepted_terms: z.literal(true) });
+const loginSchema = z.object({ email: emailSchema, password: z.string().min(1).max(128) });
+const socialAuthSchema = z.discriminatedUnion("provider", [
+  z.object({ provider: z.literal("apple"), identity_token: z.string().min(20), nonce: z.string().min(8).max(256) }),
+  z.object({ provider: z.literal("google"), identity_token: z.string().min(20), nonce: z.string().min(8).max(256).optional() })
+]);
+const verificationSchema = z.object({ token: z.string().min(32).max(256) });
 const copySchema = z.object({ product_name: z.string().min(2).max(120), features: z.array(z.string().min(1).max(120)).max(8).default([]) });
 const composeSchema = z.object({
   bg_removed_object_key: z.string().min(1),
@@ -37,21 +46,26 @@ const fixPerspectiveSchema = z.object({
   object_key: z.string().min(1),
   corners: z.array(z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) })).length(4)
 });
-const forgotPasswordSchema = z.object({ email: z.string().email().transform((value) => value.toLowerCase()) });
-const resetPasswordSchema = z.object({ token: z.string().min(32).max(256), password: z.string().min(8).max(128) });
-const deleteAccountSchema = z.object({ password: z.string().min(8).max(128) });
+const forgotPasswordSchema = z.object({ email: emailSchema });
+const resetPasswordSchema = z.object({ token: z.string().min(32).max(256), password: passwordSchema });
+const deleteAccountSchema = z.union([
+  z.object({ password: z.string().min(1).max(128) }),
+  z.object({ provider: z.literal("apple"), identity_token: z.string().min(20), nonce: z.string().min(8).max(256) }),
+  z.object({ provider: z.literal("google"), identity_token: z.string().min(20), nonce: z.string().min(8).max(256).optional() })
+]);
 const productScanSchema = z.object({
   object_keys: z.array(z.string().min(1)).min(1).max(3),
   category: z.enum(["auto", "fashion", "cosmetics", "food", "jewelry", "home", "vehicle", "other"]).default("auto")
 });
 
-export function createApp(options: { config?: AppConfig; store?: Store; startWorker?: boolean } = {}) {
+export function createApp(options: { config?: AppConfig; store?: Store; startWorker?: boolean; socialVerifier?: SocialIdentityVerifier } = {}) {
   const config = options.config ?? readConfig();
   const store = options.store ?? createStore(config);
   const copyService = new CopyService(config);
   const imageService = new ImageService(config);
   const jobWorker = new ImageJobWorker(store, imageService);
   const passwordResetService = new PasswordResetService(config);
+  const socialVerifier = options.socialVerifier ?? new SocialIdentityService(config);
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 12 * 1024 * 1024 } });
   const requireAuth = authMiddleware(config, store);
   const app = express();
@@ -79,19 +93,71 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
   }));
 
   app.post("/api/auth/signup", async (request, response) => {
-    const input = credentialsSchema.parse(request.body);
+    const input = signupSchema.parse(request.body);
+    if (config.NODE_ENV === "production" && !passwordResetService.isConfigured()) return response.status(503).json({ error: "E-posta doğrulama servisi henüz yapılandırılmamış." });
     if (await store.findUserByEmail(input.email)) return response.status(409).json({ error: "Bu e-posta zaten kayıtlı." });
     const user = { id: randomUUID(), email: input.email, passwordHash: await bcrypt.hash(input.password, 12), createdAt: new Date().toISOString() };
     await store.createUser(user);
-    const accessToken = await createSession(user.id, store, config);
-    return response.status(201).json({ user: { id: user.id, email: user.email, created_at: user.createdAt }, access_token: accessToken, token_type: "bearer" });
+    const verificationToken = await issueEmailVerification(user.id, user.email, store, passwordResetService);
+    return response.status(201).json({
+      user: { id: user.id, email: user.email, created_at: user.createdAt },
+      requires_email_verification: true,
+      ...(config.NODE_ENV !== "production" ? { verification_token: verificationToken } : {})
+    });
   });
 
   app.post("/api/auth/login", async (request, response) => {
-    const input = credentialsSchema.parse(request.body);
+    const input = loginSchema.parse(request.body);
     const user = await store.findUserByEmail(input.email);
-    if (!user || !(await bcrypt.compare(input.password, user.passwordHash))) return response.status(401).json({ error: "E-posta veya şifre hatalı." });
+    if (!user?.passwordHash || !(await bcrypt.compare(input.password, user.passwordHash))) return response.status(401).json({ error: "E-posta veya şifre hatalı." });
+    if (!user.emailVerifiedAt) return response.status(403).json({ error: "Giriş yapmadan önce e-posta adresinizi doğrulayın.", code: "EMAIL_NOT_VERIFIED" });
     return response.json({ access_token: await createSession(user.id, store, config), token_type: "bearer" });
+  });
+
+  app.post("/api/auth/social", async (request, response) => {
+    const input = socialAuthSchema.parse(request.body);
+    const verified = await socialVerifier.verify(input.provider, input.identity_token, input.nonce);
+    let identity = await store.findAuthIdentity(verified.provider, verified.subject);
+    let user = identity ? await store.findUserById(identity.userId) : undefined;
+    if (!user) {
+      if (!verified.email || !verified.emailVerified) return response.status(422).json({ error: "Sağlayıcı doğrulanmış bir e-posta adresi göndermedi.", code: "SOCIAL_EMAIL_REQUIRED" });
+      user = await store.findUserByEmail(verified.email);
+      if (!user) {
+        user = { id: randomUUID(), email: verified.email, emailVerifiedAt: new Date().toISOString(), createdAt: new Date().toISOString() };
+        await store.createUser(user);
+      } else if (!user.emailVerifiedAt) {
+        await store.markEmailVerified(user.id);
+        user = { ...user, emailVerifiedAt: new Date().toISOString() };
+      }
+      const now = new Date().toISOString();
+      await store.linkAuthIdentity({ provider: verified.provider, providerSubject: verified.subject, userId: user.id, providerEmail: verified.email, createdAt: now, lastLoginAt: now });
+      identity = await store.findAuthIdentity(verified.provider, verified.subject);
+      if (!identity) throw new SocialIdentityError("Sosyal hesap bağlantısı kaydedilemedi.", "SOCIAL_IDENTITY_LINK_FAILED", 500);
+      if (identity.userId !== user.id) {
+        const linkedUser = await store.findUserById(identity.userId);
+        if (!linkedUser) throw new SocialIdentityError("Sosyal hesap bağlantısı geçersiz.", "SOCIAL_IDENTITY_LINK_FAILED", 500);
+        user = linkedUser;
+      }
+    } else {
+      await store.touchAuthIdentity(verified.provider, verified.subject);
+    }
+    return response.json({ access_token: await createSession(user.id, store, config), token_type: "bearer", user: { id: user.id, email: user.email }, provider: input.provider });
+  });
+
+  app.post("/api/auth/verify-email", async (request, response) => {
+    const input = verificationSchema.parse(request.body);
+    const userId = await store.consumeEmailVerificationToken(hashResetToken(input.token));
+    if (!userId) return response.status(400).json({ error: "Doğrulama bağlantısı geçersiz veya süresi dolmuş." });
+    await store.markEmailVerified(userId);
+    return response.json({ access_token: await createSession(userId, store, config), token_type: "bearer" });
+  });
+
+  app.post("/api/auth/resend-verification", async (request, response) => {
+    const input = z.object({ email: emailSchema }).parse(request.body);
+    const user = await store.findUserByEmail(input.email);
+    let developmentToken: string | undefined;
+    if (user && !user.emailVerifiedAt) developmentToken = await issueEmailVerification(user.id, user.email, store, passwordResetService);
+    return response.status(202).json({ message: "Bu e-posta doğrulanmamışsa yeni bağlantı gönderildi.", ...(config.NODE_ENV !== "production" && developmentToken ? { verification_token: developmentToken } : {}) });
   });
 
   app.post("/api/auth/forgot-password", async (request, response) => {
@@ -101,7 +167,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     }
     const user = await store.findUserByEmail(input.email);
     let developmentToken: string | undefined;
-    if (user) {
+    if (user?.passwordHash) {
       const token = randomBytes(32).toString("hex");
       await store.createPasswordResetToken({
         id: randomUUID(),
@@ -124,14 +190,16 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     const userId = await store.consumePasswordResetToken(hashResetToken(input.token));
     if (!userId) return response.status(400).json({ error: "Şifre yenileme bağlantısı geçersiz veya süresi dolmuş." });
     await store.updatePassword(userId, await bcrypt.hash(input.password, 12));
+    await store.markEmailVerified(userId);
     await store.revokeAllSessions(userId);
     return response.json({ message: "Şifreniz yenilendi. Yeni şifrenizle giriş yapabilirsiniz." });
   });
 
   app.get("/api/auth/me", requireAuth, async (request, response) => {
-    const user = await store.findUserById((request as AuthenticatedRequest).userId);
+    const userId = (request as AuthenticatedRequest).userId;
+    const user = await store.findUserById(userId);
     if (!user) return response.status(404).json({ error: "Kullanıcı bulunamadı." });
-    return response.json({ id: user.id, email: user.email, created_at: user.createdAt });
+    return response.json({ id: user.id, email: user.email, email_verified: Boolean(user.emailVerifiedAt), has_password: Boolean(user.passwordHash), providers: await store.listAuthProviders(userId), created_at: user.createdAt });
   });
 
   app.post("/api/auth/logout", requireAuth, async (request, response) => {
@@ -144,8 +212,16 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     const input = deleteAccountSchema.parse(request.body);
     const userId = (request as AuthenticatedRequest).userId;
     const user = await store.findUserById(userId);
-    if (!user || !(await bcrypt.compare(input.password, user.passwordHash))) {
-      return response.status(401).json({ error: "Şifre hatalı." });
+    if (!user) return response.status(401).json({ error: "Hesap doğrulanamadı." });
+    if ("password" in input) {
+      if (!user.passwordHash || !(await bcrypt.compare(input.password, user.passwordHash))) return response.status(401).json({ error: "Şifre hatalı." });
+    } else {
+      const verified = await socialVerifier.verify(input.provider, input.identity_token, input.nonce);
+      if (!verified.issuedAt || Math.abs(Date.now() / 1000 - verified.issuedAt) > 5 * 60) {
+        return response.status(401).json({ error: "Hesap silme için sosyal hesabınızla yeniden giriş yapın.", code: "SOCIAL_REAUTH_REQUIRED" });
+      }
+      const identity = await store.findAuthIdentity(input.provider, verified.subject);
+      if (!identity || identity.userId !== userId) return response.status(401).json({ error: "Sosyal hesap doğrulaması bu hesapla eşleşmedi." });
     }
     const objectKeys = await store.listObjectsForUser(userId);
     await Promise.all(objectKeys.map((objectKey) => imageService.delete(objectKey)));
@@ -333,6 +409,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     if (error instanceof BackgroundRemovalError) return response.status(error.statusCode).json({ error: error.message, code: error.code });
     if (error instanceof SceneGenerationError) return response.status(error.statusCode).json({ error: error.message, code: error.code });
     if (error instanceof PerspectiveCorrectionError) return response.status(error.statusCode).json({ error: error.message, code: "INVALID_PERSPECTIVE_POINTS" });
+    if (error instanceof SocialIdentityError) return response.status(error.statusCode).json({ error: error.message, code: error.code });
     console.error(error);
     response.status(500).json({ error: config.NODE_ENV === "production" ? "Beklenmeyen sunucu hatası." : error instanceof Error ? error.message : "Beklenmeyen sunucu hatası." });
   });
@@ -355,4 +432,11 @@ async function createSession(userId: string, store: Store, config: AppConfig) {
 
 function hashResetToken(token: string) {
   return createHash("sha256").update(token).digest("hex");
+}
+
+async function issueEmailVerification(userId: string, email: string, store: Store, emailService: PasswordResetService) {
+  const token = randomBytes(32).toString("hex");
+  await store.createEmailVerificationToken({ id: randomUUID(), userId, tokenHash: hashResetToken(token), expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), createdAt: new Date().toISOString() });
+  if (emailService.isConfigured()) await emailService.sendVerification(email, token);
+  return token;
 }

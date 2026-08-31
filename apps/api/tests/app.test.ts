@@ -12,6 +12,8 @@ const config = readConfig({
   PUBLIC_BASE_URL: "http://localhost:3000",
   DATABASE_URL: undefined,
   OPENAI_API_KEY: undefined,
+  RESEND_API_KEY: undefined,
+  PASSWORD_RESET_FROM_EMAIL: undefined,
   STORAGE_MODE: "local",
   GLOBAL_RATE_LIMIT_PER_MINUTE: 1000,
   AUTH_RATE_LIMIT_PER_MINUTE: 1000,
@@ -40,13 +42,77 @@ async function waitForJob(jobId: string) {
   throw new Error("Görsel işi zamanında tamamlanmadı.");
 }
 
+async function signupAndVerify(target: typeof app, email: string, password = "guclu-sifre-123") {
+  const signup = await request(target).post("/api/auth/signup").send({ email, password, accepted_terms: true });
+  expect(signup.status).toBe(201);
+  expect(signup.body.access_token).toBeUndefined();
+  const verified = await request(target).post("/api/auth/verify-email").send({ token: signup.body.verification_token });
+  expect(verified.status).toBe(200);
+  return { signup, accessToken: verified.body.access_token as string };
+}
+
 describe("MVP API", () => {
   it("kullanıcı oluşturur ve başlangıç bakiyesini sıfır döndürür", async () => {
-    const signup = await request(app).post("/api/auth/signup").send({ email: "butik@example.com", password: "guclu-sifre" });
+    const signup = await request(app).post("/api/auth/signup").send({ email: "butik@example.com", password: "guclu-sifre-123", accepted_terms: true });
     expect(signup.status).toBe(201);
-    token = signup.body.access_token;
+    await request(app).post("/api/auth/login").send({ email: "butik@example.com", password: "guclu-sifre-123" }).expect(403);
+    const verified = await request(app).post("/api/auth/verify-email").send({ token: signup.body.verification_token }).expect(200);
+    await request(app).post("/api/auth/verify-email").send({ token: signup.body.verification_token }).expect(400);
+    token = verified.body.access_token;
     const credits = await request(app).get("/api/credits").set("Authorization", `Bearer ${token}`);
     expect(credits.body.balance).toBe(0);
+  });
+
+  it("doğrulanmış Google kimliğini hesaba bağlar ve sahte token sonucunu doğrudan kabul etmez", async () => {
+    const social = createApp({
+      config,
+      socialVerifier: { verify: async (provider, identityToken) => {
+        if (identityToken !== "verified-by-test-provider-token") throw new Error("invalid provider token");
+        return { provider, subject: "google-user-42", email: "social@example.com", emailVerified: true, issuedAt: Math.floor(Date.now() / 1000) };
+      } }
+    });
+    const signedIn = await request(social.app).post("/api/auth/social").send({ provider: "google", identity_token: "verified-by-test-provider-token" });
+    expect(signedIn.status).toBe(200);
+    const profile = await request(social.app).get("/api/auth/me").set("Authorization", `Bearer ${signedIn.body.access_token}`).expect(200);
+    expect(profile.body).toMatchObject({ email: "social@example.com", email_verified: true, has_password: false, providers: ["google"] });
+    const second = await request(social.app).post("/api/auth/social").send({ provider: "google", identity_token: "verified-by-test-provider-token" });
+    expect(second.status).toBe(200);
+    const secondProfile = await request(social.app).get("/api/auth/me").set("Authorization", `Bearer ${second.body.access_token}`).expect(200);
+    expect(secondProfile.body.id).toBe(profile.body.id);
+    social.jobWorker.stop();
+  });
+
+  it("sosyal hesap silerken oturum sahibinin kimliğini yeniden doğrular", async () => {
+    const social = createApp({
+      config,
+      startWorker: false,
+      socialVerifier: { verify: async (provider, identityToken) => ({
+        provider,
+        subject: identityToken === "owner-provider-token-long" ? "owner-subject" : "other-subject",
+        email: identityToken === "owner-provider-token-long" ? "owner@example.com" : "other@example.com",
+        emailVerified: true,
+        issuedAt: identityToken === "stale-owner-token-long" ? Math.floor(Date.now() / 1000) - 3600 : Math.floor(Date.now() / 1000)
+      }) }
+    });
+    const signedIn = await request(social.app).post("/api/auth/social").send({ provider: "google", identity_token: "owner-provider-token-long" }).expect(200);
+    const auth = { Authorization: `Bearer ${signedIn.body.access_token}` };
+    const stale = await request(social.app).delete("/api/account").set(auth).send({ provider: "google", identity_token: "stale-owner-token-long" }).expect(401);
+    expect(stale.body.code).toBe("SOCIAL_REAUTH_REQUIRED");
+    await request(social.app).delete("/api/account").set(auth).send({ provider: "google", identity_token: "other-provider-token-long" }).expect(401);
+    await request(social.app).get("/api/auth/me").set(auth).expect(200);
+    await request(social.app).delete("/api/account").set(auth).send({ provider: "google", identity_token: "owner-provider-token-long" }).expect(204);
+    await request(social.app).get("/api/auth/me").set(auth).expect(401);
+  });
+
+  it("doğrulanmış e-posta vermeyen sosyal sağlayıcıyı reddeder", async () => {
+    const social = createApp({
+      config,
+      startWorker: false,
+      socialVerifier: { verify: async (provider) => ({ provider, subject: "unverified", email: "unverified@example.com", emailVerified: false, issuedAt: Math.floor(Date.now() / 1000) }) }
+    });
+    const response = await request(social.app).post("/api/auth/social").send({ provider: "google", identity_token: "provider-token-long-enough" });
+    expect(response.status).toBe(422);
+    expect(response.body.code).toBe("SOCIAL_EMAIL_REQUIRED");
   });
 
   it("yerel Türkçe ürün açıklaması üretir", async () => {
@@ -109,8 +175,8 @@ describe("MVP API", () => {
 
   it("premium perspektif işinin üç kredisini iptalde bir kez iade eder", async () => {
     const isolated = createApp({ config: readConfig({ ...config, IMAGE_COMPOSITION_MODE: "openai", OPENAI_API_KEY: "test-key" }), startWorker: false });
-    const signup = await request(isolated.app).post("/api/auth/signup").send({ email: "cancel@example.com", password: "guclu-sifre" });
-    const cancelToken = signup.body.access_token;
+    const signup = await signupAndVerify(isolated.app, "cancel@example.com");
+    const cancelToken = signup.accessToken;
     await request(isolated.app).post("/api/dev/credits").set("Authorization", `Bearer ${cancelToken}`).send({ amount: 3 }).expect(200);
     const image = await sharp({ create: { width: 20, height: 20, channels: 4, background: "#fff" } }).png().toBuffer();
     const upload = await request(isolated.app).post("/api/images/upload").set("Authorization", `Bearer ${cancelToken}`).attach("image", image, "cancel.png");
@@ -126,8 +192,8 @@ describe("MVP API", () => {
 
   it("açı varyasyonu isteği 1 kredi tüketir ve angle_variant iş kaydı oluşturur", async () => {
     const isolated = createApp({ config: readConfig({ ...config, IMAGE_COMPOSITION_MODE: "openai", OPENAI_API_KEY: "test-key" }), startWorker: false });
-    const signup = await request(isolated.app).post("/api/auth/signup").send({ email: "angle@example.com", password: "guclu-sifre" });
-    const angleToken = signup.body.access_token;
+    const signup = await signupAndVerify(isolated.app, "angle@example.com");
+    const angleToken = signup.accessToken;
     await request(isolated.app).post("/api/dev/credits").set("Authorization", `Bearer ${angleToken}`).send({ amount: 1 }).expect(200);
     const image = await sharp({ create: { width: 20, height: 20, channels: 4, background: "#fff" } }).png().toBuffer();
     const upload = await request(isolated.app).post("/api/images/upload").set("Authorization", `Bearer ${angleToken}`).attach("image", image, "hero.png");
@@ -142,27 +208,27 @@ describe("MVP API", () => {
   });
 
   it("çıkışta sunucu oturumunu iptal eder", async () => {
-    const signup = await request(app).post("/api/auth/signup").send({ email: "logout@example.com", password: "guclu-sifre" });
-    const auth = { Authorization: `Bearer ${signup.body.access_token}` };
+    const signup = await signupAndVerify(app, "logout@example.com");
+    const auth = { Authorization: `Bearer ${signup.accessToken}` };
     await request(app).get("/api/auth/me").set(auth).expect(200);
     await request(app).post("/api/auth/logout").set(auth).expect(204);
     await request(app).get("/api/auth/me").set(auth).expect(401);
   });
 
   it("tek kullanımlık anahtarla şifreyi yeniler ve eski oturumları kapatır", async () => {
-    const signup = await request(app).post("/api/auth/signup").send({ email: "reset@example.com", password: "eski-sifre-123" });
+    const signup = await signupAndVerify(app, "reset@example.com", "eski-sifre-123");
     const forgot = await request(app).post("/api/auth/forgot-password").send({ email: "reset@example.com" }).expect(202);
     expect(forgot.body.reset_token).toBeTypeOf("string");
     await request(app).post("/api/auth/reset-password").send({ token: forgot.body.reset_token, password: "yeni-sifre-456" }).expect(200);
-    await request(app).get("/api/auth/me").set("Authorization", `Bearer ${signup.body.access_token}`).expect(401);
+    await request(app).get("/api/auth/me").set("Authorization", `Bearer ${signup.accessToken}`).expect(401);
     await request(app).post("/api/auth/login").send({ email: "reset@example.com", password: "eski-sifre-123" }).expect(401);
     await request(app).post("/api/auth/login").send({ email: "reset@example.com", password: "yeni-sifre-456" }).expect(200);
     await request(app).post("/api/auth/reset-password").send({ token: forgot.body.reset_token, password: "baska-sifre-789" }).expect(400);
   });
 
   it("şifre doğrulamasıyla hesabı ve oturumu siler", async () => {
-    const signup = await request(app).post("/api/auth/signup").send({ email: "delete@example.com", password: "hesap-sifre-123" });
-    const auth = { Authorization: `Bearer ${signup.body.access_token}` };
+    const signup = await signupAndVerify(app, "delete@example.com", "hesap-sifre-123");
+    const auth = { Authorization: `Bearer ${signup.accessToken}` };
     await request(app).delete("/api/account").set(auth).send({ password: "yanlis-sifre" }).expect(401);
     await request(app).delete("/api/account").set(auth).send({ password: "hesap-sifre-123" }).expect(204);
     await request(app).post("/api/auth/login").send({ email: "delete@example.com", password: "hesap-sifre-123" }).expect(401);
