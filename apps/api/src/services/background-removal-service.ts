@@ -1,7 +1,7 @@
 import sharp from "sharp";
 import type { AppConfig } from "../config.js";
 
-export type BackgroundRemovalMode = "photoroom" | "local-basic";
+export type BackgroundRemovalMode = "fal-birefnet" | "photoroom" | "local-basic";
 
 export type BackgroundRemovalResult = {
   buffer: Buffer;
@@ -28,13 +28,121 @@ export class BackgroundRemovalService {
   activeMode(): BackgroundRemovalMode {
     if (this.config.BACKGROUND_REMOVAL_MODE === "local-basic") return "local-basic";
     if (this.config.BACKGROUND_REMOVAL_MODE === "photoroom") return "photoroom";
-    return this.config.PHOTOROOM_API_KEY ? "photoroom" : "local-basic";
+    if (this.config.BACKGROUND_REMOVAL_MODE === "fal-birefnet") return "fal-birefnet";
+    return this.config.FAL_KEY ? "fal-birefnet" : "local-basic";
   }
 
   async remove(input: Buffer, filename: string): Promise<BackgroundRemovalResult> {
+    if (this.config.BACKGROUND_REMOVAL_MODE === "auto") {
+      if (await this.hasSimpleBackground(input)) return this.removeLocally(input);
+      if (this.config.FAL_KEY) return this.removeWithFal(input);
+      return this.removeLocally(input);
+    }
     const mode = this.activeMode();
     if (mode === "photoroom") return this.removeWithPhotoRoom(input, filename);
+    if (mode === "fal-birefnet") return this.removeWithFal(input);
     return this.removeLocally(input);
+  }
+
+  private async removeWithFal(input: Buffer): Promise<BackgroundRemovalResult> {
+    if (!this.config.FAL_KEY) {
+      throw new BackgroundRemovalError(
+        "BiRefNet modu seçili ancak FAL API anahtarı yapılandırılmamış.",
+        503,
+        "BACKGROUND_PROVIDER_NOT_CONFIGURED"
+      );
+    }
+
+    const normalized = await sharp(input)
+      .rotate()
+      .resize({ width: 2048, height: 2048, fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: 92, chromaSubsampling: "4:4:4" })
+      .toBuffer();
+    let response: Response;
+    try {
+      response = await this.fetchImpl("https://fal.run/fal-ai/birefnet/v2", {
+        method: "POST",
+        headers: {
+          Authorization: `Key ${this.config.FAL_KEY}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          image_url: `data:image/jpeg;base64,${normalized.toString("base64")}`,
+          model: "General Use (Light)",
+          operating_resolution: "1024x1024",
+          refine_foreground: true,
+          output_mask: false,
+          output_format: "png",
+          sync_mode: true
+        }),
+        signal: AbortSignal.timeout(90_000)
+      });
+    } catch (error) {
+      throw providerConnectionError(error, "BiRefNet");
+    }
+
+    if (!response.ok) throw await providerResponseError(response, "BiRefNet");
+    const payload = await response.json().catch(() => undefined) as { image?: { url?: string } } | undefined;
+    const outputUrl = payload?.image?.url;
+    if (!outputUrl) {
+      throw new BackgroundRemovalError("BiRefNet geçerli bir görsel döndürmedi.", 502, "INVALID_PROVIDER_OUTPUT");
+    }
+
+    let result: Buffer;
+    if (outputUrl.startsWith("data:image/")) {
+      const encoded = outputUrl.match(/^data:image\/[a-zA-Z0-9.+-]+;base64,(.+)$/)?.[1];
+      if (!encoded) throw new BackgroundRemovalError("BiRefNet görsel verisi okunamadı.", 502, "INVALID_PROVIDER_OUTPUT");
+      result = Buffer.from(encoded, "base64");
+    } else {
+      let parsedUrl: URL;
+      try {
+        parsedUrl = new URL(outputUrl);
+      } catch {
+        throw new BackgroundRemovalError("BiRefNet geçersiz bir görsel adresi döndürdü.", 502, "INVALID_PROVIDER_OUTPUT");
+      }
+      if (parsedUrl.protocol !== "https:") {
+        throw new BackgroundRemovalError("BiRefNet güvenli olmayan bir görsel adresi döndürdü.", 502, "INVALID_PROVIDER_OUTPUT");
+      }
+      let imageResponse: Response;
+      try {
+        imageResponse = await this.fetchImpl(parsedUrl, { signal: AbortSignal.timeout(30_000) });
+      } catch (error) {
+        throw providerConnectionError(error, "BiRefNet sonuç");
+      }
+      if (!imageResponse.ok) throw await providerResponseError(imageResponse, "BiRefNet sonuç");
+      const contentLength = Number(imageResponse.headers.get("content-length") ?? 0);
+      if (contentLength > 20 * 1024 * 1024) {
+        throw new BackgroundRemovalError("BiRefNet sonucu izin verilen boyutu aşıyor.", 502, "INVALID_PROVIDER_OUTPUT");
+      }
+      result = Buffer.from(await imageResponse.arrayBuffer());
+    }
+
+    const metadata = await sharp(result).metadata().catch(() => undefined);
+    if (!metadata?.width || !metadata.height || !metadata.hasAlpha) {
+      throw new BackgroundRemovalError("BiRefNet şeffaf bir görsel döndürmedi.", 502, "INVALID_PROVIDER_OUTPUT");
+    }
+    return { buffer: result, mode: "fal-birefnet" };
+  }
+
+  private async hasSimpleBackground(input: Buffer) {
+    const { data, info } = await sharp(input)
+      .rotate()
+      .flatten({ background: "white" })
+      .resize(96, 96, { fit: "fill" })
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const samples: number[][] = [[], [], []];
+    const border = 8;
+    for (let y = 0; y < info.height; y += 2) {
+      for (let x = 0; x < info.width; x += 2) {
+        if (x >= border && x < info.width - border && y >= border && y < info.height - border) continue;
+        const offset = (y * info.width + x) * info.channels;
+        for (let channel = 0; channel < 3; channel += 1) samples[channel]!.push(data[offset + channel]!);
+      }
+    }
+    const deviations = samples.map((values) => standardDeviation(values));
+    return Math.max(...deviations) <= 18;
   }
 
   private async removeWithPhotoRoom(input: Buffer, filename: string): Promise<BackgroundRemovalResult> {
@@ -182,6 +290,35 @@ export class BackgroundRemovalService {
       qualityNotice: "Temel silme modu düz ve tek renkli arka planlar için optimize edilmiştir."
     };
   }
+}
+
+function standardDeviation(values: number[]) {
+  const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+  return Math.sqrt(values.reduce((sum, value) => sum + ((value - mean) ** 2), 0) / values.length);
+}
+
+function providerConnectionError(error: unknown, provider: string) {
+  return new BackgroundRemovalError(
+    error instanceof Error && error.name === "TimeoutError"
+      ? `${provider} arka plan servisi zaman aşımına uğradı. Tekrar deneyin.`
+      : `${provider} arka plan servisine ulaşılamadı. Tekrar deneyin.`,
+    502,
+    "BACKGROUND_PROVIDER_UNAVAILABLE"
+  );
+}
+
+async function providerResponseError(response: Response, provider: string) {
+  const authFailure = response.status === 401 || response.status === 403;
+  const quotaFailure = response.status === 402 || response.status === 429;
+  return new BackgroundRemovalError(
+    authFailure
+      ? `${provider} arka plan servisi anahtarı geçersiz veya yetkisiz.`
+      : quotaFailure
+        ? `${provider} bakiyesi veya kullanım limiti yetersiz.`
+        : `${provider} arka plan servisi isteği tamamlayamadı (${response.status}).`,
+    authFailure || quotaFailure ? 503 : 502,
+    authFailure ? "BACKGROUND_PROVIDER_AUTH_FAILED" : quotaFailure ? "BACKGROUND_PROVIDER_QUOTA_EXCEEDED" : "BACKGROUND_PROVIDER_FAILED"
+  );
 }
 
 function estimateBackground(data: Buffer, width: number, height: number, channels: number) {

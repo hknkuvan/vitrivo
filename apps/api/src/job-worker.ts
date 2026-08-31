@@ -59,6 +59,7 @@ export class ImageJobWorker {
           bgRemovedObjectKey: result.objectKey,
           processingMode: result.mode,
           qualityNotice: result.qualityNotice,
+          freeCorrectionSuggested: result.freeCorrectionSuggested,
           status: "completed",
           error: undefined,
           updatedAt: new Date().toISOString()
@@ -67,6 +68,26 @@ export class ImageJobWorker {
       }
 
       if (!job.sceneId) throw new Error("Sahne seçimi bulunamadı.");
+
+      if (job.kind === "angle_variant") {
+        if (!job.angleVariant) throw new Error("Açı seçimi bulunamadı.");
+        const variantResult = await this.images.composeAngleVariant(job.objectKey, job.sceneId, job.angleVariant, job.userId);
+        if ((await this.store.getJob(job.id))?.cancellationRequested) {
+          await this.images.delete(variantResult.objectKey);
+          return void await this.cancel(job);
+        }
+        await this.store.registerObject(variantResult.objectKey, job.userId);
+        await this.store.saveJob({
+          ...job,
+          resultObjectKey: variantResult.objectKey,
+          processingMode: variantResult.mode,
+          status: "completed",
+          error: undefined,
+          updatedAt: new Date().toISOString()
+        });
+        return;
+      }
+
       const strategy: CompositionStrategy = job.processingMode === "perspective" ? "perspective" : "hybrid";
       const result = await this.images.compose(job.objectKey, job.sceneId, job.userId, strategy);
       if ((await this.store.getJob(job.id))?.cancellationRequested) {

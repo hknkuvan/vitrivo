@@ -2,6 +2,9 @@ export const sceneIds = ["white_studio", "wood_table", "lifestyle_indoor", "outd
 export type SceneId = (typeof sceneIds)[number];
 export type CompositionStrategy = "hybrid" | "perspective";
 
+export const angleVariants = ["three_quarter_left", "high_angle", "close_up"] as const;
+export type AngleVariant = (typeof angleVariants)[number];
+
 export type User = {
   id: string;
   email: string;
@@ -17,7 +20,8 @@ export type ImageJob = {
   resultObjectKey?: string;
   finalUrl?: string;
   sceneId?: SceneId;
-  kind: "remove_background" | "compose";
+  angleVariant?: AngleVariant;
+  kind: "remove_background" | "compose" | "angle_variant";
   status: "pending" | "processing" | "completed" | "failed" | "cancelled";
   attempts: number;
   maxAttempts: number;
@@ -27,6 +31,7 @@ export type ImageJob = {
   creditRefunded: boolean;
   processingMode?: string;
   qualityNotice?: string;
+  freeCorrectionSuggested?: boolean;
   error?: string;
   createdAt: string;
   updatedAt: string;

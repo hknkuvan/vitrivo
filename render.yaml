@@ -16,7 +16,17 @@ services:
         generateValue: true
       - key: OPENAI_API_KEY
         sync: false
+      - key: IMAGE_AI_PROVIDER
+        value: auto
+      - key: AZURE_MAI_ENDPOINT
+        sync: false
+      - key: AZURE_MAI_API_KEY
+        sync: false
+      - key: AZURE_MAI_DEPLOYMENT
+        sync: false
       - key: PHOTOROOM_API_KEY
+        sync: false
+      - key: FAL_KEY
         sync: false
       - key: STORAGE_MODE
         value: r2

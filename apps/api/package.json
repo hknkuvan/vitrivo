@@ -12,6 +12,7 @@
     "qa:background": "tsx scripts/qa-background.ts",
     "qa:hybrid-scene": "tsx scripts/qa-hybrid-scene.ts",
     "qa:ai-scene": "tsx scripts/qa-ai-scene.ts",
+    "qa:real-product": "tsx scripts/qa-real-product.ts",
     "db:migrate": "tsx scripts/migrate-database.ts",
     "r2:lifecycle": "tsx scripts/configure-r2-lifecycle.ts"
   },

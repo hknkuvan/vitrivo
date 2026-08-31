@@ -7,3 +7,4 @@ coverage/
 qa-output/
 *.xcuserstate
 xcuserdata/
+.claude/

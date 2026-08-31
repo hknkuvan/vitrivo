@@ -10,10 +10,14 @@ Türk butik ve küçük e-ticaret satıcıları için ürün fotoğrafını haz�
 - Supabase PostgreSQL varsa kalıcı kullanıcı, kredi, görsel sahipliği ve işlem kayıtları
 - Kredi bakiyesi ve geliştirme ortamında test kredisi
 - JPEG/PNG yükleme (12 MB sınırı)
+- Yüklemede çözünürlük, bulanıklık, pozlama ve kontrast kalite kontrolü; sorunlu çekimlerde kullanıcı uyarısı
+- Kullanılabilir fotoğraflarda sunucu tarafında güvenli yön düzeltme, hafif pozlama ve keskinlik iyileştirmesi
+- Kutu, kitap, telefon ve tablo gibi düz yüzeyler için kredi harcamayan dört-köşe perspektif düzeltme
+- Arka planı silinen görsel otomatik şekil analizinden geçer; düz yüzey tespit edilirse ücretsiz perspektif düzeltme önerilir (`free_correction_suggested`)
 - Anahtarsız çalışan gerçek yerel arka plan silme (düz/tek renkli fonlar)
 - PhotoRoom anahtarı varsa karmaşık fotoğraflar için üretim kalitesinde arka plan silme
 - Beyaz stüdyo, ahşap masa, ev yaşamı ve açık hava kompozisyonları
-- OpenAI `gpt-image-2` ile orta kalitede açı, perspektif, ışık ve gölge uyumlu üretken sahneler
+- OpenAI `gpt-image-2` veya Azure `MAI-Image-2.5-Flash` ile açı, perspektif, ışık ve gölge uyumlu üretken sahneler
 - OpenAI API anahtarı varsa `gpt-4.1-mini` ile, yoksa yerel şablonla Türkçe açıklama
 - SwiftUI kayıt, stüdyo, sonuç, paylaşım ve kredi paketi ekranları
 - StoreKit ürün kataloğu iskeleti (gerçek ödeme güvenli sunucu doğrulaması tamamlanana kadar kapalı)
@@ -40,8 +44,10 @@ npm run build
 npm audit --omit=dev
 ```
 
-`apps/api/.env` dosyası hazırdır. Karmaşık arka planları kaliteli silmek için yalnızca sunucu tarafındaki
-`PHOTOROOM_API_KEY` alanını doldurun; `BACKGROUND_REMOVAL_MODE=auto` anahtarı otomatik algılar.
+`apps/api/.env` dosyası hazırdır. `BACKGROUND_REMOVAL_MODE=auto` önce düz fonları ücretsiz yerel
+algoritmayla işler; karmaşık arka planlarda `FAL_KEY` varsa BiRefNet v2 kullanır. Auto modu artık
+PhotoRoom'u kendiliğinden seçmez; PhotoRoom yalnızca bilinçli olarak `BACKGROUND_REMOVAL_MODE=photoroom`
+ayarlandığında çağrılır. Böylece bitmiş bir PhotoRoom kotasına yanlışlıkla istek gönderilmez.
 `OPENAI_API_KEY` Türkçe ilan metnini yapay zekâyla üretmek için isteğe bağlıdır; boşken yerel şablon çalışır.
 Anahtar bulunduğunda standart üretim hibrit çalışır: `gpt-image-2` yalnızca düşük maliyetli arka planı
 üretir, gerçek ürün kesiti gölgeyle birlikte sahneye kodla yerleştirilir. `POST /api/images/compose`
@@ -49,6 +55,19 @@ isteğinde `mode=hybrid` 1 kredi, `mode=perspective` tam AI düzenlemesi 3 kredi
 Tam AI kalitesi `OPENAI_IMAGE_QUALITY=medium`, hibrit arka plan kalitesi
 `OPENAI_BACKGROUND_QUALITY=low` ile ayarlanır. Ücretsiz yerel kompozisyona dönmek için
 `IMAGE_COMPOSITION_MODE=local` kullanılabilir.
+
+Tam AI (`perspective`) sonucu üretildikten sonra `POST /api/images/angle-variant`
+(`scene_id`, `angle: three_quarter_left | high_angle | close_up`) ile 1 krediye ek kamera
+açısı istenebilir. Ham telefon fotoğrafı yerine az önce üretilen temiz hero görseli referans
+alır; sahne, ışık ve renk sabit tutulup yalnızca kamera açısı değiştirilir — ürünün görünmeyen
+tarafları icat edilmez. Her AI çağrısının sağlayıcıdan dönen gerçek token kullanımı
+`image_ai_usage` etiketiyle loglanır; kalite/maliyet kararları tahmine değil bu veriye dayanır.
+
+Azure MAI kullanmak için Foundry deployment oluşturulduktan sonra yalnızca sunucuda
+`IMAGE_AI_PROVIDER=azure-mai`, `AZURE_MAI_ENDPOINT=https://RESOURCE_NAME.services.ai.azure.com`,
+`AZURE_MAI_API_KEY` ve `AZURE_MAI_DEPLOYMENT` ayarlanır. Endpoint `/openai/v1` ile değil,
+kaynağın `services.ai.azure.com` kök adresiyle verilmelidir. `auto` modu bu üç Azure değeri
+doluysa Azure MAI'yi, değilse OpenAI'yi seçer.
 Anahtarları mobil uygulamanın içine, sohbete veya Git'e koymayın.
 
 ## Supabase veritabanını bağlama

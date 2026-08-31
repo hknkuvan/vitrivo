@@ -19,12 +19,25 @@ const ACTIVE_JOB_KEY = 'vitrivo.active-job';
 const API_HOST = API_URL.replace(/^https?:\/\//, '').split(':')[0];
 const C = { bg: '#FCF8F8', white: '#FFFFFF', low: '#F6F3F2', high: '#EBE7E7', ink: '#1A1C1E', muted: '#65676B', line: '#C5C6CA', purple: '#712AE2', purpleSoft: '#EADDFF', green: '#009768', greenSoft: '#D9FBE9' };
 
-type Screen = 'upload' | 'scene' | 'processing' | 'result' | 'account';
+type Screen = 'upload' | 'scan' | 'scan-review' | 'package' | 'scene' | 'perspective' | 'processing' | 'result' | 'account';
 type AuthMode = 'login' | 'signup' | 'forgot' | 'reset';
-type PickedImage = { uri: string; fileName: string; mimeType: string };
+type PickedImage = { uri: string; fileName: string; mimeType: string; width: number; height: number };
+type QualityIssue = { code: string; severity: 'warning' | 'critical'; message: string };
+type QualityReport = { grade: 'good' | 'usable' | 'retake'; score: number; width: number; height: number; brightness: number; contrast: number; blurScore: number; enhanced: boolean; issues: QualityIssue[] };
+type PerspectivePoint = { x: number; y: number };
+type ProductRenderMode = 'hybrid' | 'perspective';
+type AngleVariant = 'three_quarter_left' | 'high_angle' | 'close_up';
 type Scene = { id: 'white_studio' | 'wood_table' | 'lifestyle_indoor' | 'outdoor'; title: string; description: string; image: ImageSourcePropType };
-type JobStatus = { id: string; status: 'pending' | 'processing' | 'completed' | 'failed' | 'cancelled'; bg_removed_object_key?: string; final_url?: string; processing_mode?: 'photoroom' | 'local-basic' | 'hybrid' | 'openai' | 'local'; error?: string };
-type ActiveJob = { stage: 'remove' | 'compose'; jobId: string; sceneId: Scene['id'] };
+type JobStatus = { id: string; status: 'pending' | 'processing' | 'completed' | 'failed' | 'cancelled'; bg_removed_object_key?: string; final_url?: string; result_object_key?: string; free_correction_suggested?: boolean; processing_mode?: 'fal-birefnet' | 'photoroom' | 'local-basic' | 'hybrid' | 'openai' | 'local'; error?: string };
+type ActiveJob = { stage: 'remove' | 'compose'; jobId: string; sceneId: Scene['id']; renderMode?: ProductRenderMode };
+type ProductCategory = 'auto' | 'fashion' | 'cosmetics' | 'food' | 'jewelry' | 'home' | 'vehicle' | 'other';
+type PackageKind = 'quick_listing' | 'pro_reshoot' | 'complete_listing';
+type UploadedScanImage = PickedImage & { objectKey: string; quality: QualityReport };
+type ScanReport = { readiness: 'ready' | 'limited' | 'retake'; coverage_score: number; quality_score: number; fidelity_score: number; recommendations: string[]; packages: { id: PackageKind; title: string; credits: number; outputs: string[]; fidelity_mode: string }[] };
+
+const angleLabels: Record<AngleVariant, string> = { three_quarter_left: 'Sol 3/4 Açı', high_angle: 'Üstten Açı', close_up: 'Yakın Çekim' };
+const scanRoles = ['Ön görünüş', '45° açı', 'Logo / detay'];
+const categories: { id: ProductCategory; label: string }[] = [{ id: 'auto', label: 'Otomatik' }, { id: 'fashion', label: 'Moda' }, { id: 'cosmetics', label: 'Kozmetik' }, { id: 'food', label: 'Gıda' }, { id: 'jewelry', label: 'Takı' }, { id: 'home', label: 'Ev & Yaşam' }, { id: 'vehicle', label: 'Araç' }, { id: 'other', label: 'Diğer' }];
 
 const scenes: Scene[] = [
   { id: 'white_studio', title: 'Beyaz Stüdyo', description: 'Ayakkabı ve aksesuarlar için ideal. Saf ve odaklanmış.', image: require('./assets/scenes/white-studio.jpg') },
@@ -48,8 +61,19 @@ export default function App() {
   const [userEmail, setUserEmail] = useState('');
   const [credits, setCredits] = useState(0);
   const [image, setImage] = useState<PickedImage>();
+  const [uploadedObjectKey, setUploadedObjectKey] = useState<string>();
+  const [preparedCutoutKey, setPreparedCutoutKey] = useState<string>();
+  const [checkingCorrection, setCheckingCorrection] = useState(false);
+  const [freeCorrectionSuggested, setFreeCorrectionSuggested] = useState(false);
+  const [quality, setQuality] = useState<QualityReport>();
+  const [perspectivePoints, setPerspectivePoints] = useState<PerspectivePoint[]>([]);
+  const [perspectiveLayout, setPerspectiveLayout] = useState({ width: 0, height: 0 });
   const [scene, setScene] = useState(scenes[0]);
+  const [renderMode, setRenderMode] = useState<ProductRenderMode>('hybrid');
   const [resultURL, setResultURL] = useState<string>();
+  const [resultURLs, setResultURLs] = useState<string[]>([]);
+  const [resultLabels, setResultLabels] = useState<string[]>([]);
+  const [resultObjectKey, setResultObjectKey] = useState<string>();
   const [showAfter, setShowAfter] = useState(true);
   const [basicMode, setBasicMode] = useState(false);
   const [compositionMode, setCompositionMode] = useState<'hybrid' | 'openai' | 'local'>('local');
@@ -60,7 +84,13 @@ export default function App() {
   const [productName, setProductName] = useState('');
   const [features, setFeatures] = useState('');
   const [copy, setCopy] = useState('');
-  const canProcess = useMemo(() => Boolean(image && token && credits > 0 && !busy), [image, token, credits, busy]);
+  const [scanImages, setScanImages] = useState<PickedImage[]>([]);
+  const [uploadedScanImages, setUploadedScanImages] = useState<UploadedScanImage[]>([]);
+  const [scanReport, setScanReport] = useState<ScanReport>();
+  const [category, setCategory] = useState<ProductCategory>('auto');
+  const [packageKind, setPackageKind] = useState<PackageKind>('quick_listing');
+  const requiredCredits = packageKind === 'complete_listing' ? 5 : renderMode === 'perspective' ? 3 : 1;
+  const canProcess = useMemo(() => Boolean(image && token && credits >= requiredCredits && !busy), [image, token, credits, requiredCredits, busy]);
 
   useEffect(() => {
     void (async () => {
@@ -80,6 +110,10 @@ export default function App() {
       }
     })();
   }, []);
+
+  useEffect(() => {
+    if (screen === 'scene' && image && token && !preparedCutoutKey && !checkingCorrection) void prepareCutout();
+  }, [screen, image, token]);
 
   if (!fontsLoaded || !sessionReady) return <SafeAreaView style={s.center}><ActivityIndicator color={C.purple} /></SafeAreaView>;
 
@@ -115,28 +149,160 @@ export default function App() {
   }
 
   async function pickImage() {
-    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.9 });
+    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: false, quality: 0.9 });
     if (result.canceled) return;
-    const asset = result.assets[0];
-    setImage({ uri: asset.uri, fileName: asset.fileName ?? 'urun.jpg', mimeType: asset.mimeType ?? 'image/jpeg' });
-    setResultURL(undefined); setCopy(''); setScreen('scene');
+    acceptImage(result.assets[0]);
+  }
+
+  async function takePhoto() {
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission.granted) return void Alert.alert('Kamera izni gerekli', 'Ürün fotoğrafı çekebilmek için Ayarlar’dan kamera izni vermelisiniz.');
+    const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], allowsEditing: false, quality: 0.9 });
+    if (result.canceled) return;
+    acceptImage(result.assets[0]);
+  }
+
+  function chooseImageSource() {
+    Alert.alert('Ürün fotoğrafı', 'Ürünün tamamı kadrajda, ışık önden ve telefon sabit olsun.', [
+      { text: 'Kamerayla Çek', onPress: () => void takePhoto() },
+      { text: 'Galeriden Seç', onPress: () => void pickImage() },
+      { text: 'Vazgeç', style: 'cancel' },
+    ]);
+  }
+
+  function toPickedImage(asset: ImagePicker.ImagePickerAsset): PickedImage {
+    return { uri: asset.uri, fileName: asset.fileName ?? `urun-${Date.now()}.jpg`, mimeType: asset.mimeType ?? 'image/jpeg', width: asset.width, height: asset.height };
+  }
+
+  async function pickScanImages() {
+    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, selectionLimit: 3, orderedSelection: true, quality: 0.9 });
+    if (result.canceled) return;
+    setScanImages(result.assets.slice(0, 3).map(toPickedImage));
+    setUploadedScanImages([]); setScanReport(undefined);
+  }
+
+  async function takeScanPhoto() {
+    if (scanImages.length >= 3) return;
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission.granted) return void Alert.alert('Kamera izni gerekli', 'Ürünü taramak için Ayarlar’dan kamera izni vermelisiniz.');
+    const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], allowsEditing: false, quality: 0.9 });
+    if (result.canceled) return;
+    setScanImages((current) => [...current, toPickedImage(result.assets[0])].slice(0, 3));
+    setUploadedScanImages([]); setScanReport(undefined);
+  }
+
+  async function uploadPickedImage(item: PickedImage) {
+    if (!token) throw new Error('Oturum bulunamadı.');
+    const form = new FormData();
+    form.append('image', { uri: item.uri, name: item.fileName, type: item.mimeType } as unknown as Blob);
+    const upload = await requestJSON<{ object_key: string; quality: QualityReport }>('/api/images/upload', { method: 'POST', body: form }, token);
+    return { ...item, objectKey: upload.object_key, quality: upload.quality };
+  }
+
+  async function analyzeProductScan() {
+    if (!token || scanImages.length === 0) return;
+    setBusy('Ürün referansları inceleniyor…');
+    try {
+      const uploaded = uploadedScanImages.length === scanImages.length ? uploadedScanImages : await Promise.all(scanImages.map(uploadPickedImage));
+      setUploadedScanImages(uploaded);
+      const report = await requestJSON<ScanReport>('/api/product-scans/analyze', { method: 'POST', body: JSON.stringify({ object_keys: uploaded.map((item) => item.objectKey), category }) }, token);
+      setScanReport(report); setScreen('scan-review');
+    } catch (error) { showError(error); } finally { setBusy(undefined); }
+  }
+
+  function choosePackage(kind: PackageKind) {
+    if (!scanImages[0]) return;
+    const chosen = scanImages[0];
+    const uploaded = uploadedScanImages[0];
+    setImage(chosen); setUploadedObjectKey(uploaded?.objectKey); setQuality(uploaded?.quality); setPreparedCutoutKey(undefined);
+    setFreeCorrectionSuggested(false); setPackageKind(kind);
+    if (kind === 'quick_listing') { setRenderMode('hybrid'); setScene(scenes[0]); }
+    else if (kind === 'pro_reshoot') { setRenderMode('perspective'); setScene(scenes[2]); }
+    else { setRenderMode('perspective'); setScene(scenes[2]); }
+    setResultURL(undefined); setResultURLs([]); setResultLabels([]); setResultObjectKey(undefined); setScreen('scene');
+  }
+
+  function acceptImage(asset: ImagePicker.ImagePickerAsset) {
+    setImage(toPickedImage(asset));
+    setPackageKind('quick_listing');
+    setUploadedObjectKey(undefined); setPreparedCutoutKey(undefined); setFreeCorrectionSuggested(false); setQuality(undefined); setPerspectivePoints([]);
+    setResultURL(undefined); setResultURLs([]); setResultLabels([]); setResultObjectKey(undefined); setCopy(''); setScreen('scene');
+  }
+
+  async function ensureUploaded() {
+    if (!image || !token) throw new Error('Önce bir ürün fotoğrafı seçin.');
+    if (uploadedObjectKey) return { objectKey: uploadedObjectKey, quality };
+    const form = new FormData();
+    form.append('image', { uri: image.uri, name: image.fileName, type: image.mimeType } as unknown as Blob);
+    const upload = await requestJSON<{ object_key: string; quality: QualityReport }>('/api/images/upload', { method: 'POST', body: form }, token);
+    setUploadedObjectKey(upload.object_key); setQuality(upload.quality);
+    return { objectKey: upload.object_key, quality: upload.quality };
+  }
+
+  /** Arka planı erkenden temizleyip önbelleğe alır; düz yüzey tespit edilirse ücretsiz düzeltme önerisini yakalar. */
+  async function prepareCutout() {
+    if (!image || !token || preparedCutoutKey) return;
+    setCheckingCorrection(true);
+    try {
+      const upload = await ensureUploaded();
+      const removal = await requestJSON<{ job_id: string }>('/api/images/remove-bg', { method: 'POST', body: JSON.stringify({ object_key: upload.objectKey }) }, token);
+      const removed = await waitForJob(removal.job_id, token);
+      if (!removed.bg_removed_object_key) return;
+      setPreparedCutoutKey(removed.bg_removed_object_key);
+      setBasicMode(removed.processing_mode === 'local-basic');
+      setFreeCorrectionSuggested(Boolean(removed.free_correction_suggested));
+    } catch {
+      /* Ön hazırlık başarısız oldu; Devam Et'e basıldığında processImage tekrar dener. */
+    } finally {
+      setActiveJobId(undefined); setCheckingCorrection(false);
+    }
   }
 
   async function processImage() {
     if (!image || !token) return;
     setScreen('processing'); setStep(0); setBusy('Fotoğraf yükleniyor');
     try {
-      const form = new FormData();
-      form.append('image', { uri: image.uri, name: image.fileName, type: image.mimeType } as unknown as Blob);
-      const upload = await requestJSON<{ object_key: string }>('/api/images/upload', { method: 'POST', body: form }, token);
-      setStep(1); setBusy('Arka plan temizleniyor');
-      const removal = await requestJSON<{ job_id: string }>('/api/images/remove-bg', { method: 'POST', body: JSON.stringify({ object_key: upload.object_key }) }, token);
-      await saveActiveJob({ stage: 'remove', jobId: removal.job_id, sceneId: scene.id });
-      const removed = await waitForJob(removal.job_id, token);
-      if (!removed.bg_removed_object_key) throw new Error('Arka plan sonucu alınamadı.');
-      setBasicMode(removed.processing_mode === 'local-basic'); setStep(2); setBusy('Ürün sahneye yerleştiriliyor');
-      const composition = await requestJSON<{ job_id: string }>('/api/images/compose', { method: 'POST', body: JSON.stringify({ bg_removed_object_key: removed.bg_removed_object_key, scene_id: scene.id, mode: 'hybrid' }) }, token);
-      await saveActiveJob({ stage: 'compose', jobId: composition.job_id, sceneId: scene.id });
+      const upload = await ensureUploaded();
+      const objectKey = upload.objectKey;
+      const uploadQuality = upload.quality;
+      if (uploadQuality?.grade === 'retake' && !(await confirmLowQuality(uploadQuality))) {
+        setScreen('scene'); return;
+      }
+      let cutoutKey = preparedCutoutKey;
+      if (!cutoutKey) {
+        setStep(1); setBusy('Arka plan temizleniyor');
+        const removal = await requestJSON<{ job_id: string }>('/api/images/remove-bg', { method: 'POST', body: JSON.stringify({ object_key: objectKey }) }, token);
+        await saveActiveJob({ stage: 'remove', jobId: removal.job_id, sceneId: scene.id, renderMode });
+        const removed = await waitForJob(removal.job_id, token);
+        if (!removed.bg_removed_object_key) throw new Error('Arka plan sonucu alınamadı.');
+        cutoutKey = removed.bg_removed_object_key;
+        setBasicMode(removed.processing_mode === 'local-basic');
+      }
+      setStep(2); setBusy('Ürün sahneye yerleştiriliyor');
+      if (packageKind === 'complete_listing') {
+        const outputs: { scene: Scene; mode: ProductRenderMode }[] = [
+          { scene: scenes[0], mode: 'hybrid' },
+          { scene: scenes[2], mode: 'perspective' },
+          { scene: scenes[1], mode: 'hybrid' },
+        ];
+        const completedURLs: string[] = [];
+        for (let index = 0; index < outputs.length; index += 1) {
+          const output = outputs[index];
+          setBusy(`Satış paketi hazırlanıyor (${index + 1}/${outputs.length})`);
+          const composition = await requestJSON<{ job_id: string }>('/api/images/compose', { method: 'POST', body: JSON.stringify({ bg_removed_object_key: cutoutKey, scene_id: output.scene.id, mode: output.mode }) }, token);
+          await saveActiveJob({ stage: 'compose', jobId: composition.job_id, sceneId: output.scene.id, renderMode: output.mode });
+          const composed = await waitForJob(composition.job_id, token);
+          if (!composed.final_url) throw new Error('Satış paketindeki bir görsel alınamadı. Başarısız işlemin kredisi iade edildi.');
+          completedURLs.push(composed.final_url.replace('localhost', API_HOST));
+        }
+        setResultURLs(completedURLs); setResultLabels(['Beyaz fon', 'Lifestyle', 'Sıcak sahne']); setResultObjectKey(undefined); setResultURL(completedURLs[0]); setCompositionMode('openai');
+        setCredits((await requestJSON<{ balance: number }>('/api/credits', {}, token)).balance);
+        setShowAfter(true); setScreen('result'); setActiveJobId(undefined);
+        await SecureStore.deleteItemAsync(ACTIVE_JOB_KEY);
+        return;
+      }
+      const composition = await requestJSON<{ job_id: string }>('/api/images/compose', { method: 'POST', body: JSON.stringify({ bg_removed_object_key: cutoutKey, scene_id: scene.id, mode: renderMode }) }, token);
+      await saveActiveJob({ stage: 'compose', jobId: composition.job_id, sceneId: scene.id, renderMode });
       const composed = await waitForJob(composition.job_id, token);
       await showCompletedJob(composed, token);
     } catch (error) { setScreen('scene'); showError(error); } finally { setBusy(undefined); }
@@ -163,6 +329,8 @@ export default function App() {
     if (!job.final_url) throw new Error('Üretilen görsel bağlantısı alınamadı.');
     setStep(3); setBusy('Gölge ve ışık ayarlanıyor');
     setResultURL(job.final_url.replace('localhost', API_HOST));
+    setResultURLs([job.final_url.replace('localhost', API_HOST)]);
+    setResultLabels(['Ana Görsel']); setResultObjectKey(job.result_object_key);
     setCompositionMode(job.processing_mode === 'openai' ? 'openai' : job.processing_mode === 'hybrid' ? 'hybrid' : 'local');
     setCredits((await requestJSON<{ balance: number }>('/api/credits', {}, authToken)).balance);
     setShowAfter(true); setScreen('result'); setActiveJobId(undefined);
@@ -174,14 +342,16 @@ export default function App() {
     if (!raw) return;
     try {
       const active = JSON.parse(raw) as ActiveJob;
+      const resumedRenderMode = active.renderMode ?? 'hybrid';
+      setRenderMode(resumedRenderMode);
       setScene(scenes.find((item) => item.id === active.sceneId) ?? scenes[0]);
       setScreen('processing'); setStep(active.stage === 'remove' ? 1 : 2); setBusy(active.stage === 'remove' ? 'Arka plan temizleniyor' : 'Ürün sahneye yerleştiriliyor');
       const current = await waitForJob(active.jobId, authToken);
       if (active.stage === 'compose') return void await showCompletedJob(current, authToken);
       if (!current.bg_removed_object_key) throw new Error('Arka plan sonucu alınamadı.');
       setBasicMode(current.processing_mode === 'local-basic'); setStep(2); setBusy('Ürün sahneye yerleştiriliyor');
-      const composition = await requestJSON<{ job_id: string }>('/api/images/compose', { method: 'POST', body: JSON.stringify({ bg_removed_object_key: current.bg_removed_object_key, scene_id: active.sceneId, mode: 'hybrid' }) }, authToken);
-      await saveActiveJob({ stage: 'compose', jobId: composition.job_id, sceneId: active.sceneId });
+      const composition = await requestJSON<{ job_id: string }>('/api/images/compose', { method: 'POST', body: JSON.stringify({ bg_removed_object_key: current.bg_removed_object_key, scene_id: active.sceneId, mode: resumedRenderMode }) }, authToken);
+      await saveActiveJob({ stage: 'compose', jobId: composition.job_id, sceneId: active.sceneId, renderMode: resumedRenderMode });
       await showCompletedJob(await waitForJob(composition.job_id, authToken), authToken);
     } catch (error) {
       await SecureStore.deleteItemAsync(ACTIVE_JOB_KEY); setActiveJobId(undefined); setScreen('scene'); showError(error);
@@ -194,6 +364,67 @@ export default function App() {
       const result = await requestJSON<{ balance: number }>(`/api/images/${activeJobId}/cancel`, { method: 'POST' }, token);
       setCredits(result.balance); await SecureStore.deleteItemAsync(ACTIVE_JOB_KEY); setActiveJobId(undefined); setBusy(undefined); setScreen('scene');
     } catch (error) { showError(error); }
+  }
+
+  function confirmLowQuality(report: QualityReport) {
+    return new Promise<boolean>((resolve) => Alert.alert(
+      'Fotoğrafı yeniden çekmenizi öneriyoruz',
+      report.issues.map((issue) => `• ${issue.message}`).join('\n'),
+      [
+        { text: 'Fotoğrafı Değiştir', style: 'cancel', onPress: () => resolve(false) },
+        { text: 'Yine de Devam Et', onPress: () => resolve(true) },
+      ],
+      { cancelable: true, onDismiss: () => resolve(false) },
+    ));
+  }
+
+  function addPerspectivePoint(x: number, y: number) {
+    if (!perspectiveLayout.width || !perspectiveLayout.height || perspectivePoints.length >= 4) return;
+    setPerspectivePoints((points) => [...points, {
+      x: Math.max(0, Math.min(1, x / perspectiveLayout.width)),
+      y: Math.max(0, Math.min(1, y / perspectiveLayout.height)),
+    }]);
+  }
+
+  async function applyPerspectiveCorrection() {
+    if (!image || !token || perspectivePoints.length !== 4) return;
+    setBusy('Perspektif düzeltiliyor…');
+    try {
+      let cutoutKey = preparedCutoutKey;
+      if (!cutoutKey) {
+        const upload = await ensureUploaded();
+        setBusy('Önce arka plan temizleniyor…');
+        const removal = await requestJSON<{ job_id: string }>('/api/images/remove-bg', { method: 'POST', body: JSON.stringify({ object_key: upload.objectKey }) }, token);
+        const removed = await waitForJob(removal.job_id, token);
+        if (!removed.bg_removed_object_key) throw new Error('Arka plan sonucu alınamadı.');
+        cutoutKey = removed.bg_removed_object_key;
+        setBasicMode(removed.processing_mode === 'local-basic');
+      }
+      setBusy('Perspektif düzeltiliyor…');
+      const corrected = await requestJSON<{ object_key: string; preview_url: string; width: number; height: number; quality: QualityReport }>('/api/images/fix-perspective', {
+        method: 'POST', body: JSON.stringify({ object_key: cutoutKey, corners: perspectivePoints }),
+      }, token);
+      setUploadedObjectKey(corrected.object_key); setPreparedCutoutKey(corrected.object_key); setQuality(corrected.quality); setActiveJobId(undefined);
+      setImage({ uri: corrected.preview_url.replace('localhost', API_HOST), fileName: 'perspektifi-duzeltilmis.png', mimeType: 'image/png', width: corrected.width, height: corrected.height });
+      setPerspectivePoints([]); setFreeCorrectionSuggested(false); setScreen('scene');
+    } catch (error) { showError(error); } finally { setActiveJobId(undefined); setBusy(undefined); }
+  }
+
+  async function requestAngleVariant(angle: AngleVariant) {
+    if (!token || !resultObjectKey || credits < 1) return;
+    setBusy('Ek açı üretiliyor…');
+    try {
+      const request = await requestJSON<{ job_id: string }>('/api/images/angle-variant', {
+        method: 'POST', body: JSON.stringify({ object_key: resultObjectKey, scene_id: scene.id, angle }),
+      }, token);
+      const job = await waitForJob(request.job_id, token);
+      if (!job.final_url) throw new Error('Ek açı görseli alınamadı. Krediniz iade edildi.');
+      const url = job.final_url.replace('localhost', API_HOST);
+      setResultURLs((current) => [...current, url]);
+      setResultLabels((current) => [...current, angleLabels[angle]]);
+      setResultURL(url); setShowAfter(true);
+      setCredits((await requestJSON<{ balance: number }>('/api/credits', {}, token)).balance);
+    } catch (error) { showError(error); } finally { setActiveJobId(undefined); setBusy(undefined); }
   }
 
   async function generateCopy() {
@@ -229,31 +460,105 @@ export default function App() {
   if (!token) return <AuthScreen busy={Boolean(busy)} onAuthenticate={authenticate} />;
   if (screen === 'processing') return <Processing step={step} message={busy} onCancel={activeJobId ? cancelActiveJob : undefined} />;
   if (screen === 'account') return <AccountScreen email={userEmail} credits={credits} busy={Boolean(busy)} onBack={() => setScreen('upload')} onLogout={logout} onDelete={deleteAccount} />;
+  if (screen === 'scan') return (
+    <Shell><View style={s.flex}><TopBar title="Ürünü Tara" onBack={() => setScreen('upload')} credits={credits} />
+      <ScrollView contentContainerStyle={s.scanPage}>
+        <Text style={s.headlineNoPad}>Ürünü bir kez gösterin,{`\n`}tüm satış paketini hazırlayalım.</Text>
+        <Text style={s.scanLead}>Üç referans, yapay zekânın logo, renk, doku ve oranları uydurmasını engeller.</Text>
+        <View style={s.scanSlots}>{scanRoles.map((role, index) => <Pressable key={role} onPress={index === scanImages.length ? takeScanPhoto : undefined} style={[s.scanSlot, scanImages[index] && s.scanSlotFilled]}>
+          {scanImages[index] ? <Image source={{ uri: scanImages[index].uri }} style={s.scanSlotImage} /> : <><Text style={s.scanSlotNumber}>{index + 1}</Text><Text style={s.scanSlotTitle}>{role}</Text><Text style={s.scanSlotHint}>{index === scanImages.length ? 'Çekmek için dokun' : 'Sırayla ekleyin'}</Text></>}
+          {scanImages[index] && <View style={s.scanRoleBadge}><Text style={s.scanRoleText}>{role}</Text></View>}
+        </Pressable>)}</View>
+        <View style={s.scanActions}><Outline title="Galeriden 1–3 Fotoğraf" onPress={pickScanImages} disabled={Boolean(busy)} /><Outline title="Kamerayla Ekle" onPress={takeScanPhoto} disabled={scanImages.length >= 3 || Boolean(busy)} /></View>
+        {scanImages.length > 0 && <Pressable onPress={() => { setScanImages([]); setUploadedScanImages([]); setScanReport(undefined); }}><Text style={s.clearScan}>Fotoğrafları temizle</Text></Pressable>}
+        <Text style={s.sectionLabel}>ÜRÜN KATEGORİSİ</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.categoryRow}>{categories.map((item) => <Pressable key={item.id} onPress={() => setCategory(item.id)} style={[s.categoryChip, category === item.id && s.categoryChipActive]}><Text style={[s.categoryText, category === item.id && s.categoryTextActive]}>{item.label}</Text></Pressable>)}</ScrollView>
+        <View style={s.fidelityNote}><Text style={s.fidelityIcon}>◎</Text><View style={s.grow}><Text style={s.fidelityTitle}>Ürün Kimliği Kilidi</Text><Text style={s.fidelityText}>Çıktılar kaynak fotoğraflarla karşılaştırılır. Renk, logo ve temel biçim korunmadan paket hazır sayılmaz.</Text></View></View>
+      </ScrollView>
+      <View style={s.sticky}><Primary title={busy ?? `Taramayı Analiz Et (${scanImages.length}/3)  →`} onPress={analyzeProductScan} disabled={scanImages.length === 0 || Boolean(busy)} purple /><Text style={s.hint}>Analiz ücretsizdir · AI görsel kredisi harcanmaz</Text></View>
+    </View></Shell>
+  );
+  if (screen === 'scan-review' && scanReport) return (
+    <Shell><View style={s.flex}><TopBar title="Tarama Raporu" onBack={() => setScreen('scan')} credits={credits} />
+      <ScrollView contentContainerStyle={s.scanPage}>
+        <View style={[s.scoreHero, scanReport.readiness === 'retake' && s.scoreHeroBad]}><Text style={s.scoreEyebrow}>ÜRÜN KİMLİĞİ GÜVENİ</Text><Text style={s.scoreNumber}>%{scanReport.fidelity_score}</Text><Text style={s.scoreStatus}>{scanReport.readiness === 'ready' ? 'Üretime hazır' : scanReport.readiness === 'limited' ? 'Sınırlı referans' : 'Yeniden çekim öneriliyor'}</Text></View>
+        <View style={s.metricRow}><Metric label="Açı kapsamı" value={`%${scanReport.coverage_score}`} /><Metric label="Fotoğraf kalitesi" value={`%${scanReport.quality_score}`} /></View>
+        <View style={s.reportCard}><Text style={s.reportTitle}>Üretimden önce öneriler</Text>{scanReport.recommendations.map((item) => <Text key={item} style={s.reportText}>• {item}</Text>)}</View>
+        <View style={s.scanThumbs}>{scanImages.map((item, index) => <View key={`${item.uri}-${index}`} style={s.scanThumbWrap}><Image source={{ uri: item.uri }} style={s.scanThumb} /><Text style={s.scanThumbLabel}>{scanRoles[index]}</Text><Text style={s.scanThumbScore}>%{uploadedScanImages[index]?.quality.score ?? 0}</Text></View>)}</View>
+      </ScrollView>
+      <View style={s.sticky}><Primary title="Satış Paketini Seç  →" onPress={() => setScreen('package')} disabled={scanReport.readiness === 'retake'} purple /><Text style={s.hint}>{scanReport.readiness === 'retake' ? 'Önce sorunlu fotoğrafı değiştirin' : 'Referanslar yalnızca sizin hesabınızdan erişilebilir'}</Text></View>
+    </View></Shell>
+  );
+  if (screen === 'package' && scanReport) return (
+    <Shell><View style={s.flex}><TopBar title="Satış Paketi" onBack={() => setScreen('scan-review')} credits={credits} />
+      <ScrollView contentContainerStyle={s.packagePage}>
+        <Text style={s.headlineNoPad}>Tek görsel değil,{`\n`}satışa hazır içerik seçin.</Text><Text style={s.scanLead}>İhtiyacınız kadar üretin; kullanılmayan AI çağrısına ödeme yapmayın.</Text>
+        {scanReport.packages.map((item, index) => <Pressable key={item.id} onPress={() => choosePackage(item.id)} style={[s.packageCard, index === 2 && s.packageFeatured]}>
+          <View style={s.packageHeader}><View><Text style={s.packageTitle}>{item.title}</Text><Text style={s.packageMode}>{item.fidelity_mode === 'pixel_locked' ? 'Piksel kilitli ürün' : 'Çoklu referans koruması'}</Text></View><View style={s.creditBubble}><Text style={s.creditBubbleText}>{item.credits} KREDİ</Text></View></View>
+          {item.outputs.map((output) => <Text key={output} style={s.packageOutput}>✓ {output}</Text>)}
+          {item.id === 'complete_listing' && <Text style={s.packageSaving}>3 ayrı satış görseli · tek arka plan temizleme</Text>}
+        </Pressable>)}
+      </ScrollView>
+    </View></Shell>
+  );
+  if (screen === 'perspective' && image) return (
+    <Shell><View style={s.flex}><TopBar title="Perspektif Düzelt" onBack={() => { setPerspectivePoints([]); setScreen('scene'); }} />
+      <ScrollView contentContainerStyle={s.perspectivePage}>
+        <Text style={s.headlineNoPad}>Ön yüzün 4 köşesine dokunun</Text>
+        <Text style={s.perspectiveHelp}>Sırayla sol üst, sağ üst, sağ alt ve sol alt köşeyi seçin. Bu özellik kutu, kitap, tablo ve telefon gibi düz yüzeylerde çalışır.</Text>
+        <Pressable
+          style={[s.perspectiveImageWrap, { aspectRatio: image.width / image.height }]}
+          onLayout={(event) => setPerspectiveLayout({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })}
+          onPress={(event) => addPerspectivePoint(event.nativeEvent.locationX, event.nativeEvent.locationY)}
+        >
+          <Image source={{ uri: image.uri }} style={s.perspectiveImage} resizeMode="stretch" />
+          {perspectivePoints.map((point, index) => <View key={`${point.x}-${point.y}`} pointerEvents="none" style={[s.cornerPoint, { left: `${point.x * 100}%`, top: `${point.y * 100}%` }]}><Text style={s.cornerPointText}>{index + 1}</Text></View>)}
+        </Pressable>
+        <Text style={s.pointProgress}>{perspectivePoints.length}/4 köşe seçildi</Text>
+        <View style={s.perspectiveActions}><Outline title="Son Noktayı Geri Al" onPress={() => setPerspectivePoints((points) => points.slice(0, -1))} disabled={perspectivePoints.length === 0 || Boolean(busy)} /><Outline title="Temizle" onPress={() => setPerspectivePoints([])} disabled={perspectivePoints.length === 0 || Boolean(busy)} /></View>
+        <Primary title={busy ?? 'Ücretsiz Düzelt  →'} onPress={applyPerspectiveCorrection} disabled={perspectivePoints.length !== 4 || Boolean(busy)} purple />
+        <Text style={s.hint}>Kredi kullanılmaz · Görünmeyen ürün yüzleri yeniden oluşturulmaz</Text>
+      </ScrollView>
+    </View></Shell>
+  );
   if (screen === 'upload') return (
     <Shell><TopBar title="Yeni Ürün" credits={credits} />
       <ScrollView contentContainerStyle={s.page}>
-        <Text style={s.display}>Ürününüzü{`\n`}öne çıkarın.</Text>
-        <Text style={s.lead}>Tek bir fotoğraf yükleyin; arka planı temizleyip satışa hazır bir sahne oluşturalım.</Text>
-        <Pressable style={({ pressed }) => [s.upload, pressed && s.pressed]} onPress={pickImage}>
-          <View style={s.uploadMark}><Text style={s.uploadPlus}>＋</Text></View>
-          <Text style={s.uploadTitle}>Ürün fotoğrafı seçin</Text>
-          <Text style={s.uploadText}>Düz bir fonda, net ve kare çekilmiş fotoğraflar en iyi sonucu verir.</Text>
-          <View style={s.smallPill}><Text style={s.smallPillText}>Galeriyi Aç  →</Text></View>
+        <Text style={s.display}>Fotoğraf değil,{`\n`}satış paketi üretin.</Text>
+        <Text style={s.lead}>Ürününüzü 3 açıdan gösterin; kimliğini koruyarak stüdyo çekimi, lifestyle görseli ve ilan içeriği hazırlayalım.</Text>
+        <Pressable style={({ pressed }) => [s.scanHero, pressed && s.pressed]} onPress={() => { setScanImages([]); setUploadedScanImages([]); setScanReport(undefined); setScreen('scan'); }}>
+          <View style={s.scanHeroTop}><View style={s.uploadMark}><Text style={s.uploadPlus}>◎</Text></View><View style={s.newBadge}><Text style={s.newBadgeText}>YENİ</Text></View></View>
+          <Text style={s.scanHeroTitle}>Ürünü Tara</Text>
+          <Text style={s.scanHeroText}>Ön + açı + detay referanslarıyla ürün rengini, logosunu ve oranlarını güvenle koruyun.</Text>
+          <View style={s.scanHeroFooter}><Text style={s.scanHeroSteps}>3 FOTOĞRAF · ÜCRETSİZ ANALİZ</Text><Text style={s.scanHeroArrow}>→</Text></View>
         </Pressable>
-        <View style={s.featureRow}><Feature icon="✦" text="Arka plan silme" /><Feature icon="▦" text="4 premium sahne" /><Feature icon="Aa" text="Satış metni" /></View>
+        <Pressable style={s.singlePhoto} onPress={chooseImageSource}><View><Text style={s.singlePhotoTitle}>Tek fotoğrafla hızlı düzenle</Text><Text style={s.singlePhotoText}>Arka plan silme veya tek sahne için</Text></View><Text style={s.singlePhotoArrow}>→</Text></Pressable>
+        <View style={s.featureRow}><Feature icon="◎" text="Kimlik kontrolü" /><Feature icon="▦" text="Satış paketi" /><Feature icon="₺" text="Düşük maliyet" /></View>
       </ScrollView><BottomNav onStudio={() => setScreen('upload')} onAccount={() => setScreen('account')} credits={credits} />
     </Shell>
   );
   if (screen === 'scene') return (
-    <Shell><View style={s.flex}><TopBar title="Sahne Seç" onBack={() => setScreen('upload')} />
+    <Shell><View style={s.flex}><TopBar title="Sahne Seç" onBack={() => setScreen(scanReport ? 'package' : 'upload')} />
       <ScrollView contentContainerStyle={s.scenePage}>
-        <Text style={s.headline}>Kusursuz Sahneyi Seçin</Text><Text style={s.subhead}>Ürününüzün hikayesini en iyi anlatan ortamı belirleyin.</Text>
-        {image && <View style={s.productStrip}><Image source={{ uri: image.uri }} style={s.thumb} /><View style={s.grow}><Text style={s.meta}>SEÇİLEN ÜRÜN</Text><Text numberOfLines={1} style={s.filename}>{image.fileName}</Text></View><Pressable onPress={pickImage}><Text style={s.change}>Değiştir</Text></Pressable></View>}
+        <Text style={s.headline}>{packageKind === 'complete_listing' ? 'Tam Satış Paketi' : 'Kusursuz Sahneyi Seçin'}</Text><Text style={s.subhead}>{packageKind === 'complete_listing' ? 'Beyaz stüdyo, lifestyle ve sıcak ürün sahnesi birlikte üretilecek.' : 'Ürününüzün hikayesini en iyi anlatan ortamı belirleyin.'}</Text>
+        {image && <View style={s.productStrip}><Image source={{ uri: image.uri }} style={s.thumb} /><View style={s.grow}><Text style={s.meta}>SEÇİLEN ÜRÜN</Text><Text numberOfLines={1} style={s.filename}>{image.fileName}</Text><Text style={s.resolution}>{image.width} × {image.height} px</Text></View><Pressable onPress={chooseImageSource}><Text style={s.change}>Değiştir</Text></Pressable></View>}
+        {image && <Pressable style={s.perspectiveAction} onPress={() => { setPerspectivePoints([]); setScreen('perspective'); }}><Text style={s.perspectiveActionTitle}>▱ Perspektifi Düzelt</Text><Text style={s.perspectiveActionText}>Kutu, kitap ve düz yüzeylerde ücretsiz geometrik düzeltme</Text></Pressable>}
+        {checkingCorrection && <Text style={s.hint}>Görsel hazırlanıyor…</Text>}
+        {freeCorrectionSuggested && <View style={s.freeTipCard}><Text style={s.freeTipTitle}>Ücretsiz düzeltme yeterli olabilir</Text><Text style={s.freeTipText}>Bu görsel düz bir yüzey gibi görünüyor. 3 kredi harcamadan önce ücretsiz açı düzeltmeyi deneyin.</Text><Pressable onPress={() => { setPerspectivePoints([]); setScreen('perspective'); }}><Text style={s.freeTipAction}>Ücretsiz Dene  →</Text></Pressable></View>}
+        {image && Math.min(image.width, image.height) < 768 && !quality && <Text style={s.warning}>Bu fotoğrafın çözünürlüğü düşük. Logo ve küçük ürün detayları yumuşayabilir.</Text>}
+        {quality && quality.issues.length > 0 && <View style={quality.grade === 'retake' ? s.qualityBad : s.qualityWarn}><Text style={s.qualityTitle}>{quality.grade === 'retake' ? 'Fotoğrafı yeniden çekmeniz önerilir' : 'Fotoğraf kullanılabilir'}</Text>{quality.issues.map((issue) => <Text key={issue.code} style={s.qualityText}>• {issue.message}</Text>)}</View>}
+        {packageKind === 'complete_listing' ? <View style={s.completeSummary}><Text style={s.completeSummaryTitle}>3 satış görseli</Text><Text style={s.completeSummaryText}>✓ Beyaz fon ana ilan görseli</Text><Text style={s.completeSummaryText}>✓ AI destekli profesyonel lifestyle açı</Text><Text style={s.completeSummaryText}>✓ Sıcak masa üstü ürün sahnesi</Text><Text style={s.completeSummaryNote}>Arka plan yalnızca bir kez temizlenir; böylece maliyet düşük kalır.</Text></View> : <>
+        <View style={s.renderModes}>
+          <Text style={s.renderModeHeading}>ÜRÜNE NASIL DAVRANALIM?</Text>
+          <Pressable onPress={() => setRenderMode('hybrid')} style={[s.renderModeCard, renderMode === 'hybrid' && s.renderModeSelected]}><View style={s.grow}><Text style={s.renderModeTitle}>Kimliği Koru</Text><Text style={s.renderModeText}>Gerçek ürün, logo ve dokular aynen kalır. Çoğu ürün için önerilir.</Text></View><Text style={s.renderModePrice}>1 KREDİ</Text></Pressable>
+          <Pressable onPress={() => setRenderMode('perspective')} style={[s.renderModeCard, renderMode === 'perspective' && s.renderModeSelected]}><View style={s.grow}><Text style={s.renderModeTitle}>Profesyonel Yeniden Çekim</Text><Text style={s.renderModeText}>Açı, perspektif, kadraj, ışık ve mekânı ürün fotoğrafçısı gibi yeniden kurar. Tek fotoğrafta görünmeyen ayrıntıları tahmin edebilir.</Text></View><Text style={s.renderModePrice}>3 KREDİ</Text></Pressable>
+        </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.carousel}>
           {scenes.map((item) => <SceneCard key={item.id} item={item} selected={scene.id === item.id} onPress={() => setScene(item)} />)}
         </ScrollView>
+        </>}
       </ScrollView>
-      <View style={s.sticky}><Primary title="Devam Et  →" onPress={processImage} disabled={!canProcess} /><Text style={s.hint}>1 kredi kullanılacak · {credits} krediniz var</Text></View>
+      <View style={s.sticky}><Primary title={packageKind === 'complete_listing' ? '3 Görsellik Paketi Üret  →' : 'Devam Et  →'} onPress={processImage} disabled={!canProcess} /><Text style={s.hint}>{requiredCredits} kredi kullanılacak · {credits} krediniz var</Text></View>
     </View></Shell>
   );
   return (
@@ -263,9 +568,25 @@ export default function App() {
         <View style={s.resultFrame}>{(showAfter ? resultURL : image?.uri) && <Image source={{ uri: showAfter ? resultURL : image?.uri }} style={s.resultImage} />}
           <View style={s.toggle}><Toggle label="Önce" active={!showAfter} onPress={() => setShowAfter(false)} /><Toggle label="Sonra" active={showAfter} onPress={() => setShowAfter(true)} /></View>
         </View>
-        <View style={s.resultPanel}><View style={s.resultHeading}><View><Text style={s.headlineNoPad}>Görseliniz Hazır</Text><Text style={s.resultMeta}>✦ {scene.title} · {compositionMode === 'openai' ? 'Perspektif AI' : compositionMode === 'hybrid' ? 'Hibrit stüdyo' : 'Hızlı sahne'} · 1 kredi</Text></View><View style={s.ready}><Text style={s.readyText}>HAZIR ✓</Text></View></View>
+        {resultURLs.length > 1 && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.resultGallery}>{resultURLs.map((url, index) => <Pressable key={url} onPress={() => { setResultURL(url); setShowAfter(true); }} style={[s.resultGalleryItem, resultURL === url && s.resultGallerySelected]}><Image source={{ uri: url }} style={s.resultGalleryImage} /><Text style={s.resultGalleryLabel}>{resultLabels[index] ?? ''}</Text></Pressable>)}</ScrollView>}
+        <View style={s.resultPanel}><View style={s.resultHeading}><View><Text style={s.headlineNoPad}>{resultURLs.length > 1 ? 'Satış Paketiniz Hazır' : 'Görseliniz Hazır'}</Text><Text style={s.resultMeta}>{resultURLs.length > 1 ? '✦ 3 satış görseli · kimlik kontrollü · 5 kredi' : `✦ ${scene.title} · ${compositionMode === 'openai' ? 'Profesyonel yeniden çekim' : compositionMode === 'hybrid' ? 'Kimliği koruyan hibrit' : 'Hızlı sahne'} · ${compositionMode === 'openai' ? 3 : 1} kredi`}</Text></View><View style={s.ready}><Text style={s.readyText}>HAZIR ✓</Text></View></View>
           {basicMode && <Text style={s.warning}>Temel silme modu kullanıldı. Düz ve tek renkli fonlarda en iyi sonucu verir.</Text>}
+          {quality && quality.issues.length > 0 && <Text style={s.warning}>{quality.issues.map((issue) => issue.message).join(' ')}</Text>}
           <View style={s.actions}><Outline title="↓  İndir" onPress={downloadResult} disabled={Boolean(busy)} /><Outline title="↗  Paylaş" onPress={shareResult} disabled={Boolean(busy)} /></View>
+          {packageKind !== 'complete_listing' && compositionMode === 'openai' && resultObjectKey && (
+            <View style={s.angleCard}>
+              <Text style={s.angleTitle}>Farklı Açı Ekle</Text>
+              <Text style={s.angleText}>Aynı ürün, aynı sahne — yalnızca kamera açısı değişir. Görünmeyen taraflar icat edilmez.</Text>
+              <View style={s.angleRow}>
+                {(['three_quarter_left', 'high_angle', 'close_up'] as AngleVariant[]).map((angle) => (
+                  <Pressable key={angle} onPress={() => requestAngleVariant(angle)} disabled={Boolean(busy) || credits < 1} style={[s.angleChip, (Boolean(busy) || credits < 1) && s.disabled]}>
+                    <Text style={s.angleChipText}>{angleLabels[angle]}</Text>
+                    <Text style={s.angleChipPrice}>1 KREDİ</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+          )}
           <Pressable style={s.aiButton} onPress={() => setCopyOpen((x) => !x)}><Text style={s.aiText}>✦  Satış Açıklaması Oluştur</Text></Pressable>
           {copyOpen && <View style={s.copyForm}><Text style={s.meta}>ÜRÜN ADI</Text><TextInput value={productName} onChangeText={setProductName} placeholder="Örn. El Yapımı Keten Çanta" placeholderTextColor="#929398" style={s.input} /><Text style={s.meta}>ÖZELLİKLER</Text><TextInput value={features} onChangeText={setFeatures} placeholder="keten, fermuarlı, el yapımı" placeholderTextColor="#929398" style={s.input} /><Primary title={busy ?? 'Türkçe Metin Üret'} onPress={generateCopy} disabled={!productName.trim() || Boolean(busy)} purple />{copy ? <Text selectable style={s.copy}>{copy}</Text> : null}</View>}
         </View>
@@ -338,16 +659,27 @@ function Primary({ title, onPress, disabled, purple }: { title: string; onPress:
 function Outline({ title, onPress, disabled }: { title: string; onPress: () => void; disabled?: boolean }) { return <Pressable onPress={onPress} disabled={disabled} style={[s.outline, disabled && s.disabled]}><Text style={s.outlineText}>{title}</Text></Pressable>; }
 function Toggle({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) { return <Pressable onPress={onPress} style={[s.toggleButton, active && s.toggleActive]}><Text style={[s.toggleText, active && s.whiteText]}>{label}</Text></Pressable>; }
 function Feature({ icon, text }: { icon: string; text: string }) { return <View style={s.feature}><Text style={s.featureIcon}>{icon}</Text><Text style={s.featureText}>{text}</Text></View>; }
+function Metric({ label, value }: { label: string; value: string }) { return <View style={s.metric}><Text style={s.metricValue}>{value}</Text><Text style={s.metricLabel}>{label}</Text></View>; }
 function BottomNav({ onStudio, onAccount, credits }: { onStudio: () => void; onAccount: () => void; credits: number }) { return <View style={s.bottom}><Pressable style={s.navActive} onPress={onStudio}><Text style={s.navIconActive}>✦</Text><Text style={s.navTextActive}>Stüdyo</Text></Pressable><Pressable style={s.nav} onPress={() => Alert.alert('Galeri', 'Kaydettiğiniz görseller iPhone Fotoğraflar uygulamasındadır.')}><Text style={s.navIcon}>▦</Text><Text style={s.navText}>Galeri</Text></Pressable><Pressable style={s.nav} onPress={onAccount}><Text style={s.navIcon}>○</Text><Text style={s.navText}>Hesabım · {credits}</Text></Pressable></View>; }
 function showError(error: unknown) { Alert.alert('Bir sorun oluştu', error instanceof Error ? error.message : 'İşlem tamamlanamadı.'); }
 
 const s = StyleSheet.create({
   flex: { flex: 1 }, grow: { flex: 1 }, safe: { flex: 1, backgroundColor: C.white }, center: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: C.bg }, pressed: { opacity: .86, transform: [{ scale: .99 }] }, disabled: { opacity: .42 }, faded: { opacity: .35 }, bold: { fontFamily: 'Manrope_700Bold' }, whiteText: { color: '#FFF' },
   topbar: { minHeight: 58, paddingHorizontal: 20, backgroundColor: C.bg, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: StyleSheet.hairlineWidth, borderColor: C.high }, side: { width: 105 }, sideRight: { alignItems: 'flex-end' }, topTitle: { position: 'absolute', left: 120, right: 120, textAlign: 'center', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 22, color: C.ink }, topBrand: { fontFamily: 'Manrope_700Bold', fontSize: 10, letterSpacing: 1.2 }, back: { flexDirection: 'row', alignItems: 'center', gap: 6 }, arrow: { fontSize: 28, lineHeight: 28 }, backText: { fontFamily: 'Manrope_600SemiBold', fontSize: 14 }, credit: { backgroundColor: C.purpleSoft, borderRadius: 99, paddingVertical: 7, paddingHorizontal: 11 }, creditText: { fontFamily: 'Manrope_700Bold', color: C.purple, fontSize: 12 }, rightText: { fontFamily: 'Manrope_700Bold', fontSize: 9, color: C.muted, letterSpacing: .8 },
+  captureGuide: { marginTop: 14, backgroundColor: C.white, borderWidth: 1, borderColor: C.high, borderRadius: 20, padding: 16, gap: 7 }, captureGuideTitle: { fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 14, color: C.ink, marginBottom: 2 }, captureGuideText: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 12, lineHeight: 18 },
+  perspectivePage: { padding: 20, paddingBottom: 50, gap: 16 }, perspectiveHelp: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 13, lineHeight: 20 }, perspectiveImageWrap: { width: '100%', overflow: 'hidden', borderRadius: 20, backgroundColor: C.low, borderWidth: 1, borderColor: C.high }, perspectiveImage: { ...StyleSheet.absoluteFillObject, width: '100%', height: '100%' }, cornerPoint: { position: 'absolute', width: 32, height: 32, marginLeft: -16, marginTop: -16, borderRadius: 16, backgroundColor: C.purple, borderWidth: 3, borderColor: '#FFF', alignItems: 'center', justifyContent: 'center' }, cornerPointText: { color: '#FFF', fontFamily: 'Manrope_700Bold', fontSize: 12 }, pointProgress: { fontFamily: 'Manrope_700Bold', color: C.purple, textAlign: 'center', fontSize: 12 }, perspectiveActions: { flexDirection: 'row', gap: 10 }, perspectiveAction: { marginHorizontal: 20, borderRadius: 17, borderWidth: 1, borderColor: C.purple, backgroundColor: C.purpleSoft, padding: 14 }, perspectiveActionTitle: { color: C.purple, fontFamily: 'Manrope_700Bold', fontSize: 13 }, perspectiveActionText: { color: C.muted, fontFamily: 'Manrope_400Regular', fontSize: 10, marginTop: 3 },
+  freeTipCard: { marginHorizontal: 20, borderRadius: 17, borderWidth: 1, borderColor: C.green, backgroundColor: C.greenSoft, padding: 14, gap: 4 }, freeTipTitle: { color: C.green, fontFamily: 'Manrope_700Bold', fontSize: 13 }, freeTipText: { color: C.muted, fontFamily: 'Manrope_400Regular', fontSize: 11, lineHeight: 16 }, freeTipAction: { color: C.green, fontFamily: 'Manrope_700Bold', fontSize: 12, marginTop: 6 },
+  angleCard: { backgroundColor: C.low, borderRadius: 20, padding: 15, gap: 9 }, angleTitle: { fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 14 }, angleText: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 10, lineHeight: 15 }, angleRow: { flexDirection: 'row', gap: 8 }, angleChip: { flex: 1, borderRadius: 14, borderWidth: 1, borderColor: C.high, backgroundColor: C.white, paddingVertical: 10, alignItems: 'center', gap: 3 }, angleChipText: { fontFamily: 'Manrope_600SemiBold', fontSize: 10, color: C.ink, textAlign: 'center' }, angleChipPrice: { fontFamily: 'Manrope_700Bold', fontSize: 8, color: C.purple },
   page: { paddingHorizontal: 20, paddingTop: 38, paddingBottom: 130 }, display: { fontFamily: 'PlusJakartaSans_700Bold', color: C.ink, fontSize: 36, lineHeight: 43, letterSpacing: -1 }, lead: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 15, lineHeight: 24, marginTop: 12, marginBottom: 25 }, upload: { minHeight: 300, backgroundColor: C.low, borderWidth: 1, borderStyle: 'dashed', borderColor: C.line, borderRadius: 28, alignItems: 'center', justifyContent: 'center', padding: 26 }, uploadMark: { width: 64, height: 64, borderRadius: 22, backgroundColor: C.ink, alignItems: 'center', justifyContent: 'center' }, uploadPlus: { color: '#FFF', fontSize: 34 }, uploadTitle: { fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 20, marginTop: 18 }, uploadText: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 13, lineHeight: 20, textAlign: 'center', marginTop: 8 }, smallPill: { backgroundColor: C.white, borderWidth: 1, borderColor: C.high, borderRadius: 99, paddingHorizontal: 20, paddingVertical: 11, marginTop: 20 }, smallPillText: { fontFamily: 'Manrope_700Bold', fontSize: 12 }, featureRow: { flexDirection: 'row', gap: 9, marginTop: 14 }, feature: { flex: 1, minHeight: 75, borderRadius: 17, backgroundColor: C.white, borderWidth: 1, borderColor: C.high, alignItems: 'center', justifyContent: 'center' }, featureIcon: { color: C.purple, fontFamily: 'Manrope_700Bold', fontSize: 17 }, featureText: { color: C.muted, fontFamily: 'Manrope_600SemiBold', fontSize: 9, marginTop: 4 },
+  scanHero: { minHeight: 285, borderRadius: 28, backgroundColor: C.ink, padding: 24, justifyContent: 'space-between' }, scanHeroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }, newBadge: { backgroundColor: C.purple, borderRadius: 99, paddingHorizontal: 11, paddingVertical: 6 }, newBadgeText: { color: '#FFF', fontFamily: 'Manrope_700Bold', fontSize: 9, letterSpacing: 1 }, scanHeroTitle: { color: '#FFF', fontFamily: 'PlusJakartaSans_700Bold', fontSize: 29, marginTop: 20 }, scanHeroText: { color: '#D7D4D9', fontFamily: 'Manrope_400Regular', fontSize: 13, lineHeight: 21, marginTop: 7 }, scanHeroFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 22 }, scanHeroSteps: { color: '#BFA3F1', fontFamily: 'Manrope_700Bold', fontSize: 9, letterSpacing: .8 }, scanHeroArrow: { color: '#FFF', fontSize: 26 }, singlePhoto: { marginTop: 14, backgroundColor: C.white, borderWidth: 1, borderColor: C.high, borderRadius: 20, padding: 17, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, singlePhotoTitle: { fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 14 }, singlePhotoText: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 10, marginTop: 4 }, singlePhotoArrow: { color: C.purple, fontSize: 23 },
+  scanPage: { padding: 20, paddingBottom: 120, gap: 16 }, scanLead: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 13, lineHeight: 21, marginTop: -7 }, scanSlots: { flexDirection: 'row', gap: 9 }, scanSlot: { flex: 1, aspectRatio: .72, borderRadius: 18, borderWidth: 1, borderStyle: 'dashed', borderColor: C.line, backgroundColor: C.low, alignItems: 'center', justifyContent: 'center', padding: 7, overflow: 'hidden' }, scanSlotFilled: { borderStyle: 'solid', borderColor: C.purple }, scanSlotImage: { ...StyleSheet.absoluteFillObject, width: '100%', height: '100%' }, scanSlotNumber: { width: 28, height: 28, borderRadius: 14, backgroundColor: C.purpleSoft, color: C.purple, textAlign: 'center', textAlignVertical: 'center', fontFamily: 'Manrope_700Bold', fontSize: 11 }, scanSlotTitle: { fontFamily: 'Manrope_700Bold', fontSize: 10, textAlign: 'center', marginTop: 8 }, scanSlotHint: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 8, textAlign: 'center', marginTop: 3 }, scanRoleBadge: { position: 'absolute', left: 5, right: 5, bottom: 5, paddingVertical: 5, borderRadius: 99, backgroundColor: 'rgba(26,28,30,.78)' }, scanRoleText: { color: '#FFF', textAlign: 'center', fontFamily: 'Manrope_700Bold', fontSize: 8 }, scanActions: { flexDirection: 'row', gap: 9 }, clearScan: { color: '#A12626', fontFamily: 'Manrope_700Bold', fontSize: 10, textAlign: 'center' }, sectionLabel: { fontFamily: 'Manrope_700Bold', color: C.muted, fontSize: 9, letterSpacing: 1, marginTop: 5 }, categoryRow: { gap: 7 }, categoryChip: { borderRadius: 99, borderWidth: 1, borderColor: C.high, backgroundColor: C.white, paddingHorizontal: 13, paddingVertical: 9 }, categoryChipActive: { backgroundColor: C.ink, borderColor: C.ink }, categoryText: { color: C.muted, fontFamily: 'Manrope_600SemiBold', fontSize: 10 }, categoryTextActive: { color: '#FFF' }, fidelityNote: { flexDirection: 'row', gap: 12, backgroundColor: C.purpleSoft, borderRadius: 19, padding: 15 }, fidelityIcon: { color: C.purple, fontFamily: 'Manrope_700Bold', fontSize: 23 }, fidelityTitle: { fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 13 }, fidelityText: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 10, lineHeight: 16, marginTop: 3 },
+  scoreHero: { minHeight: 195, borderRadius: 28, backgroundColor: '#E2F8ED', alignItems: 'center', justifyContent: 'center' }, scoreHeroBad: { backgroundColor: '#FFF0EF' }, scoreEyebrow: { color: C.green, fontFamily: 'Manrope_700Bold', fontSize: 9, letterSpacing: 1.2 }, scoreNumber: { fontFamily: 'PlusJakartaSans_700Bold', fontSize: 56, color: C.ink, marginVertical: 5 }, scoreStatus: { fontFamily: 'Manrope_600SemiBold', color: C.muted, fontSize: 11 }, metricRow: { flexDirection: 'row', gap: 10 }, metric: { flex: 1, backgroundColor: C.white, borderWidth: 1, borderColor: C.high, borderRadius: 18, padding: 16 }, metricValue: { fontFamily: 'PlusJakartaSans_700Bold', color: C.purple, fontSize: 24 }, metricLabel: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 10, marginTop: 3 }, reportCard: { backgroundColor: C.low, borderRadius: 20, padding: 16, gap: 7 }, reportTitle: { fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 14 }, reportText: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 11, lineHeight: 17 }, scanThumbs: { flexDirection: 'row', gap: 9 }, scanThumbWrap: { flex: 1 }, scanThumb: { width: '100%', aspectRatio: 1, borderRadius: 14 }, scanThumbLabel: { fontFamily: 'Manrope_700Bold', fontSize: 9, marginTop: 6 }, scanThumbScore: { fontFamily: 'Manrope_400Regular', color: C.green, fontSize: 9 },
+  packagePage: { padding: 20, paddingBottom: 50, gap: 13 }, packageCard: { backgroundColor: C.white, borderRadius: 22, borderWidth: 1, borderColor: C.high, padding: 18, gap: 8 }, packageFeatured: { borderWidth: 2, borderColor: C.purple, backgroundColor: '#FBF8FF' }, packageHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 5 }, packageTitle: { fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 17 }, packageMode: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 9, marginTop: 3 }, creditBubble: { backgroundColor: C.purpleSoft, borderRadius: 99, paddingHorizontal: 10, paddingVertical: 6 }, creditBubbleText: { color: C.purple, fontFamily: 'Manrope_700Bold', fontSize: 8 }, packageOutput: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 11, lineHeight: 17 }, packageSaving: { color: C.green, fontFamily: 'Manrope_700Bold', fontSize: 9, marginTop: 4 }, completeSummary: { marginHorizontal: 20, backgroundColor: C.purpleSoft, borderRadius: 22, padding: 18, gap: 8 }, completeSummaryTitle: { fontFamily: 'PlusJakartaSans_700Bold', fontSize: 17 }, completeSummaryText: { fontFamily: 'Manrope_400Regular', fontSize: 11 }, completeSummaryNote: { color: C.purple, fontFamily: 'Manrope_700Bold', fontSize: 9, lineHeight: 15, marginTop: 5 },
+  resolution: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 9, marginTop: 2 }, qualityWarn: { marginHorizontal: 20, padding: 14, borderRadius: 16, backgroundColor: '#FFF2D8', gap: 5 }, qualityBad: { marginHorizontal: 20, padding: 14, borderRadius: 16, backgroundColor: '#FFF0EF', gap: 5 }, qualityTitle: { fontFamily: 'Manrope_700Bold', color: C.ink, fontSize: 12 }, qualityText: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 11, lineHeight: 17 },
+  renderModes: { marginHorizontal: 20, gap: 9 }, renderModeHeading: { fontFamily: 'Manrope_700Bold', color: C.muted, fontSize: 9, letterSpacing: 1 }, renderModeCard: { minHeight: 82, borderRadius: 17, borderWidth: 1, borderColor: C.high, backgroundColor: C.white, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12 }, renderModeSelected: { borderWidth: 2, borderColor: C.purple, backgroundColor: C.purpleSoft }, renderModeTitle: { fontFamily: 'PlusJakartaSans_600SemiBold', color: C.ink, fontSize: 14 }, renderModeText: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 10, lineHeight: 15, marginTop: 3 }, renderModePrice: { fontFamily: 'Manrope_700Bold', color: C.purple, fontSize: 9 },
   scenePage: { paddingTop: 34, paddingBottom: 20, gap: 20 }, headline: { paddingHorizontal: 20, fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 24, color: C.ink }, headlineNoPad: { fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 23, color: C.ink }, subhead: { paddingHorizontal: 20, fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 14, marginTop: -13 }, productStrip: { marginHorizontal: 20, flexDirection: 'row', alignItems: 'center', padding: 8, borderRadius: 16, backgroundColor: C.low, gap: 10 }, thumb: { width: 48, height: 48, borderRadius: 11 }, meta: { fontFamily: 'Manrope_700Bold', color: C.muted, fontSize: 8, letterSpacing: 1 }, filename: { fontFamily: 'Manrope_600SemiBold', fontSize: 12, marginTop: 2 }, change: { fontFamily: 'Manrope_700Bold', color: C.purple, fontSize: 11, padding: 8 }, carousel: { paddingHorizontal: 20, gap: 16, paddingBottom: 5 }, card: { width: 290, borderRadius: 17, overflow: 'hidden', borderWidth: 1, borderColor: C.high, backgroundColor: C.white }, cardSelected: { borderWidth: 2, borderColor: C.purple }, cardImage: { width: '100%', height: 205 }, check: { position: 'absolute', top: 12, right: 12, width: 30, height: 30, borderRadius: 15, backgroundColor: C.purple, borderWidth: 2, borderColor: '#FFF', alignItems: 'center', justifyContent: 'center' }, checkText: { color: '#FFF', fontFamily: 'Manrope_700Bold' }, cardCopy: { padding: 17 }, cardTitle: { fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 18 }, cardDesc: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 12, lineHeight: 18, marginTop: 5 }, sticky: { paddingHorizontal: 20, paddingTop: 13, paddingBottom: 10, borderTopWidth: StyleSheet.hairlineWidth, borderColor: C.high }, hint: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 10, textAlign: 'center', marginTop: 8 }, primary: { minHeight: 56, backgroundColor: C.ink, borderRadius: 99, alignItems: 'center', justifyContent: 'center' }, primaryPurple: { backgroundColor: C.purple }, primaryText: { color: '#FFF', fontFamily: 'Manrope_700Bold', fontSize: 14 },
   processing: { flex: 1, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 28 }, orb: { width: 132, height: 132, borderRadius: 66, borderWidth: 4, borderColor: C.purpleSoft, alignItems: 'center', justifyContent: 'center' }, orbStar: { position: 'absolute', color: C.purple, fontSize: 31 }, processingTitle: { fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 25, marginTop: 32 }, steps: { width: '100%', maxWidth: 360, gap: 17, marginTop: 30 }, step: { flexDirection: 'row', alignItems: 'center', gap: 12 }, dot: { width: 27, height: 27, borderRadius: 14, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' }, done: { backgroundColor: C.green, borderColor: C.green }, activeDot: { backgroundColor: C.purple, borderColor: C.purple }, dotText: { fontFamily: 'Manrope_700Bold', color: C.muted }, stepText: { fontFamily: 'Manrope_400Regular', fontSize: 13 }, processingNote: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 12, lineHeight: 19, textAlign: 'center', marginTop: 32 }, cancelJob: { marginTop: 22, paddingHorizontal: 18, paddingVertical: 11 }, cancelJobText: { color: '#A12626', fontFamily: 'Manrope_700Bold', fontSize: 12 },
-  resultScroll: { paddingBottom: 120 }, resultFrame: { width: '100%', aspectRatio: 1, backgroundColor: C.low }, resultImage: { width: '100%', height: '100%' }, toggle: { position: 'absolute', bottom: 15, left: '50%', marginLeft: -84, width: 168, borderRadius: 99, padding: 4, backgroundColor: 'rgba(255,255,255,.92)', flexDirection: 'row' }, toggleButton: { flex: 1, borderRadius: 99, paddingVertical: 8, alignItems: 'center' }, toggleActive: { backgroundColor: C.ink }, toggleText: { fontFamily: 'Manrope_700Bold', color: C.muted, fontSize: 10 }, resultPanel: { marginTop: -18, borderTopLeftRadius: 32, borderTopRightRadius: 32, backgroundColor: C.white, padding: 20, gap: 15 }, resultHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, resultMeta: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 11, marginTop: 6 }, ready: { backgroundColor: C.greenSoft, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 99 }, readyText: { fontFamily: 'Manrope_700Bold', color: C.green, fontSize: 9 }, warning: { fontFamily: 'Manrope_400Regular', color: '#8A6326', backgroundColor: '#FFF2D8', padding: 12, borderRadius: 14, fontSize: 11 }, actions: { flexDirection: 'row', gap: 12 }, outline: { flex: 1, minHeight: 48, borderRadius: 99, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' }, outlineText: { fontFamily: 'Manrope_700Bold', fontSize: 12 }, aiButton: { minHeight: 55, borderRadius: 99, backgroundColor: C.purple, alignItems: 'center', justifyContent: 'center' }, aiText: { fontFamily: 'Manrope_700Bold', color: '#FFF', fontSize: 13 }, copyForm: { backgroundColor: C.low, borderRadius: 22, padding: 16, gap: 9 }, input: { minHeight: 48, borderRadius: 15, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, paddingHorizontal: 14, fontFamily: 'Manrope_400Regular' }, copy: { fontFamily: 'Manrope_400Regular', fontSize: 13, lineHeight: 21, backgroundColor: C.white, borderRadius: 14, padding: 14 },
+  resultScroll: { paddingBottom: 120 }, resultFrame: { width: '100%', aspectRatio: 1, backgroundColor: C.low }, resultImage: { width: '100%', height: '100%' }, resultGallery: { paddingHorizontal: 16, paddingVertical: 13, gap: 9, backgroundColor: C.bg }, resultGalleryItem: { width: 92, borderRadius: 13, borderWidth: 1, borderColor: C.high, padding: 4, backgroundColor: C.white }, resultGallerySelected: { borderWidth: 2, borderColor: C.purple }, resultGalleryImage: { width: '100%', aspectRatio: 1, borderRadius: 9 }, resultGalleryLabel: { fontFamily: 'Manrope_700Bold', color: C.muted, fontSize: 8, textAlign: 'center', paddingVertical: 5 }, toggle: { position: 'absolute', bottom: 15, left: '50%', marginLeft: -84, width: 168, borderRadius: 99, padding: 4, backgroundColor: 'rgba(255,255,255,.92)', flexDirection: 'row' }, toggleButton: { flex: 1, borderRadius: 99, paddingVertical: 8, alignItems: 'center' }, toggleActive: { backgroundColor: C.ink }, toggleText: { fontFamily: 'Manrope_700Bold', color: C.muted, fontSize: 10 }, resultPanel: { marginTop: -18, borderTopLeftRadius: 32, borderTopRightRadius: 32, backgroundColor: C.white, padding: 20, gap: 15 }, resultHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, resultMeta: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 11, marginTop: 6 }, ready: { backgroundColor: C.greenSoft, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 99 }, readyText: { fontFamily: 'Manrope_700Bold', color: C.green, fontSize: 9 }, warning: { fontFamily: 'Manrope_400Regular', color: '#8A6326', backgroundColor: '#FFF2D8', padding: 12, borderRadius: 14, fontSize: 11 }, actions: { flexDirection: 'row', gap: 12 }, outline: { flex: 1, minHeight: 48, borderRadius: 99, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' }, outlineText: { fontFamily: 'Manrope_700Bold', fontSize: 12 }, aiButton: { minHeight: 55, borderRadius: 99, backgroundColor: C.purple, alignItems: 'center', justifyContent: 'center' }, aiText: { fontFamily: 'Manrope_700Bold', color: '#FFF', fontSize: 13 }, copyForm: { backgroundColor: C.low, borderRadius: 22, padding: 16, gap: 9 }, input: { minHeight: 48, borderRadius: 15, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, paddingHorizontal: 14, fontFamily: 'Manrope_400Regular' }, copy: { fontFamily: 'Manrope_400Regular', fontSize: 13, lineHeight: 21, backgroundColor: C.white, borderRadius: 14, padding: 14 },
   authPage: { flexGrow: 1, paddingHorizontal: 24, paddingTop: 30, paddingBottom: 44, backgroundColor: C.bg, justifyContent: 'center' }, authHero: { width: '100%', height: 170, borderRadius: 26, marginBottom: 24 }, authTitle: { fontFamily: 'PlusJakartaSans_700Bold', color: C.ink, fontSize: 30, lineHeight: 37 }, authInput: { minHeight: 52, borderRadius: 16, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, paddingHorizontal: 15, fontFamily: 'Manrope_400Regular', marginTop: 7, marginBottom: 14 }, authLink: { color: C.purple, fontFamily: 'Manrope_700Bold', textAlign: 'center', paddingVertical: 13, fontSize: 12 },
   accountPage: { padding: 20, paddingBottom: 50, gap: 20 }, accountCard: { backgroundColor: C.low, borderRadius: 24, padding: 20, gap: 8 }, accountEmail: { fontFamily: 'Manrope_600SemiBold', fontSize: 16, marginBottom: 17 }, accountCredits: { fontFamily: 'PlusJakartaSans_700Bold', color: C.purple, fontSize: 31 }, dangerCard: { marginTop: 15, backgroundColor: '#FFF2F1', borderRadius: 24, padding: 20 }, dangerTitle: { fontFamily: 'PlusJakartaSans_700Bold', color: '#A12626', fontSize: 19 }, dangerText: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 12, lineHeight: 19, marginTop: 7, marginBottom: 8 }, deleteButton: { minHeight: 50, borderRadius: 99, backgroundColor: '#B3261E', alignItems: 'center', justifyContent: 'center' }, deleteText: { color: '#FFF', fontFamily: 'Manrope_700Bold', fontSize: 12 },
   bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, minHeight: 76, paddingHorizontal: 28, paddingTop: 7, paddingBottom: Platform.OS === 'ios' ? 12 : 7, backgroundColor: C.bg, borderTopWidth: StyleSheet.hairlineWidth, borderColor: C.high, flexDirection: 'row', justifyContent: 'space-around' }, nav: { minWidth: 72, alignItems: 'center', justifyContent: 'center' }, navActive: { minWidth: 72, alignItems: 'center', justifyContent: 'center', backgroundColor: C.purpleSoft, borderRadius: 22 }, navIcon: { fontFamily: 'Manrope_700Bold', color: C.muted, fontSize: 18 }, navText: { fontFamily: 'Manrope_700Bold', color: C.muted, fontSize: 9 }, navIconActive: { fontFamily: 'Manrope_700Bold', color: C.purple, fontSize: 18 }, navTextActive: { fontFamily: 'Manrope_700Bold', color: C.purple, fontSize: 9 },

@@ -47,6 +47,7 @@ export class HybridCompositionService {
         { input: contactShadow, left: Math.round((CANVAS_SIZE - contactWidth) / 2), top: Math.min(938, placement.floorY - 42), blend: "over" },
         { input: product, left, top, blend: "over" }
       ])
+      .removeAlpha()
       .png({ compressionLevel: 9, adaptiveFiltering: true })
       .toBuffer();
   }

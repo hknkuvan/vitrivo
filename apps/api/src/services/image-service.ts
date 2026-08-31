@@ -1,10 +1,13 @@
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import type { AppConfig } from "../config.js";
-import type { CompositionStrategy, SceneId } from "../domain.js";
+import type { AngleVariant, CompositionStrategy, SceneId } from "../domain.js";
 import { BackgroundRemovalService } from "./background-removal-service.js";
 import { HybridCompositionService } from "./hybrid-composition-service.js";
+import { ImageQualityService } from "./image-quality-service.js";
+import { PerspectiveCorrectionService, type PerspectivePoint } from "./perspective-correction-service.js";
 import { SceneGenerationService } from "./scene-generation-service.js";
+import { ShapeAnalysisService } from "./shape-analysis-service.js";
 import { createObjectStorage, type ObjectStorage } from "./object-storage.js";
 
 const sceneBackgrounds: Record<SceneId, string> = {
@@ -18,6 +21,9 @@ export class ImageService {
   private readonly backgroundRemoval: BackgroundRemovalService;
   private readonly sceneGeneration: SceneGenerationService;
   private readonly hybridComposition = new HybridCompositionService();
+  private readonly imageQuality = new ImageQualityService();
+  private readonly perspectiveCorrection = new PerspectiveCorrectionService();
+  private readonly shapeAnalysis = new ShapeAnalysisService();
   private readonly storage: ObjectStorage;
   private readonly backgroundRequests = new Map<SceneId, Promise<Buffer>>();
 
@@ -53,12 +59,14 @@ export class ImageService {
     if (!metadata.width || !metadata.height || metadata.width * metadata.height > 25_000_000) {
       throw new Error("Görsel çözünürlüğü en fazla 25 megapiksel olabilir.");
     }
-    const normalizedExtension = metadata.format === "jpeg" ? "jpg" : metadata.format === "heif" ? "heic" : metadata.format;
+    const quality = await this.imageQuality.analyze(buffer);
+    const prepared = await this.imageQuality.enhance(buffer, quality);
+    quality.enhanced = prepared.enhanced;
     const requestedExtension = extension.replace(/[^a-z0-9]/gi, "").toLowerCase();
-    const finalExtension = normalizedExtension || requestedExtension || "jpg";
+    const finalExtension = prepared.extension || requestedExtension || "jpg";
     const objectKey = this.objectKey(userId, `${randomUUID()}.${finalExtension}`);
-    await this.storage.put(objectKey, buffer, finalExtension === "png" ? "image/png" : finalExtension === "webp" ? "image/webp" : finalExtension === "heic" ? "image/heic" : "image/jpeg");
-    return objectKey;
+    await this.storage.put(objectKey, prepared.buffer, prepared.contentType);
+    return { objectKey, quality };
   }
 
   async removeBackground(objectKey: string, userId = "anonymous") {
@@ -66,7 +74,21 @@ export class ImageService {
     const outputKey = this.objectKey(userId, `${randomUUID()}-cutout.png`);
     const result = await this.backgroundRemoval.remove(input, objectKey);
     await this.storage.put(outputKey, result.buffer, "image/png");
-    return { objectKey: outputKey, mode: result.mode, qualityNotice: result.qualityNotice };
+    const shape = await this.shapeAnalysis.analyze(result.buffer);
+    return { objectKey: outputKey, mode: result.mode, qualityNotice: result.qualityNotice, freeCorrectionSuggested: shape.isPlanar };
+  }
+
+  async fixPerspective(objectKey: string, corners: PerspectivePoint[], userId = "anonymous") {
+    const input = await this.storage.get(objectKey);
+    const corrected = await this.perspectiveCorrection.correct(input, corners);
+    const outputKey = this.objectKey(userId, `${randomUUID()}-perspective.png`);
+    await this.storage.put(outputKey, corrected.buffer, "image/png");
+    const quality = await this.imageQuality.analyze(corrected.buffer);
+    return { objectKey: outputKey, width: corrected.width, height: corrected.height, quality };
+  }
+
+  async analyzeStoredObject(objectKey: string) {
+    return this.imageQuality.analyze(await this.storage.get(objectKey));
   }
 
   async compose(objectKey: string, sceneId: SceneId, userId = "anonymous", strategy: CompositionStrategy = "hybrid") {
@@ -93,6 +115,15 @@ export class ImageService {
     return { objectKey: outputKey, mode: "local" as const };
   }
 
+  /** Generates an alternate camera angle from an existing AI hero image (see compose(strategy: "perspective")). */
+  async composeAngleVariant(heroObjectKey: string, sceneId: SceneId, angleVariant: AngleVariant, userId = "anonymous") {
+    const hero = await this.storage.get(heroObjectKey);
+    const generated = await this.sceneGeneration.generateAngleVariant(hero, sceneId, angleVariant);
+    const outputKey = this.objectKey(userId, `${randomUUID()}-${sceneId}-${angleVariant}.png`);
+    await this.storage.put(outputKey, generated, "image/png");
+    return { objectKey: outputKey, mode: "openai" as const };
+  }
+
   private async composeLocally(input: Buffer, sceneId: SceneId) {
     const product = await sharp(input)
       .trim({ background: { r: 0, g: 0, b: 0, alpha: 0 }, threshold: 8 })
@@ -113,7 +144,15 @@ export class ImageService {
   }
 
   private async hybridBackground(sceneId: SceneId) {
-    const cacheKey = `system/scenes/hybrid-v1-${this.config.OPENAI_IMAGE_MODEL}-${this.config.OPENAI_BACKGROUND_QUALITY}-${sceneId}.png`;
+    const providerModel = this.config.IMAGE_AI_PROVIDER === "azure-mai" || (
+      this.config.IMAGE_AI_PROVIDER === "auto" &&
+      this.config.AZURE_MAI_ENDPOINT &&
+      this.config.AZURE_MAI_API_KEY &&
+      this.config.AZURE_MAI_DEPLOYMENT
+    )
+      ? `azure-${this.config.AZURE_MAI_DEPLOYMENT}`
+      : `openai-${this.config.OPENAI_IMAGE_MODEL}-${this.config.OPENAI_BACKGROUND_QUALITY}`;
+    const cacheKey = `system/scenes/hybrid-v2-${providerModel}-${sceneId}.png`;
     try {
       return await this.storage.get(cacheKey);
     } catch {
