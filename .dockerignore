@@ -1,0 +1,10 @@
+node_modules
+**/node_modules
+**/.env
+.git
+storage
+qa-output
+apps/mobile
+apps/ios
+stitch-import
+expo-preview-qr.png

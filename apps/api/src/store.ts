@@ -1,0 +1,456 @@
+import postgres, { type Sql } from "postgres";
+import type { AppConfig } from "./config.js";
+import type { AuthSession, ImageJob, PasswordResetToken, User } from "./domain.js";
+
+export interface Store {
+  createUser(user: User): Promise<void>;
+  findUserByEmail(email: string): Promise<User | undefined>;
+  findUserById(userId: string): Promise<User | undefined>;
+  updatePassword(userId: string, passwordHash: string): Promise<void>;
+  deleteUser(userId: string): Promise<void>;
+  createSession(session: AuthSession): Promise<void>;
+  isSessionActive(sessionId: string, userId: string): Promise<boolean>;
+  revokeSession(sessionId: string, userId: string): Promise<void>;
+  revokeAllSessions(userId: string): Promise<void>;
+  createPasswordResetToken(token: PasswordResetToken): Promise<void>;
+  consumePasswordResetToken(tokenHash: string): Promise<string | undefined>;
+  creditBalance(userId: string): Promise<number>;
+  addCredits(userId: string, amount: number): Promise<number>;
+  consumeCredit(userId: string): Promise<boolean>;
+  registerObject(objectKey: string, userId: string): Promise<void>;
+  listObjectsForUser(userId: string): Promise<string[]>;
+  ownsObject(objectKey: string, userId: string): Promise<boolean>;
+  saveJob(job: ImageJob): Promise<void>;
+  getJob(jobId: string): Promise<ImageJob | undefined>;
+  claimNextJob(workerId: string): Promise<ImageJob | undefined>;
+  requestJobCancellation(jobId: string, userId: string): Promise<ImageJob | undefined>;
+  refundJobCredit(jobId: string): Promise<boolean>;
+  countJobsSince(userId: string, since: string): Promise<number>;
+}
+
+export class MemoryStore implements Store {
+  private readonly users = new Map<string, User>();
+  private readonly userIdsByEmail = new Map<string, string>();
+  private readonly credits = new Map<string, number>();
+  private readonly jobs = new Map<string, ImageJob>();
+  private readonly objectOwners = new Map<string, string>();
+  private readonly sessions = new Map<string, AuthSession & { revokedAt?: string }>();
+  private readonly passwordResetTokens = new Map<string, PasswordResetToken & { usedAt?: string }>();
+
+  async createUser(user: User) {
+    this.users.set(user.id, user);
+    this.userIdsByEmail.set(user.email, user.id);
+    this.credits.set(user.id, 0);
+  }
+
+  async findUserByEmail(email: string) {
+    const id = this.userIdsByEmail.get(email);
+    return id ? this.users.get(id) : undefined;
+  }
+
+  async findUserById(userId: string) {
+    return this.users.get(userId);
+  }
+
+  async updatePassword(userId: string, passwordHash: string) {
+    const user = this.users.get(userId);
+    if (!user) throw new Error("Kullanıcı bulunamadı.");
+    this.users.set(userId, { ...user, passwordHash });
+  }
+
+  async deleteUser(userId: string) {
+    const user = this.users.get(userId);
+    if (!user) return;
+    this.users.delete(userId);
+    this.userIdsByEmail.delete(user.email);
+    this.credits.delete(userId);
+    for (const [id, session] of this.sessions) if (session.userId === userId) this.sessions.delete(id);
+    for (const [hash, token] of this.passwordResetTokens) if (token.userId === userId) this.passwordResetTokens.delete(hash);
+    for (const [id, job] of this.jobs) if (job.userId === userId) this.jobs.delete(id);
+    for (const [key, owner] of this.objectOwners) if (owner === userId) this.objectOwners.delete(key);
+  }
+
+  async createSession(session: AuthSession) {
+    this.sessions.set(session.id, session);
+  }
+
+  async isSessionActive(sessionId: string, userId: string) {
+    const session = this.sessions.get(sessionId);
+    return Boolean(session && session.userId === userId && !session.revokedAt && new Date(session.expiresAt) > new Date());
+  }
+
+  async revokeSession(sessionId: string, userId: string) {
+    const session = this.sessions.get(sessionId);
+    if (session?.userId === userId) this.sessions.set(sessionId, { ...session, revokedAt: new Date().toISOString() });
+  }
+
+  async revokeAllSessions(userId: string) {
+    for (const [id, session] of this.sessions) {
+      if (session.userId === userId) this.sessions.set(id, { ...session, revokedAt: new Date().toISOString() });
+    }
+  }
+
+  async createPasswordResetToken(token: PasswordResetToken) {
+    this.passwordResetTokens.set(token.tokenHash, token);
+  }
+
+  async consumePasswordResetToken(tokenHash: string) {
+    const token = this.passwordResetTokens.get(tokenHash);
+    if (!token || token.usedAt || new Date(token.expiresAt) <= new Date()) return undefined;
+    this.passwordResetTokens.set(tokenHash, { ...token, usedAt: new Date().toISOString() });
+    return token.userId;
+  }
+
+  async creditBalance(userId: string) {
+    return this.credits.get(userId) ?? 0;
+  }
+
+  async addCredits(userId: string, amount: number) {
+    const balance = (await this.creditBalance(userId)) + amount;
+    this.credits.set(userId, balance);
+    return balance;
+  }
+
+  async consumeCredit(userId: string) {
+    const balance = await this.creditBalance(userId);
+    if (balance < 1) return false;
+    this.credits.set(userId, balance - 1);
+    return true;
+  }
+
+  async registerObject(objectKey: string, userId: string) {
+    this.objectOwners.set(objectKey, userId);
+  }
+
+  async ownsObject(objectKey: string, userId: string) {
+    return this.objectOwners.get(objectKey) === userId;
+  }
+
+  async listObjectsForUser(userId: string) {
+    return [...this.objectOwners.entries()].filter(([, owner]) => owner === userId).map(([key]) => key);
+  }
+
+  async saveJob(job: ImageJob) {
+    this.jobs.set(job.id, job);
+  }
+
+  async getJob(jobId: string) {
+    return this.jobs.get(jobId);
+  }
+
+  async claimNextJob(_workerId: string) {
+    const now = new Date();
+    const job = [...this.jobs.values()].find((candidate) =>
+      (candidate.status === "pending" && (!candidate.nextAttemptAt || new Date(candidate.nextAttemptAt) <= now)) ||
+      (candidate.status === "processing" && new Date(candidate.updatedAt).getTime() < now.getTime() - 120_000)
+    );
+    if (!job) return undefined;
+    const claimed = { ...job, status: "processing" as const, attempts: job.attempts + 1, updatedAt: now.toISOString() };
+    this.jobs.set(job.id, claimed);
+    return claimed;
+  }
+
+  async requestJobCancellation(jobId: string, userId: string) {
+    const job = this.jobs.get(jobId);
+    if (!job || job.userId !== userId) return undefined;
+    if (job.status === "completed" || job.status === "failed" || job.status === "cancelled") return job;
+    const updated = { ...job, cancellationRequested: true, status: job.status === "pending" ? "cancelled" as const : job.status, updatedAt: new Date().toISOString() };
+    this.jobs.set(jobId, updated);
+    return updated;
+  }
+
+  async refundJobCredit(jobId: string) {
+    const job = this.jobs.get(jobId);
+    if (!job || job.creditCost < 1 || job.creditRefunded) return false;
+    this.credits.set(job.userId, (this.credits.get(job.userId) ?? 0) + job.creditCost);
+    this.jobs.set(jobId, { ...job, creditRefunded: true, updatedAt: new Date().toISOString() });
+    return true;
+  }
+
+  async countJobsSince(userId: string, since: string) {
+    const start = new Date(since);
+    return [...this.jobs.values()].filter((job) => job.userId === userId && new Date(job.createdAt) >= start).length;
+  }
+}
+
+type UserRow = { id: string; email: string; password_hash: string; created_at: Date | string };
+type JobRow = {
+  id: string;
+  user_id: string;
+  object_key: string;
+  bg_removed_object_key: string | null;
+  result_object_key: string | null;
+  final_url: string | null;
+  scene_id: ImageJob["sceneId"] | null;
+  status: ImageJob["status"];
+  kind: ImageJob["kind"];
+  attempts: number;
+  max_attempts: number;
+  next_attempt_at: Date | string | null;
+  cancellation_requested: boolean;
+  credit_cost: number;
+  credit_refunded: boolean;
+  processing_mode: string | null;
+  quality_notice: string | null;
+  error: string | null;
+  created_at: Date | string;
+  updated_at: Date | string;
+};
+
+export class PostgresStore implements Store {
+  constructor(private readonly sql: Sql, private readonly retentionDays: number) {}
+
+  async createUser(user: User) {
+    await this.sql`
+      insert into app_users (id, email, password_hash, credit_balance, created_at)
+      values (${user.id}, ${user.email}, ${user.passwordHash}, 0, ${user.createdAt})
+    `;
+  }
+
+  async findUserByEmail(email: string) {
+    const rows = await this.sql<UserRow[]>`
+      select id, email, password_hash, created_at from app_users where email = ${email} limit 1
+    `;
+    return rows[0] ? mapUser(rows[0]) : undefined;
+  }
+
+  async findUserById(userId: string) {
+    const rows = await this.sql<UserRow[]>`
+      select id, email, password_hash, created_at from app_users where id = ${userId} limit 1
+    `;
+    return rows[0] ? mapUser(rows[0]) : undefined;
+  }
+
+  async updatePassword(userId: string, passwordHash: string) {
+    await this.sql`update app_users set password_hash = ${passwordHash} where id = ${userId}`;
+  }
+
+  async deleteUser(userId: string) {
+    await this.sql`delete from app_users where id = ${userId}`;
+  }
+
+  async createSession(session: AuthSession) {
+    await this.sql`
+      insert into auth_sessions (id, user_id, expires_at, created_at)
+      values (${session.id}, ${session.userId}, ${session.expiresAt}, ${session.createdAt})
+    `;
+  }
+
+  async isSessionActive(sessionId: string, userId: string) {
+    const rows = await this.sql<Array<{ active: boolean }>>`
+      select exists(
+        select 1 from auth_sessions
+        where id = ${sessionId} and user_id = ${userId} and revoked_at is null and expires_at > now()
+      ) as active
+    `;
+    return rows[0]?.active ?? false;
+  }
+
+  async revokeSession(sessionId: string, userId: string) {
+    await this.sql`
+      update auth_sessions set revoked_at = now()
+      where id = ${sessionId} and user_id = ${userId} and revoked_at is null
+    `;
+  }
+
+  async revokeAllSessions(userId: string) {
+    await this.sql`
+      update auth_sessions set revoked_at = now()
+      where user_id = ${userId} and revoked_at is null
+    `;
+  }
+
+  async createPasswordResetToken(token: PasswordResetToken) {
+    await this.sql`
+      insert into password_reset_tokens (id, user_id, token_hash, expires_at, created_at)
+      values (${token.id}, ${token.userId}, ${token.tokenHash}, ${token.expiresAt}, ${token.createdAt})
+    `;
+  }
+
+  async consumePasswordResetToken(tokenHash: string) {
+    const rows = await this.sql<Array<{ user_id: string }>>`
+      update password_reset_tokens set used_at = now()
+      where token_hash = ${tokenHash} and used_at is null and expires_at > now()
+      returning user_id
+    `;
+    return rows[0]?.user_id;
+  }
+
+  async creditBalance(userId: string) {
+    const rows = await this.sql<Array<{ credit_balance: number }>>`
+      select credit_balance from app_users where id = ${userId} limit 1
+    `;
+    return rows[0]?.credit_balance ?? 0;
+  }
+
+  async addCredits(userId: string, amount: number) {
+    const rows = await this.sql<Array<{ credit_balance: number }>>`
+      update app_users set credit_balance = credit_balance + ${amount}
+      where id = ${userId} returning credit_balance
+    `;
+    if (!rows[0]) throw new Error("Kullanıcı bulunamadı.");
+    return rows[0].credit_balance;
+  }
+
+  async consumeCredit(userId: string) {
+    const rows = await this.sql<Array<{ credit_balance: number }>>`
+      update app_users set credit_balance = credit_balance - 1
+      where id = ${userId} and credit_balance >= 1 returning credit_balance
+    `;
+    return Boolean(rows[0]);
+  }
+
+  async registerObject(objectKey: string, userId: string) {
+    await this.sql`
+      insert into image_objects (object_key, user_id, expires_at)
+      values (${objectKey}, ${userId}, now() + make_interval(days => ${this.retentionDays}))
+      on conflict (object_key) do update set user_id = excluded.user_id, expires_at = excluded.expires_at
+    `;
+  }
+
+  async ownsObject(objectKey: string, userId: string) {
+    const rows = await this.sql<Array<{ owned: boolean }>>`
+      select exists(select 1 from image_objects where object_key = ${objectKey} and user_id = ${userId}) as owned
+    `;
+    return rows[0]?.owned ?? false;
+  }
+
+  async listObjectsForUser(userId: string) {
+    const rows = await this.sql<Array<{ object_key: string }>>`
+      select object_key from image_objects where user_id = ${userId}
+    `;
+    return rows.map((row) => row.object_key);
+  }
+
+  async saveJob(job: ImageJob) {
+    await this.sql`
+      insert into image_jobs (
+        id, user_id, object_key, bg_removed_object_key, result_object_key, final_url, scene_id, kind, status,
+        attempts, max_attempts, next_attempt_at, cancellation_requested, credit_cost, credit_refunded,
+        processing_mode, quality_notice, error, created_at, updated_at
+      ) values (
+        ${job.id}, ${job.userId}, ${job.objectKey}, ${job.bgRemovedObjectKey ?? null},
+        ${job.resultObjectKey ?? null}, ${job.finalUrl ?? null}, ${job.sceneId ?? null}, ${job.kind}, ${job.status},
+        ${job.attempts}, ${job.maxAttempts}, ${job.nextAttemptAt ?? null}, ${job.cancellationRequested}, ${job.creditCost}, ${job.creditRefunded},
+        ${job.processingMode ?? null}, ${job.qualityNotice ?? null}, ${job.error ?? null}, ${job.createdAt}, ${job.updatedAt}
+      )
+      on conflict (id) do update set
+        bg_removed_object_key = excluded.bg_removed_object_key,
+        result_object_key = excluded.result_object_key,
+        final_url = excluded.final_url,
+        scene_id = excluded.scene_id,
+        kind = excluded.kind,
+        status = excluded.status,
+        attempts = excluded.attempts,
+        max_attempts = excluded.max_attempts,
+        next_attempt_at = excluded.next_attempt_at,
+        cancellation_requested = excluded.cancellation_requested,
+        credit_cost = excluded.credit_cost,
+        credit_refunded = excluded.credit_refunded,
+        processing_mode = excluded.processing_mode,
+        quality_notice = excluded.quality_notice,
+        error = excluded.error,
+        updated_at = excluded.updated_at
+    `;
+  }
+
+  async getJob(jobId: string) {
+    const rows = await this.sql<JobRow[]>`
+      select id, user_id, object_key, bg_removed_object_key, result_object_key, final_url, scene_id, kind, status,
+        attempts, max_attempts, next_attempt_at, cancellation_requested, credit_cost, credit_refunded,
+        processing_mode, quality_notice, error, created_at, updated_at
+      from image_jobs where id = ${jobId} limit 1
+    `;
+    return rows[0] ? mapJob(rows[0]) : undefined;
+  }
+
+  async claimNextJob(workerId: string) {
+    const rows = await this.sql<JobRow[]>`
+      with candidate as (
+        select id from image_jobs
+        where (status = 'pending' and (next_attempt_at is null or next_attempt_at <= now()))
+           or (status = 'processing' and updated_at < now() - interval '2 minutes')
+        order by created_at asc
+        for update skip locked
+        limit 1
+      )
+      update image_jobs j set status = 'processing', attempts = attempts + 1,
+        worker_id = ${workerId}, started_at = now(), updated_at = now()
+      from candidate where j.id = candidate.id
+      returning j.id, j.user_id, j.object_key, j.bg_removed_object_key, j.result_object_key, j.final_url,
+        j.scene_id, j.kind, j.status, j.attempts, j.max_attempts, j.next_attempt_at,
+        j.cancellation_requested, j.credit_cost, j.credit_refunded, j.processing_mode,
+        j.quality_notice, j.error, j.created_at, j.updated_at
+    `;
+    return rows[0] ? mapJob(rows[0]) : undefined;
+  }
+
+  async requestJobCancellation(jobId: string, userId: string) {
+    const rows = await this.sql<JobRow[]>`
+      update image_jobs set cancellation_requested = true,
+        status = case when status = 'pending' then 'cancelled' else status end,
+        updated_at = now()
+      where id = ${jobId} and user_id = ${userId}
+      returning id, user_id, object_key, bg_removed_object_key, result_object_key, final_url,
+        scene_id, kind, status, attempts, max_attempts, next_attempt_at, cancellation_requested,
+        credit_cost, credit_refunded, processing_mode, quality_notice, error, created_at, updated_at
+    `;
+    return rows[0] ? mapJob(rows[0]) : undefined;
+  }
+
+  async refundJobCredit(jobId: string) {
+    const rows = await this.sql<Array<{ refunded: boolean }>>`
+      with refundable as (
+        update image_jobs set credit_refunded = true, updated_at = now()
+        where id = ${jobId} and credit_cost > 0 and credit_refunded = false
+        returning user_id, credit_cost
+      ), credited as (
+        update app_users u set credit_balance = credit_balance + r.credit_cost
+        from refundable r where u.id = r.user_id returning u.id
+      )
+      select exists(select 1 from credited) as refunded
+    `;
+    return rows[0]?.refunded ?? false;
+  }
+
+  async countJobsSince(userId: string, since: string) {
+    const rows = await this.sql<Array<{ count: string }>>`
+      select count(*)::text as count from image_jobs where user_id = ${userId} and created_at >= ${since}
+    `;
+    return Number(rows[0]?.count ?? 0);
+  }
+}
+
+export function createStore(config: AppConfig): Store {
+  if (!config.DATABASE_URL) return new MemoryStore();
+  return new PostgresStore(postgres(config.DATABASE_URL, { ssl: "require", prepare: false, max: 10 }), config.DATA_RETENTION_DAYS);
+}
+
+function mapUser(row: UserRow): User {
+  return { id: row.id, email: row.email, passwordHash: row.password_hash, createdAt: new Date(row.created_at).toISOString() };
+}
+
+function mapJob(row: JobRow): ImageJob {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    objectKey: row.object_key,
+    bgRemovedObjectKey: row.bg_removed_object_key ?? undefined,
+    resultObjectKey: row.result_object_key ?? undefined,
+    finalUrl: row.final_url ?? undefined,
+    sceneId: row.scene_id ?? undefined,
+    kind: row.kind,
+    status: row.status,
+    attempts: row.attempts,
+    maxAttempts: row.max_attempts,
+    nextAttemptAt: row.next_attempt_at ? new Date(row.next_attempt_at).toISOString() : undefined,
+    cancellationRequested: row.cancellation_requested,
+    creditCost: row.credit_cost,
+    creditRefunded: row.credit_refunded,
+    processingMode: row.processing_mode ?? undefined,
+    qualityNotice: row.quality_notice ?? undefined,
+    error: row.error ?? undefined,
+    createdAt: new Date(row.created_at).toISOString(),
+    updatedAt: new Date(row.updated_at).toISOString()
+  };
+}

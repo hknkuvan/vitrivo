@@ -1,0 +1,145 @@
+openapi: 3.0.3
+info:
+  title: AI Ürün Fotoğrafçısı API
+  version: 0.1.0
+servers:
+  - url: http://localhost:3000/api
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+        code: { type: string }
+    SceneId:
+      type: string
+      enum: [white_studio, wood_table, lifestyle_indoor, outdoor]
+paths:
+  /auth/signup:
+    post:
+      summary: Yeni kullanıcı oluşturur
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, minLength: 8 }
+      responses:
+        '201': { description: Kullanıcı ve erişim token'ı }
+        '409': { description: E-posta zaten kayıtlı }
+  /auth/login:
+    post:
+      summary: JWT erişim token'ı üretir
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        '200': { description: Başarılı giriş }
+        '401': { description: Hatalı kimlik bilgisi }
+  /credits:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Kredi bakiyesini döndürür
+      responses:
+        '200': { description: Kredi bakiyesi }
+  /images/upload:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Multipart ürün görseli yükler
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [image]
+              properties:
+                image: { type: string, format: binary }
+      responses:
+        '200': { description: Yüklenen nesne anahtarı }
+  /images/remove-bg:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Arka planı kaldırır veya demo modunda PNG'ye dönüştürür
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [object_key]
+              properties:
+                object_key: { type: string }
+      responses:
+        '202': { description: İş tamamlandı }
+  /images/compose:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Ürünü seçilen sahneye yerleştirir ve bir kredi tüketir
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [bg_removed_object_key, scene_id]
+              properties:
+                bg_removed_object_key: { type: string }
+                scene_id: { $ref: '#/components/schemas/SceneId' }
+      responses:
+        '202': { description: Oluşturulan görsel URL'si }
+        '402': { description: Kredi yetersiz }
+  /images/{jobId}:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Kullanıcıya ait görsel işini döndürür
+      parameters:
+        - in: path
+          name: jobId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200': { description: İş durumu }
+        '404': { description: İş bulunamadı }
+  /copy/generate:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Türkçe ilan açıklaması üretir
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [product_name]
+              properties:
+                product_name: { type: string }
+                features:
+                  type: array
+                  items: { type: string }
+      responses:
+        '200': { description: Üretilen açıklama }
+  /iap/verify:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: App Store işlem doğrulama uç noktası (henüz yapılandırılmadı)
+      responses:
+        '501': { description: App Store Server API yapılandırması gerekli }
+

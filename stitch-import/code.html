@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+
+<html class="light" lang="tr"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>AI Ürün Fotoğrafçısı - Sahne Seçimi &amp; Sonuç</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700&amp;family=Manrope:wght@400;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+          darkMode: "class",
+          theme: {
+            extend: {
+              "colors": {
+                      "primary-fixed": "#e2e2e5",
+                      "surface-container-lowest": "#ffffff",
+                      "primary-fixed-dim": "#c6c6c9",
+                      "surface-container": "#f1eded",
+                      "surface-bright": "#fcf8f8",
+                      "on-error": "#ffffff",
+                      "outline-variant": "#c5c6ca",
+                      "on-surface": "#1c1b1b",
+                      "error": "#ba1a1a",
+                      "on-primary-container": "#838486",
+                      "tertiary-container": "#002114",
+                      "primary": "#000101",
+                      "on-tertiary-fixed": "#002113",
+                      "surface-dim": "#ddd9d9",
+                      "tertiary-fixed-dim": "#4edea3",
+                      "on-secondary": "#ffffff",
+                      "on-primary-fixed": "#1a1c1e",
+                      "surface-tint": "#5d5e61",
+                      "tertiary": "#000000",
+                      "on-error-container": "#93000a",
+                      "error-container": "#ffdad6",
+                      "surface-container-low": "#f6f3f2",
+                      "surface-container-highest": "#e5e2e1",
+                      "secondary": "#712ae2",
+                      "on-tertiary": "#ffffff",
+                      "primary-container": "#1a1c1e",
+                      "on-background": "#1c1b1b",
+                      "on-surface-variant": "#44474a",
+                      "inverse-surface": "#313030",
+                      "secondary-fixed": "#eaddff",
+                      "secondary-fixed-dim": "#d2bbff",
+                      "on-primary": "#ffffff",
+                      "surface": "#fcf8f8",
+                      "surface-container-high": "#ebe7e7",
+                      "on-primary-fixed-variant": "#454749",
+                      "outline": "#75777a",
+                      "inverse-on-surface": "#f4f0ef",
+                      "on-secondary-fixed": "#25005a",
+                      "inverse-primary": "#c6c6c9",
+                      "secondary-container": "#8a4cfc",
+                      "on-secondary-fixed-variant": "#5a00c6",
+                      "surface-variant": "#e5e2e1",
+                      "on-tertiary-fixed-variant": "#005236",
+                      "tertiary-fixed": "#6ffbbe",
+                      "background": "#fcf8f8",
+                      "on-tertiary-container": "#009768",
+                      "on-secondary-container": "#fffbff"
+              },
+              "borderRadius": {
+                      "DEFAULT": "1rem",
+                      "lg": "2rem",
+                      "xl": "3rem",
+                      "full": "9999px"
+              },
+              "spacing": {
+                      "unit": "4px",
+                      "container-padding": "20px",
+                      "gutter": "12px",
+                      "sm": "8px",
+                      "xl": "40px",
+                      "lg": "24px",
+                      "xs": "4px",
+                      "md": "16px"
+              },
+              "fontFamily": {
+                      "display-lg": [
+                              "Plus Jakarta Sans"
+                      ],
+                      "body-lg": [
+                              "Manrope"
+                      ],
+                      "headline-md": [
+                              "Plus Jakarta Sans"
+                      ],
+                      "body-sm": [
+                              "Manrope"
+                      ],
+                      "label-caps": [
+                              "Manrope"
+                      ]
+              },
+              "fontSize": {
+                      "display-lg": [
+                              "32px",
+                              {
+                                      "lineHeight": "1.2",
+                                      "letterSpacing": "-0.02em",
+                                      "fontWeight": "700"
+                              }
+                      ],
+                      "body-lg": [
+                              "16px",
+                              {
+                                      "lineHeight": "1.6",
+                                      "letterSpacing": "0",
+                                      "fontWeight": "400"
+                              }
+                      ],
+                      "headline-md": [
+                              "24px",
+                              {
+                                      "lineHeight": "1.3",
+                                      "letterSpacing": "-0.01em",
+                                      "fontWeight": "600"
+                              }
+                      ],
+                      "body-sm": [
+                              "14px",
+                              {
+                                      "lineHeight": "1.5",
+                                      "letterSpacing": "0.01em",
+                                      "fontWeight": "400"
+                              }
+                      ],
+                      "label-caps": [
+                              "12px",
+                              {
+                                      "lineHeight": "1",
+                                      "letterSpacing": "0.05em",
+                                      "fontWeight": "700"
+                              }
+                      ]
+              }
+      },
+          },
+        }
+    </script>
+<style>
+        .hide-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .hide-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        
+        .shimmer-skeleton {
+            background: linear-gradient(90deg, #f1eded 25%, #e5e2e1 50%, #f1eded 75%);
+            background-size: 200% 100%;
+            animation: shimmer 1.5s infinite;
+        }
+
+        @keyframes shimmer {
+            0% { background-position: 200% 0; }
+            100% { background-position: -200% 0; }
+        }
+
+        .pulse-ring {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            box-shadow: 0 0 0 0 rgba(113, 42, 226, 0.4);
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0% { transform: translate(-50%, -50%) scale(0.95); box-shadow: 0 0 0 0 rgba(113, 42, 226, 0.7); }
+            70% { transform: translate(-50%, -50%) scale(1); box-shadow: 0 0 0 10px rgba(113, 42, 226, 0); }
+            100% { transform: translate(-50%, -50%) scale(0.95); box-shadow: 0 0 0 0 rgba(113, 42, 226, 0); }
+        }
+        
+        .spinner {
+            border: 3px solid rgba(113, 42, 226, 0.1);
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            border-left-color: #712ae2;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="bg-surface text-on-surface font-body-lg antialiased overflow-x-hidden min-h-screen pb-[100px]">
+<!-- SCREEN 4: SCENE SELECTION -->
+<section class="w-full max-w-[600px] mx-auto min-h-screen flex flex-col bg-surface-container-lowest" id="screen-scene-selection">
+<!-- TopAppBar -->
+<header class="bg-surface docked full-width top-0 w-full px-container-padding py-sm flex justify-between items-center z-40 sticky">
+<button class="flex items-center text-primary font-bold hover:opacity-80 transition-opacity active:scale-95 duration-150" onclick="showScreen('screen-scene-selection')">
+<span class="material-symbols-outlined mr-xs">arrow_back</span>
+<span class="font-label-caps text-label-caps">Geri</span>
+</button>
+<h1 class="font-headline-md text-headline-md text-primary font-bold">Sahne Seç</h1>
+<div class="flex items-center">
+<!-- Empty placeholder for balance if needed, or keeping layout consistent -->
+</div>
+</header>
+<!-- Main Content -->
+<main class="flex-grow px-container-padding py-lg flex flex-col gap-xl">
+<div class="flex flex-col gap-sm">
+<h2 class="font-headline-md text-headline-md text-primary">Kusursuz Sahneyi Seçin</h2>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Ürününüzün hikayesini en iyi anlatan ortamı belirleyin.</p>
+</div>
+<!-- Horizontal Scrollable List -->
+<div class="flex overflow-x-auto hide-scrollbar gap-md pb-md -mx-container-padding px-container-padding">
+<!-- Scene Card 1 (Active) -->
+<div class="min-w-[280px] flex-shrink-0 bg-surface-container-lowest rounded-DEFAULT border-[2px] border-secondary overflow-hidden shadow-[0_4px_20px_rgba(26,28,30,0.04)] relative cursor-pointer group">
+<div class="absolute top-sm right-sm bg-secondary text-on-secondary rounded-full w-6 h-6 flex items-center justify-center z-10">
+<span class="material-symbols-outlined" style="font-size: 16px; font-variation-settings: 'FILL' 1;">check</span>
+</div>
+<div class="bg-cover bg-center w-full h-48 rounded-t-DEFAULT" data-alt="A meticulously curated minimalist photo studio environment. The scene is incredibly clean, dominated by pristine whites and very light greys. Soft, diffused overhead lighting eliminates harsh shadows, creating a high-key, expensive aesthetic. The overall mood is calm, professional, and entirely focused on emphasizing clean lines and pure forms. Light mode." style="background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuAkX2lfByqXWWzwQKCrh4acCBi3qGRW1I60iiYhfW7TOIRdBOeLzlixgrQ6gPxU8M9c0koiG4JIioKZ7r_7kLXb_-ap0kUm_dYBcotTYL5t6EL3fIc9t9KEiV9SQs_Uqb5Dg-AAVVBaQhsXQYc9kppvHBXV_dCn5woy7OiKQpVNC_dwrTvXrntRzGUY1oqMs6yIi_ywa6a1cBfI0HM-d85awG_10S2_a15qw7q1Nd67HK36UEgHgJ4K')"></div>
+<div class="p-md flex flex-col gap-xs">
+<h3 class="font-headline-md text-headline-md text-primary text-[18px]">Beyaz Stüdyo</h3>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Ayakkabı ve aksesuarlar için ideal. Saf ve odaklanmış.</p>
+</div>
+</div>
+<!-- Scene Card 2 -->
+<div class="min-w-[280px] flex-shrink-0 bg-surface-container-lowest rounded-DEFAULT border border-surface-container-highest overflow-hidden shadow-[0_4px_20px_rgba(26,28,30,0.04)] cursor-pointer hover:border-outline-variant transition-colors opacity-80 hover:opacity-100">
+<div class="bg-cover bg-center w-full h-48 rounded-t-DEFAULT" data-alt="A warm, inviting tabletop scene featuring high-quality, rich wooden textures. The lighting is soft and directional, suggesting late afternoon sunlight filtering through a window. The wood grain is detailed and luxurious, providing an organic and premium backdrop. The mood is cozy yet sophisticated, suitable for artisanal or natural products. Light mode aesthetic." style="background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuC7C6AzWz2Rb8BHD96nsHYvPRhimUesDOKMjnDGm2okmAeuUOdgVlD8LtVybj09kyjh3kG54O4ZEanfEbCRDDBIEPCGqXOZZ30Z2Hu5QZTjZGjGur8ipzl68-zW6tU-dh7cubr69zIgUFWIzW04mf_cTovk8Rg6LLRkE7EFgw9GqywHw2UqgPAsO0QsKczWKJ9yt_0f3gSAw-suUeb1n0fttLaP6FWSrpPSgajE1_XJX4tjQatTn3px')"></div>
+<div class="p-md flex flex-col gap-xs">
+<h3 class="font-headline-md text-headline-md text-primary text-[18px]">Ahşap Masa</h3>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Doğal dokular, sıcak ve organik hissiyat.</p>
+</div>
+</div>
+<!-- Scene Card 3 -->
+<div class="min-w-[280px] flex-shrink-0 bg-surface-container-lowest rounded-DEFAULT border border-surface-container-highest overflow-hidden shadow-[0_4px_20px_rgba(26,28,30,0.04)] cursor-pointer hover:border-outline-variant transition-colors opacity-80 hover:opacity-100">
+<div class="bg-cover bg-center w-full h-48 rounded-t-DEFAULT" data-alt="A sophisticated, high-end lifestyle interior living room scene. The decor is modern and expensive, featuring soft neutral fabrics and subtle geometric architectural details. Ambient light fills the space, creating a serene and luxurious atmosphere. The composition is balanced, offering a believable, aspirational context for premium goods. Light mode." style="background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuCbU0NZuvndZUbuYWd92x1XhZNgPgN5PF4DwQZ3QFwDEVj1LX-qKybLHoRy-vNowlKF86VfuIP02skj88waJd2HVb4EfuFjIvq6TLxN7s-VImNppAJbCwNhl_cRDOeS5Hzi0yhbIEOZoKJAjBGv3gMig1wD9JvXrFtdw2rA8Gw5BV7KdeGiG9FeDANUGwdEkz7P_qX_038thBc8ih5FNms-Geh0O-wZdVIIwOpxA-ehzpTlCYht9Lzj')"></div>
+<div class="p-md flex flex-col gap-xs">
+<h3 class="font-headline-md text-headline-md text-primary text-[18px]">Lifestyle İç Mekân</h3>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Günlük yaşam konsepti, rahat ve modern.</p>
+</div>
+</div>
+<!-- Scene Card 4 -->
+<div class="min-w-[280px] flex-shrink-0 bg-surface-container-lowest rounded-DEFAULT border border-surface-container-highest overflow-hidden shadow-[0_4px_20px_rgba(26,28,30,0.04)] cursor-pointer hover:border-outline-variant transition-colors opacity-80 hover:opacity-100">
+<div class="bg-cover bg-center w-full h-48 rounded-t-DEFAULT" data-alt="A bright, airy outdoor scene bathed in natural, vibrant sunlight. The setting implies a crisp, clear day with soft, diffuse shadows cast by unseen foliage. The colors are fresh and natural, enhancing a sense of vitality and openness. The overall feeling is energetic and organic, perfectly suited for outdoor or lifestyle items. Light mode." style="background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuD4kiQ3lBCCkML5r09NVCD5v8NeN4guEdHgd-01P93TsZEEl9_LViM3_mjBCpksuA_gXXG2wGFv7KRnSgitg9kk_0LFadVGaWsWPw6XqSmCoWUDLPgZ7titjux8H01Yq92KRbIxeED68EyKQSk_NKxOSIrjob5lVCuX7f9ZdGukSg5KiAThtMkRrHtBEa1K3iewlQBPP_x3gMnWiCNczGX1-WKEYy04rz2FEqrkC0sMsHqci9kZC0vQ')"></div>
+<div class="p-md flex flex-col gap-xs">
+<h3 class="font-headline-md text-headline-md text-primary text-[18px]">Açık Hava</h3>
+<p class="font-body-sm text-body-sm text-on-surface-variant">Doğal güneş ışığı, enerjik ve ferah.</p>
+</div>
+</div>
+</div>
+<!-- CTA -->
+<div class="mt-auto pt-xl">
+<button class="w-full bg-primary text-on-primary font-label-caps text-label-caps py-md rounded-full shadow-[0_4px_20px_rgba(26,28,30,0.04)] hover:opacity-90 transition-opacity active:scale-[0.98] flex items-center justify-center gap-xs" onclick="simulateProcessing()">
+                    Devam Et
+                    <span class="material-symbols-outlined" style="font-size: 18px;">arrow_forward</span>
+</button>
+</div>
+</main>
+</section>
+<!-- SCREEN 5: PROCESSING STATE (Hidden by default) -->
+<section class="w-full max-w-[600px] mx-auto min-h-screen hidden flex-col justify-center items-center bg-surface-container-lowest px-container-padding relative z-50" id="screen-processing">
+<div class="relative w-32 h-32 mb-xl">
+<!-- Animated Shader / SVG placeholder for AI processing magic -->
+
+<div class="absolute inset-0 border-4 border-surface-container-highest rounded-full"></div>
+<div class="absolute inset-0 border-4 border-secondary rounded-full border-t-transparent animate-spin"></div>
+<!-- Inner Image Silhouette -->
+<div class="absolute inset-2 bg-surface-container rounded-full overflow-hidden flex items-center justify-center">
+<span class="material-symbols-outlined text-outline-variant text-[40px]">inventory_2</span>
+</div>
+<!-- AI Sparkle -->
+<div class="absolute -top-1 -right-1 bg-surface-container-lowest rounded-full p-1">
+<span class="material-symbols-outlined text-secondary" style="font-variation-settings: 'FILL' 1;">auto_awesome</span>
+</div>
+</div>
+<h2 class="font-headline-md text-headline-md text-primary mb-lg text-center">Görsel İşleniyor...</h2>
+<div class="w-full max-w-sm flex flex-col gap-md">
+<!-- Step 1: Done -->
+<div class="flex items-center gap-sm">
+<div class="w-6 h-6 rounded-full bg-tertiary-fixed-dim text-on-tertiary-fixed flex items-center justify-center flex-shrink-0">
+<span class="material-symbols-outlined text-[14px]" style="font-variation-settings: 'FILL' 1;">check</span>
+</div>
+<span class="font-body-sm text-body-sm text-primary opacity-50">Fotoğraf yükleniyor</span>
+</div>
+<!-- Step 2: In Progress -->
+<div class="flex items-center gap-sm">
+<div class="spinner flex-shrink-0"></div>
+<span class="font-body-sm text-body-sm text-primary font-bold">Arka plan temizleniyor</span>
+</div>
+<!-- Step 3: Pending -->
+<div class="flex items-center gap-sm opacity-40">
+<div class="w-6 h-6 rounded-full border border-outline-variant flex items-center justify-center flex-shrink-0">
+<span class="w-1.5 h-1.5 bg-outline-variant rounded-full"></span>
+</div>
+<span class="font-body-sm text-body-sm text-on-surface-variant">Ürün sahneye yerleştiriliyor</span>
+</div>
+<!-- Step 4: Pending -->
+<div class="flex items-center gap-sm opacity-40">
+<div class="w-6 h-6 rounded-full border border-outline-variant flex items-center justify-center flex-shrink-0">
+<span class="w-1.5 h-1.5 bg-outline-variant rounded-full"></span>
+</div>
+<span class="font-body-sm text-body-sm text-on-surface-variant">Gölge ve ışık ayarlanıyor</span>
+</div>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant mt-xl text-center max-w-xs">Bu işlem yapay zeka tarafından birkaç saniye içinde tamamlanacaktır. Lütfen bekleyin.</p>
+</section>
+<!-- SCREEN 6: RESULT SCREEN (Hidden by default) -->
+<section class="w-full max-w-[600px] mx-auto min-h-screen hidden flex-col bg-surface-container-lowest" id="screen-result">
+<!-- TopAppBar -->
+<header class="bg-surface docked full-width top-0 w-full px-container-padding py-sm flex justify-between items-center z-40 sticky">
+<button class="flex items-center text-primary hover:opacity-80 transition-opacity" onclick="showScreen('screen-scene-selection')">
+<span class="material-symbols-outlined">close</span>
+</button>
+<h1 class="font-headline-md text-headline-md text-primary font-bold tracking-tight">Sonuç</h1>
+<div class="flex items-center">
+<span class="bg-surface-container-high text-on-surface-variant font-label-caps text-[10px] px-2 py-1 rounded-sm">Demo Görünümü</span>
+</div>
+</header>
+<!-- Main Content -->
+<main class="flex-grow flex flex-col">
+<!-- Main Image Canvas -->
+<div class="w-full aspect-[4/5] bg-surface-container relative group">
+<div class="absolute inset-0 bg-cover bg-center w-full h-full" data-alt="A hyper-realistic, stunningly high-resolution product photograph of an elegant item sitting gracefully in a pristine white minimalist studio. The lighting is immaculate, casting soft, professional shadows that anchor the product beautifully. The background is utterly seamless, enhancing the premium feel of the object. The overall visual tone is highly expensive, modern, and perfectly suited for a luxury e-commerce platform. Light mode." style="background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuAU-FylRmv1E5ASPFGDAkt2ABeaQPJuXNJC5u0FK0HPnsRX6ilsmlPb9Vb4c1o44Y2FDQ_DE8whu65w4QVC6_wW1-k-F54lfxaCH-9ehxhxJV87HaMfVGcxb-0JtbwwQIDXX2bvHzH24kHMV6o2UWWqt7rNIwvoVFShbnALe0kiyqEL4Ahmexkqs9ma1WhqeHKOmyxQYfpJAM0AzUiDf24hazmKYj8f0WeMpUswgjoGAALtn9DhYXva')"></div>
+<!-- Before/After Toggle Overlay -->
+<div class="absolute bottom-md left-1/2 transform -translate-x-1/2 bg-surface-container-lowest/80 backdrop-blur-md rounded-full px-sm py-xs flex items-center gap-xs shadow-md border border-surface-container-highest">
+<button class="px-md py-xs rounded-full font-label-caps text-[10px] text-on-surface-variant hover:text-primary transition-colors">Önce</button>
+<button class="px-md py-xs rounded-full bg-primary text-on-primary font-label-caps text-[10px] shadow-sm">Sonra</button>
+</div>
+</div>
+<!-- Actions & Info -->
+<div class="p-container-padding flex flex-col gap-lg bg-surface-container-lowest z-10 -mt-sm rounded-t-xl relative">
+<!-- Action Bar -->
+<div class="flex justify-between items-center">
+<button class="flex items-center gap-xs text-secondary font-label-caps text-label-caps hover:opacity-80">
+<span class="material-symbols-outlined" style="font-size: 18px;">auto_awesome_mosaic</span>
+                        Farklı Sahne Dene
+                    </button>
+<span class="font-body-sm text-[12px] text-on-surface-variant flex items-center gap-xs">
+<span class="material-symbols-outlined text-[14px]">monetization_on</span>
+                        Kalan: 49 Kredi
+                    </span>
+</div>
+<!-- Secondary Actions -->
+<div class="grid grid-cols-2 gap-md">
+<button class="border border-outline-variant bg-transparent text-primary font-label-caps text-label-caps py-sm rounded-full hover:bg-surface-container-low transition-colors flex items-center justify-center gap-xs">
+<span class="material-symbols-outlined" style="font-size: 18px;">download</span>
+                        Cihaza Kaydet
+                    </button>
+<button class="border border-outline-variant bg-transparent text-primary font-label-caps text-label-caps py-sm rounded-full hover:bg-surface-container-low transition-colors flex items-center justify-center gap-xs">
+<span class="material-symbols-outlined" style="font-size: 18px;">share</span>
+                        Paylaş
+                    </button>
+</div>
+<!-- Primary CTA -->
+<button class="w-full bg-secondary text-on-secondary font-label-caps text-label-caps py-md rounded-full shadow-[0_4px_20px_rgba(113,42,226,0.3)] hover:opacity-90 transition-opacity active:scale-[0.98] flex items-center justify-center gap-sm relative overflow-hidden">
+<span class="absolute inset-0 bg-gradient-to-r from-transparent via-white/20 to-transparent -translate-x-full animate-[shimmer_2s_infinite]"></span>
+<span class="material-symbols-outlined" style="font-size: 18px;">edit_document</span>
+                    İlan Açıklaması Oluştur
+                </button>
+</div>
+</main>
+<!-- BottomNavBar (Only visible here as per instructions, simulating a destination view for the result context if needed, though strictly it might be transactional. I will include it as requested for Screen 6 structure) -->
+<nav class="fixed bottom-0 left-0 w-full z-50 flex justify-around items-center px-container-padding pb-lg pt-sm bg-surface shadow-[0_-4px_20px_rgba(26,28,30,0.04)] md:hidden">
+<!-- Item 1: Stüdyo (Active based on context of creating photos) -->
+<button class="flex flex-col items-center justify-center bg-secondary-container text-on-secondary-container rounded-xl px-md py-xs active:scale-90 duration-200 ease-out">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">auto_awesome</span>
+<span class="font-label-caps text-label-caps mt-xs">Stüdyo</span>
+</button>
+<!-- Item 2: Galeri -->
+<button class="flex flex-col items-center justify-center text-on-surface-variant px-md py-xs hover:text-primary transition-colors">
+<span class="material-symbols-outlined">grid_view</span>
+<span class="font-label-caps text-label-caps mt-xs">Galeri</span>
+</button>
+<!-- Item 3: Hesabım -->
+<button class="flex flex-col items-center justify-center text-on-surface-variant px-md py-xs hover:text-primary transition-colors">
+<span class="material-symbols-outlined">person</span>
+<span class="font-label-caps text-label-caps mt-xs">Hesabım</span>
+</button>
+</nav>
+<!-- Desktop Nav Spacer -->
+<div class="h-[80px] md:hidden"></div>
+</section>
+<script>
+        function showScreen(screenId) {
+            document.getElementById('screen-scene-selection').classList.add('hidden');
+            document.getElementById('screen-scene-selection').classList.remove('flex');
+            
+            document.getElementById('screen-processing').classList.add('hidden');
+            document.getElementById('screen-processing').classList.remove('flex');
+            
+            document.getElementById('screen-result').classList.add('hidden');
+            document.getElementById('screen-result').classList.remove('flex');
+
+            document.getElementById(screenId).classList.remove('hidden');
+            document.getElementById(screenId).classList.add('flex');
+            window.scrollTo(0, 0);
+        }
+
+        function simulateProcessing() {
+            showScreen('screen-processing');
+            
+            // Simulate AI delay and then show result
+            setTimeout(() => {
+                showScreen('screen-result');
+            }, 3000);
+        }
+    </script>
+</body></html>

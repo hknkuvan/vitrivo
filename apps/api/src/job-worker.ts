@@ -1,0 +1,106 @@
+import { randomUUID } from "node:crypto";
+import type { ImageJob } from "./domain.js";
+import type { ImageService } from "./services/image-service.js";
+import type { Store } from "./store.js";
+
+export class ImageJobWorker {
+  private readonly workerId = randomUUID();
+  private timer?: NodeJS.Timeout;
+  private running = false;
+
+  constructor(private readonly store: Store, private readonly images: ImageService) {}
+
+  start() {
+    if (this.timer) return;
+    this.timer = setInterval(() => void this.tick(), 1_000);
+    this.timer.unref();
+    void this.tick();
+  }
+
+  stop() {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = undefined;
+  }
+
+  wake() {
+    void this.tick();
+  }
+
+  private async tick() {
+    if (this.running) return;
+    this.running = true;
+    try {
+      for (;;) {
+        const job = await this.store.claimNextJob(this.workerId);
+        if (!job) break;
+        await this.process(job);
+      }
+    } catch (error) {
+      console.error("Görsel iş kuyruğu hatası:", error);
+    } finally {
+      this.running = false;
+    }
+  }
+
+  private async process(job: ImageJob) {
+    try {
+      const fresh = await this.store.getJob(job.id);
+      if (!fresh || fresh.cancellationRequested) return void await this.cancel(job);
+
+      if (job.kind === "remove_background") {
+        const result = await this.images.removeBackground(job.objectKey, job.userId);
+        if ((await this.store.getJob(job.id))?.cancellationRequested) {
+          await this.images.delete(result.objectKey);
+          return void await this.cancel(job);
+        }
+        await this.store.registerObject(result.objectKey, job.userId);
+        await this.store.saveJob({
+          ...job,
+          bgRemovedObjectKey: result.objectKey,
+          processingMode: result.mode,
+          qualityNotice: result.qualityNotice,
+          status: "completed",
+          error: undefined,
+          updatedAt: new Date().toISOString()
+        });
+        return;
+      }
+
+      if (!job.sceneId) throw new Error("Sahne seçimi bulunamadı.");
+      const result = await this.images.compose(job.objectKey, job.sceneId, job.userId);
+      if ((await this.store.getJob(job.id))?.cancellationRequested) {
+        await this.images.delete(result.objectKey);
+        return void await this.cancel(job);
+      }
+      await this.store.registerObject(result.objectKey, job.userId);
+      await this.store.saveJob({
+        ...job,
+        resultObjectKey: result.objectKey,
+        processingMode: result.mode,
+        status: "completed",
+        error: undefined,
+        updatedAt: new Date().toISOString()
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "İşlem başarısız";
+      if (job.attempts < job.maxAttempts) {
+        const delaySeconds = Math.min(30, 2 ** job.attempts);
+        await this.store.saveJob({
+          ...job,
+          status: "pending",
+          error: message,
+          nextAttemptAt: new Date(Date.now() + delaySeconds * 1_000).toISOString(),
+          updatedAt: new Date().toISOString()
+        });
+      } else {
+        await this.store.saveJob({ ...job, status: "failed", error: message, updatedAt: new Date().toISOString() });
+        await this.store.refundJobCredit(job.id);
+      }
+    }
+  }
+
+  private async cancel(job: ImageJob) {
+    await this.store.saveJob({ ...job, status: "cancelled", cancellationRequested: true, updatedAt: new Date().toISOString() });
+    await this.store.refundJobCredit(job.id);
+  }
+}

@@ -1,0 +1,38 @@
+import "dotenv/config";
+import { z } from "zod";
+
+const schema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  PORT: z.coerce.number().int().positive().default(3000),
+  PUBLIC_BASE_URL: z.string().url().default("http://localhost:3000"),
+  DATABASE_URL: z.string().min(1).optional(),
+  JWT_SECRET: z.string().min(16).default("development-secret-change-me"),
+  OPENAI_API_KEY: z.string().optional(),
+  OPENAI_MODEL: z.string().default("gpt-4.1-mini"),
+  OPENAI_IMAGE_MODEL: z.string().default("gpt-image-2"),
+  OPENAI_IMAGE_QUALITY: z.enum(["low", "medium", "high"]).default("medium"),
+  IMAGE_COMPOSITION_MODE: z.enum(["auto", "openai", "local"]).default("auto"),
+  PHOTOROOM_API_KEY: z.string().optional(),
+  BACKGROUND_REMOVAL_MODE: z.enum(["auto", "photoroom", "local-basic"]).default("auto"),
+  LOCAL_BG_TOLERANCE: z.coerce.number().int().min(20).max(120).default(58),
+  DATA_RETENTION_DAYS: z.coerce.number().int().positive().default(30),
+  RESEND_API_KEY: z.string().optional(),
+  PASSWORD_RESET_FROM_EMAIL: z.string().optional(),
+  APP_DEEP_LINK: z.string().default("studioai://reset-password"),
+  STORAGE_MODE: z.enum(["auto", "local", "r2"]).default("auto"),
+  R2_ACCOUNT_ID: z.string().optional(),
+  R2_ACCESS_KEY_ID: z.string().optional(),
+  R2_SECRET_ACCESS_KEY: z.string().optional(),
+  R2_BUCKET: z.string().optional(),
+  R2_SIGNED_URL_TTL_SECONDS: z.coerce.number().int().min(60).max(604800).default(900),
+  CORS_ORIGINS: z.string().default(""),
+  GLOBAL_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(10).max(10000).default(120),
+  AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(3).max(1000).default(10),
+  AI_JOB_LIMIT_PER_DAY: z.coerce.number().int().min(1).max(10000).default(100)
+});
+
+export type AppConfig = z.infer<typeof schema>;
+
+export function readConfig(overrides: Partial<AppConfig> = {}): AppConfig {
+  return schema.parse({ ...process.env, ...overrides });
+}

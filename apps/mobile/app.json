@@ -1,0 +1,51 @@
+{
+  "expo": {
+    "name": "AI Ürün Fotoğrafçısı",
+    "slug": "ai-urun-fotografcisi",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#ffffff"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.example.aifotografcisi"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#ffffff"
+      },
+      "edgeToEdgeEnabled": true,
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Ürün fotoğrafını seçebilmek için fotoğraf arşivinize erişim gerekir.",
+          "cameraPermission": "Ürün fotoğrafı çekebilmek için kamera erişimi gerekir.",
+          "microphonePermission": false
+        }
+      ],
+      "expo-font",
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "Hazırlanan ürün görsellerini Fotoğraflar uygulamasına kaydetmek için erişim gerekir.",
+          "savePhotosPermission": "Hazırlanan ürün görsellerini Fotoğraflar uygulamasına kaydetmek için erişim gerekir.",
+          "isAccessMediaLocationEnabled": false
+        }
+      ],
+      "expo-secure-store"
+    ]
+  }
+}

@@ -1,0 +1,106 @@
+# AI Ürün Fotoğrafçısı
+
+Türk butik ve küçük e-ticaret satıcıları için ürün fotoğrafını hazır sahnelere yerleştiren ve Türkçe ilan açıklaması üreten iOS MVP'si.
+
+## Şu an çalışanlar
+
+- E-posta/şifre ile kayıt ve giriş, JWT oturumu
+- Supabase PostgreSQL varsa kalıcı kullanıcı, kredi, görsel sahipliği ve işlem kayıtları
+- Kredi bakiyesi ve geliştirme ortamında test kredisi
+- JPEG/PNG yükleme (12 MB sınırı)
+- Anahtarsız çalışan gerçek yerel arka plan silme (düz/tek renkli fonlar)
+- PhotoRoom anahtarı varsa karmaşık fotoğraflar için üretim kalitesinde arka plan silme
+- Beyaz stüdyo, ahşap masa, ev yaşamı ve açık hava kompozisyonları
+- OpenAI `gpt-image-2` ile orta kalitede açı, perspektif, ışık ve gölge uyumlu üretken sahneler
+- OpenAI API anahtarı varsa `gpt-4.1-mini` ile, yoksa yerel şablonla Türkçe açıklama
+- SwiftUI kayıt, stüdyo, sonuç, paylaşım ve kredi paketi ekranları
+- StoreKit ürün kataloğu iskeleti (gerçek ödeme güvenli sunucu doğrulaması tamamlanana kadar kapalı)
+- Keychain'de oturum saklama
+
+## Backend'i Windows'ta çalıştırma
+
+Gerekenler: Node.js 22+ ve npm.
+
+```powershell
+Copy-Item apps/api/.env.example apps/api/.env
+npm install
+npm run dev
+```
+
+Sağlık kontrolü: `http://localhost:3000/health`
+
+Test ve doğrulama:
+
+```powershell
+npm run typecheck
+npm test
+npm run build
+npm audit --omit=dev
+```
+
+`apps/api/.env` dosyası hazırdır. Karmaşık arka planları kaliteli silmek için yalnızca sunucu tarafındaki
+`PHOTOROOM_API_KEY` alanını doldurun; `BACKGROUND_REMOVAL_MODE=auto` anahtarı otomatik algılar.
+`OPENAI_API_KEY` Türkçe ilan metnini yapay zekâyla üretmek için isteğe bağlıdır; boşken yerel şablon çalışır.
+Anahtar bulunduğunda sahneler varsayılan olarak `gpt-image-2` ve `medium` kaliteyle üretilir. Ücretsiz hızlı
+kompozisyona dönmek için `IMAGE_COMPOSITION_MODE=local` kullanılabilir.
+Anahtarları mobil uygulamanın içine, sohbete veya Git'e koymayın.
+
+## Supabase veritabanını bağlama
+
+1. Supabase Dashboard'da bir proje oluşturun.
+2. Üst menüdeki **Connect** ekranından **Session pooler** bağlantı adresini kopyalayın.
+3. Adresi yalnızca `apps/api/.env` dosyasına `DATABASE_URL=...` olarak ekleyin.
+4. Şemayı bir kez kurun:
+
+```powershell
+npm run db:migrate --workspace @aifoto/api
+```
+
+API yeniden başladığında `http://localhost:3000/health` cevabındaki `database` alanı
+`supabase-postgres` olur. `DATABASE_URL` yoksa geliştirme kolaylığı için bellek deposu kullanılır.
+Veritabanı parolasını veya bağlantı adresini mobil uygulamaya, sohbete ya da Git'e koymayın.
+
+Arka plan motorunu görsel olarak kontrol etmek için:
+
+```powershell
+npm run qa:background --workspace @aifoto/api
+```
+
+Çıktılar `apps/api/qa-output` klasörüne yazılır.
+
+## iOS uygulamasını açma
+
+iOS kaynakları `apps/ios` altındadır. SwiftUI/Xcode yalnızca macOS'ta derlenebildiğinden proje dosyası bir Mac veya bulut Mac üzerinde üretilir:
+
+```bash
+cd apps/ios
+brew install xcodegen
+xcodegen generate
+open AIFotografci.xcodeproj
+```
+
+App Store'dan önce değiştirilmesi gereken iki değer:
+
+1. `apps/ios/project.yml` içindeki `com.example.aifotografci` bundle ID
+2. `apps/ios/Sources/APIClient.swift` içindeki backend adresi
+
+Fiziksel iPhone ile yerel testte `127.0.0.1`, iPhone'u ifade eder. Windows bilgisayarın aynı Wi-Fi ağındaki IP adresi kullanılmalıdır. Yayında HTTPS zorunludur.
+
+## Kritik üretim işleri
+
+Bu sürüm geliştirme için çalışan dikey dilimdir. App Store'a gönderilmeden önce:
+
+- Yerel kullanıcı sistemi için e-posta doğrulama, şifre sıfırlama ve hesap silme akışları tamamlanmalı.
+- Yerel dosya servisi Cloudflare R2/S3 ve süreli URL'lerle değiştirilmeli.
+- App Store Server API ile imzalı işlem doğrulaması ve tekrar-kredi engeli tamamlanmalı.
+- Gizlilik politikası, kullanım koşulları ve uygulama içinden veri/hesap silme eklenmeli.
+- PhotoRoom çıktıları farklı ürün türleriyle kalite testinden geçirilmeli.
+- Xcode'da gerçek cihaz, TestFlight ve StoreKit sandbox testleri yapılmalı.
+
+## Klasörler
+
+```text
+apps/api   Node.js + TypeScript API
+apps/ios   SwiftUI istemci ve XcodeGen tanımı
+docs       API sözleşmesi ve uygulama notları
+```

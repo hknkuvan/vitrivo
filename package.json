@@ -1,0 +1,12 @@
+{
+  "name": "ai-urun-fotografcisi",
+  "private": true,
+  "workspaces": ["apps/api"],
+  "scripts": {
+    "dev": "npm run dev --workspace @aifoto/api",
+    "build": "npm run build --workspace @aifoto/api",
+    "test": "npm run test --workspace @aifoto/api",
+    "typecheck": "npm run typecheck --workspace @aifoto/api"
+  }
+}
+

@@ -1,0 +1,40 @@
+services:
+  - type: web
+    name: studio-ai-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: false
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 3000
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: PHOTOROOM_API_KEY
+        sync: false
+      - key: STORAGE_MODE
+        value: r2
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET
+        value: studio-ai-images
+      - key: OPENAI_IMAGE_QUALITY
+        value: medium
+      - key: IMAGE_COMPOSITION_MODE
+        value: auto
+      - key: BACKGROUND_REMOVAL_MODE
+        value: auto
+      - key: DATA_RETENTION_DAYS
+        value: 30
+      - key: AI_JOB_LIMIT_PER_DAY
+        value: 100
