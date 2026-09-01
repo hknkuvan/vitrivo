@@ -37,7 +37,9 @@ const schema = z.object({
   CORS_ORIGINS: z.string().default(""),
   GLOBAL_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(10).max(10000).default(120),
   AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(3).max(1000).default(10),
-  AI_JOB_LIMIT_PER_DAY: z.coerce.number().int().min(1).max(10000).default(100)
+  AI_JOB_LIMIT_PER_DAY: z.coerce.number().int().min(1).max(10000).default(100),
+  APPLE_BUNDLE_ID: z.string().min(3).default("com.hakankuvan.vitrivo"),
+  APPLE_APP_ID: z.coerce.number().int().positive().default(6807395380)
 }).superRefine((value, context) => {
   if (value.NODE_ENV === "production" && (value.JWT_SECRET === "development-secret-change-me" || value.JWT_SECRET.length < 32)) {
     context.addIssue({ code: "custom", path: ["JWT_SECRET"], message: "Production JWT_SECRET en az 32 karakterlik rastgele bir değer olmalıdır." });

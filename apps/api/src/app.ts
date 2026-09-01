@@ -18,8 +18,10 @@ import { ImageService } from "./services/image-service.js";
 import { PasswordResetService } from "./services/password-reset-service.js";
 import { SceneGenerationError } from "./services/scene-generation-service.js";
 import { PerspectiveCorrectionError } from "./services/perspective-correction-service.js";
+import { AppleIapError, AppleIapService } from "./services/apple-iap-service.js";
 import { SocialIdentityError, SocialIdentityService, type SocialIdentityVerifier } from "./services/social-identity-service.js";
 import { createStore, type Store } from "./store.js";
+import { privacyPage, supportPage, termsPage } from "./legal-pages.js";
 
 const emailSchema = z.string().trim().email().transform((value) => value.toLowerCase());
 const passwordSchema = z.string().min(10).max(128).refine((value) => /\p{L}/u.test(value) && /\d/.test(value), "Şifre en az bir harf ve bir rakam içermelidir.");
@@ -57,6 +59,7 @@ const productScanSchema = z.object({
   object_keys: z.array(z.string().min(1)).min(1).max(3),
   category: z.enum(["auto", "fashion", "cosmetics", "food", "jewelry", "home", "vehicle", "other"]).default("auto")
 });
+const iapVerifySchema = z.object({ signed_transaction_info: z.string().min(100).max(100_000) });
 
 export function createApp(options: { config?: AppConfig; store?: Store; startWorker?: boolean; socialVerifier?: SocialIdentityVerifier } = {}) {
   const config = options.config ?? readConfig();
@@ -66,6 +69,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
   const jobWorker = new ImageJobWorker(store, imageService);
   const passwordResetService = new PasswordResetService(config);
   const socialVerifier = options.socialVerifier ?? new SocialIdentityService(config);
+  const appleIapService = new AppleIapService(config);
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 12 * 1024 * 1024 } });
   const requireAuth = authMiddleware(config, store);
   const app = express();
@@ -80,6 +84,10 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
   app.use("/api", rateLimit(config.GLOBAL_RATE_LIMIT_PER_MINUTE));
   app.use("/api/auth", rateLimit(config.AUTH_RATE_LIMIT_PER_MINUTE));
   app.use("/storage", express.static(path.resolve(process.cwd(), "storage"), { maxAge: "1h" }));
+
+  app.get("/privacy", (_request, response) => response.type("html").send(privacyPage));
+  app.get("/terms", (_request, response) => response.type("html").send(termsPage));
+  app.get("/support", (_request, response) => response.type("html").send(supportPage));
 
   app.get("/health", (_request, response) => response.json({
     ok: true,
@@ -377,6 +385,17 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     });
   });
 
+  app.get("/api/images", requireAuth, async (request, response) => {
+    const userId = (request as AuthenticatedRequest).userId;
+    const jobs = await store.listJobsForUser(userId);
+    response.json({ jobs: await Promise.all(jobs.map(async (job) => ({
+      id: job.id, kind: job.kind, status: job.status, scene_id: job.sceneId,
+      final_url: job.resultObjectKey ? await imageService.publicUrl(job.resultObjectKey) : job.finalUrl,
+      quality_notice: job.qualityNotice, error: job.error, credit_cost: job.creditCost,
+      credit_refunded: job.creditRefunded, created_at: job.createdAt, updated_at: job.updatedAt
+    }))) });
+  });
+
   app.post("/api/images/:jobId/cancel", requireAuth, async (request, response) => {
     const jobId = z.string().uuid().parse(request.params.jobId);
     const userId = (request as AuthenticatedRequest).userId;
@@ -392,8 +411,28 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     response.json({ text: await copyService.generate(input.product_name, input.features) });
   });
 
-  app.post("/api/iap/verify", requireAuth, (_request, response) => {
-    response.status(501).json({ error: "App Store Server API anahtarları eklenmeden gerçek satın alma doğrulaması etkinleştirilemez.", code: "IAP_NOT_CONFIGURED" });
+  app.get("/api/iap/products", requireAuth, (_request, response) => {
+    response.json({ products: appleIapService.products(), configured: appleIapService.isConfigured() });
+  });
+
+  app.get("/api/credits/history", requireAuth, async (request, response) => {
+    const userId = (request as AuthenticatedRequest).userId;
+    const transactions = await store.listCreditTransactions(userId);
+    response.json({ transactions: transactions.map((item) => ({
+      id: item.id, product_id: item.productId, transaction_id: item.transactionId,
+      credits_added: item.creditsAdded, created_at: item.createdAt
+    })) });
+  });
+
+  app.post("/api/iap/verify", requireAuth, async (request, response) => {
+    const input = iapVerifySchema.parse(request.body);
+    const userId = (request as AuthenticatedRequest).userId;
+    const verified = await appleIapService.verify(input.signed_transaction_info, userId);
+    const result = await store.grantPurchasedCredits({
+      id: randomUUID(), userId, productId: verified.productId, transactionId: verified.transactionId,
+      creditsAdded: verified.credits, createdAt: new Date().toISOString()
+    });
+    response.json({ verified: true, credited: result.credited, credits_added: result.credited ? verified.credits : 0, balance: result.balance, transaction_id: verified.transactionId, environment: verified.environment });
   });
 
   if (config.NODE_ENV !== "production") {
@@ -410,6 +449,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     if (error instanceof SceneGenerationError) return response.status(error.statusCode).json({ error: error.message, code: error.code });
     if (error instanceof PerspectiveCorrectionError) return response.status(error.statusCode).json({ error: error.message, code: "INVALID_PERSPECTIVE_POINTS" });
     if (error instanceof SocialIdentityError) return response.status(error.statusCode).json({ error: error.message, code: error.code });
+    if (error instanceof AppleIapError) return response.status(error.statusCode).json({ error: error.message, code: error.code });
     console.error(error);
     response.status(500).json({ error: config.NODE_ENV === "production" ? "Beklenmeyen sunucu hatası." : error instanceof Error ? error.message : "Beklenmeyen sunucu hatası." });
   });

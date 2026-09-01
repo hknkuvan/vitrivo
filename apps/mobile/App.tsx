@@ -11,6 +11,7 @@ import * as SecureStore from 'expo-secure-store';
 import * as Sharing from 'expo-sharing';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useState, type PropsWithChildren } from 'react';
+import type { Product, Purchase } from 'expo-iap';
 import {
   ActivityIndicator, Alert, Image, type ImageSourcePropType, KeyboardAvoidingView,
   Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View,
@@ -22,10 +23,10 @@ const ACTIVE_JOB_KEY = 'vitrivo.active-job';
 const API_HOST = API_URL.replace(/^https?:\/\//, '').split(':')[0];
 const C = { bg: '#FCF8F8', white: '#FFFFFF', low: '#F6F3F2', high: '#EBE7E7', ink: '#1A1C1E', muted: '#65676B', line: '#C5C6CA', purple: '#712AE2', purpleSoft: '#EADDFF', green: '#009768', greenSoft: '#D9FBE9' };
 
-type Screen = 'upload' | 'scan' | 'scan-review' | 'package' | 'scene' | 'perspective' | 'processing' | 'result' | 'account';
+type Screen = 'upload' | 'scan' | 'scan-review' | 'package' | 'scene' | 'perspective' | 'processing' | 'result' | 'account' | 'credits' | 'gallery';
 type AuthMode = 'login' | 'signup' | 'verify' | 'forgot' | 'reset';
 type SocialProvider = 'apple' | 'google';
-type AuthProfile = { email: string; has_password: boolean; providers: SocialProvider[] };
+type AuthProfile = { id: string; email: string; has_password: boolean; providers: SocialProvider[] };
 type PickedImage = { uri: string; fileName: string; mimeType: string; width: number; height: number };
 type QualityIssue = { code: string; severity: 'warning' | 'critical'; message: string };
 type QualityReport = { grade: 'good' | 'usable' | 'retake'; score: number; width: number; height: number; brightness: number; contrast: number; blurScore: number; enhanced: boolean; issues: QualityIssue[] };
@@ -39,10 +40,18 @@ type ProductCategory = 'auto' | 'fashion' | 'cosmetics' | 'food' | 'jewelry' | '
 type PackageKind = 'quick_listing' | 'pro_reshoot' | 'complete_listing';
 type UploadedScanImage = PickedImage & { objectKey: string; quality: QualityReport };
 type ScanReport = { readiness: 'ready' | 'limited' | 'retake'; coverage_score: number; quality_score: number; fidelity_score: number; recommendations: string[]; packages: { id: PackageKind; title: string; credits: number; outputs: string[]; fidelity_mode: string }[] };
+type GalleryJob = { id: string; kind: string; status: string; scene_id?: string; final_url?: string; quality_notice?: string; error?: string; credit_cost: number; credit_refunded: boolean; created_at: string };
+type CreditHistoryItem = { id: string; product_id: string; transaction_id: string; credits_added: number; created_at: string };
 
 const angleLabels: Record<AngleVariant, string> = { three_quarter_left: 'Sol 3/4 Açı', high_angle: 'Üstten Açı', close_up: 'Yakın Çekim' };
 const scanRoles = ['Ön görünüş', '45° açı', 'Logo / detay'];
 const categories: { id: ProductCategory; label: string }[] = [{ id: 'auto', label: 'Otomatik' }, { id: 'fashion', label: 'Moda' }, { id: 'cosmetics', label: 'Kozmetik' }, { id: 'food', label: 'Gıda' }, { id: 'jewelry', label: 'Takı' }, { id: 'home', label: 'Ev & Yaşam' }, { id: 'vehicle', label: 'Araç' }, { id: 'other', label: 'Diğer' }];
+const CREDIT_PRODUCT_IDS = ['com.hakankuvan.vitrivo.credits.10', 'com.hakankuvan.vitrivo.credits.30', 'com.hakankuvan.vitrivo.credits.100'] as const;
+const CREDIT_AMOUNTS: Record<(typeof CREDIT_PRODUCT_IDS)[number], number> = {
+  'com.hakankuvan.vitrivo.credits.10': 10,
+  'com.hakankuvan.vitrivo.credits.30': 30,
+  'com.hakankuvan.vitrivo.credits.100': 100,
+};
 
 const scenes: Scene[] = [
   { id: 'white_studio', title: 'Beyaz Stüdyo', description: 'Ayakkabı ve aksesuarlar için ideal. Saf ve odaklanmış.', image: require('./assets/scenes/white-studio.jpg') },
@@ -81,7 +90,7 @@ export default function App() {
   const [token, setToken] = useState<string | null>(null);
   const [sessionReady, setSessionReady] = useState(false);
   const [userEmail, setUserEmail] = useState('');
-  const [authProfile, setAuthProfile] = useState<AuthProfile>({ email: '', has_password: true, providers: [] });
+  const [authProfile, setAuthProfile] = useState<AuthProfile>({ id: '', email: '', has_password: true, providers: [] });
   const [credits, setCredits] = useState(0);
   const [image, setImage] = useState<PickedImage>();
   const [uploadedObjectKey, setUploadedObjectKey] = useState<string>();
@@ -182,7 +191,7 @@ export default function App() {
   async function logout() {
     if (token) { try { await requestJSON('/api/auth/logout', { method: 'POST' }, token); } catch { /* Yerel oturumu yine de kapat. */ } }
     await SecureStore.deleteItemAsync(TOKEN_KEY);
-    setToken(null); setUserEmail(''); setAuthProfile({ email: '', has_password: true, providers: [] }); setCredits(0); setScreen('upload');
+    setToken(null); setUserEmail(''); setAuthProfile({ id: '', email: '', has_password: true, providers: [] }); setCredits(0); setScreen('upload');
   }
 
   async function deleteAccount(password: string) {
@@ -191,7 +200,7 @@ export default function App() {
     try {
       await requestJSON('/api/account', { method: 'DELETE', body: JSON.stringify({ password }) }, token);
       await SecureStore.deleteItemAsync(TOKEN_KEY);
-      setToken(null); setUserEmail(''); setAuthProfile({ email: '', has_password: true, providers: [] }); setCredits(0); setScreen('upload');
+      setToken(null); setUserEmail(''); setAuthProfile({ id: '', email: '', has_password: true, providers: [] }); setCredits(0); setScreen('upload');
       Alert.alert('Hesap silindi', 'Hesabınız ve ilişkili veritabanı kayıtlarınız silindi.');
     } catch (error) { showError(error); } finally { setBusy(undefined); }
   }
@@ -204,7 +213,7 @@ export default function App() {
       if (!credential) return;
       await requestJSON('/api/account', { method: 'DELETE', body: JSON.stringify({ provider, identity_token: credential.identityToken, nonce: credential.nonce }) }, token);
       await SecureStore.deleteItemAsync(TOKEN_KEY);
-      setToken(null); setUserEmail(''); setAuthProfile({ email: '', has_password: true, providers: [] }); setCredits(0); setScreen('upload');
+      setToken(null); setUserEmail(''); setAuthProfile({ id: '', email: '', has_password: true, providers: [] }); setCredits(0); setScreen('upload');
       Alert.alert('Hesap silindi', 'Hesabınız ve ilişkili verileriniz silindi.');
     } catch (error) { showError(error); } finally { setBusy(undefined); }
   }
@@ -321,6 +330,7 @@ export default function App() {
 
   async function processImage() {
     if (!image || !token) return;
+    const partialPackageURLs: string[] = [];
     setScreen('processing'); setStep(0); setBusy('Fotoğraf yükleniyor');
     try {
       const upload = await ensureUploaded();
@@ -355,6 +365,9 @@ export default function App() {
           const composed = await waitForJob(composition.job_id, token);
           if (!composed.final_url) throw new Error('Satış paketindeki bir görsel alınamadı. Başarısız işlemin kredisi iade edildi.');
           completedURLs.push(composed.final_url.replace('localhost', API_HOST));
+          partialPackageURLs.push(composed.final_url.replace('localhost', API_HOST));
+          setResultURLs([...completedURLs]);
+          setResultLabels(['Beyaz fon', 'Lifestyle', 'Sıcak sahne'].slice(0, completedURLs.length));
         }
         setResultURLs(completedURLs); setResultLabels(['Beyaz fon', 'Lifestyle', 'Sıcak sahne']); setResultObjectKey(undefined); setResultURL(completedURLs[0]); setCompositionMode('openai');
         setCredits((await requestJSON<{ balance: number }>('/api/credits', {}, token)).balance);
@@ -366,7 +379,15 @@ export default function App() {
       await saveActiveJob({ stage: 'compose', jobId: composition.job_id, sceneId: scene.id, renderMode });
       const composed = await waitForJob(composition.job_id, token);
       await showCompletedJob(composed, token);
-    } catch (error) { setScreen('scene'); showError(error); } finally { setBusy(undefined); }
+    } catch (error) {
+      if (partialPackageURLs.length > 0) {
+        setResultURLs(partialPackageURLs); setResultURL(partialPackageURLs[0]); setResultObjectKey(undefined); setCompositionMode('openai'); setShowAfter(true); setScreen('result');
+        setCredits((await requestJSON<{ balance: number }>('/api/credits', {}, token).catch(() => ({ balance: credits }))).balance);
+        Alert.alert('Paket kısmen hazırlandı', `${partialPackageURLs.length} görsel hazır. Başarısız olan işlem için kredi iade edildi; hazır görselleri kaydedebilirsiniz.`);
+      } else {
+        setScreen('scene'); showError(error);
+      }
+    } finally { setBusy(undefined); }
   }
 
   async function waitForJob(jobId: string, authToken: string) {
@@ -520,7 +541,9 @@ export default function App() {
 
   if (!token) return <AuthScreen busy={Boolean(busy)} onAuthenticate={authenticate} onSocialAuthenticate={authenticateSocial} onVerifyEmail={verifyEmail} />;
   if (screen === 'processing') return <Processing step={step} message={busy} onCancel={activeJobId ? cancelActiveJob : undefined} />;
-  if (screen === 'account') return <AccountScreen email={userEmail} credits={credits} busy={Boolean(busy)} hasPassword={authProfile.has_password} providers={authProfile.providers} onBack={() => setScreen('upload')} onLogout={logout} onDelete={deleteAccount} onDeleteSocial={deleteSocialAccount} />;
+  if (screen === 'credits') return <CreditStoreScreen token={token} userId={authProfile.id} credits={credits} onBalance={setCredits} onBack={() => setScreen('account')} />;
+  if (screen === 'gallery') return <GalleryScreen token={token} credits={credits} onStudio={() => setScreen('upload')} onAccount={() => setScreen('account')} />;
+  if (screen === 'account') return <AccountScreen token={token} email={userEmail} credits={credits} busy={Boolean(busy)} hasPassword={authProfile.has_password} providers={authProfile.providers} onBack={() => setScreen('upload')} onBuyCredits={() => setScreen('credits')} onLogout={logout} onDelete={deleteAccount} onDeleteSocial={deleteSocialAccount} />;
   if (screen === 'scan') return (
     <Shell><View style={s.flex}><TopBar title="Ürünü Tara" onBack={() => setScreen('upload')} credits={credits} />
       <ScrollView contentContainerStyle={s.scanPage}>
@@ -595,7 +618,7 @@ export default function App() {
         </Pressable>
         <Pressable style={s.singlePhoto} onPress={chooseImageSource}><View><Text style={s.singlePhotoTitle}>Tek fotoğrafla hızlı düzenle</Text><Text style={s.singlePhotoText}>Arka plan silme veya tek sahne için</Text></View><Text style={s.singlePhotoArrow}>→</Text></Pressable>
         <View style={s.featureRow}><Feature icon="◎" text="Kimlik kontrolü" /><Feature icon="▦" text="Satış paketi" /><Feature icon="₺" text="Düşük maliyet" /></View>
-      </ScrollView><BottomNav onStudio={() => setScreen('upload')} onAccount={() => setScreen('account')} credits={credits} />
+      </ScrollView><BottomNav active="studio" onStudio={() => setScreen('upload')} onGallery={() => setScreen('gallery')} onAccount={() => setScreen('account')} credits={credits} />
     </Shell>
   );
   if (screen === 'scene') return (
@@ -651,7 +674,7 @@ export default function App() {
           <Pressable style={s.aiButton} onPress={() => setCopyOpen((x) => !x)}><Text style={s.aiText}>✦  Satış Açıklaması Oluştur</Text></Pressable>
           {copyOpen && <View style={s.copyForm}><Text style={s.meta}>ÜRÜN ADI</Text><TextInput value={productName} onChangeText={setProductName} placeholder="Örn. El Yapımı Keten Çanta" placeholderTextColor="#929398" style={s.input} /><Text style={s.meta}>ÖZELLİKLER</Text><TextInput value={features} onChangeText={setFeatures} placeholder="keten, fermuarlı, el yapımı" placeholderTextColor="#929398" style={s.input} /><Primary title={busy ?? 'Türkçe Metin Üret'} onPress={generateCopy} disabled={!productName.trim() || Boolean(busy)} purple />{copy ? <Text selectable style={s.copy}>{copy}</Text> : null}</View>}
         </View>
-      </ScrollView><BottomNav onStudio={() => setScreen('upload')} onAccount={() => setScreen('account')} credits={credits} />
+      </ScrollView><BottomNav active="studio" onStudio={() => setScreen('upload')} onGallery={() => setScreen('gallery')} onAccount={() => setScreen('account')} credits={credits} />
     </KeyboardAvoidingView></Shell>
   );
 }
@@ -744,7 +767,7 @@ function AuthScreen({ busy, onAuthenticate, onSocialAuthenticate, onVerifyEmail 
     </View>}
     {mode !== 'reset' && mode !== 'verify' && <><Text style={s.meta}>E-POSTA</Text><TextInput autoCapitalize="none" autoComplete="email" keyboardType="email-address" value={email} onChangeText={setEmail} placeholder="ornek@eposta.com" placeholderTextColor="#929398" style={s.authInput} /></>}
     {mode !== 'forgot' && mode !== 'verify' && <><View style={s.passwordLabel}><Text style={s.meta}>ŞİFRE</Text><Pressable onPress={() => setShowPassword((value) => !value)}><Text style={s.showPassword}>{showPassword ? 'Gizle' : 'Göster'}</Text></Pressable></View><TextInput secureTextEntry={!showPassword} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={password} onChangeText={setPassword} placeholder="En az 10 karakter" placeholderTextColor="#929398" style={s.authInput} /></>}
-    {mode === 'signup' && <><Text style={s.meta}>ŞİFREYİ TEKRAR YAZIN</Text><TextInput secureTextEntry={!showPassword} autoComplete="new-password" value={passwordAgain} onChangeText={setPasswordAgain} placeholder="Şifrenizi tekrar yazın" placeholderTextColor="#929398" style={s.authInput} /><Text style={[s.passwordRule, passwordStrong && s.passwordRuleGood]}>{passwordStrong ? '✓ Güçlü parola koşulları tamam' : '10+ karakter · en az 1 harf · en az 1 rakam'}</Text><Pressable onPress={() => setTermsAccepted((value) => !value)} style={s.termsRow}><View style={[s.checkbox, termsAccepted && s.checkboxActive]}><Text style={s.checkboxText}>{termsAccepted ? '✓' : ''}</Text></View><Text style={s.termsText}>Kullanım Koşulları ve Gizlilik Politikası’nı kabul ediyorum.</Text></Pressable></>}
+    {mode === 'signup' && <><Text style={s.meta}>ŞİFREYİ TEKRAR YAZIN</Text><TextInput secureTextEntry={!showPassword} autoComplete="new-password" value={passwordAgain} onChangeText={setPasswordAgain} placeholder="Şifrenizi tekrar yazın" placeholderTextColor="#929398" style={s.authInput} /><Text style={[s.passwordRule, passwordStrong && s.passwordRuleGood]}>{passwordStrong ? '✓ Güçlü parola koşulları tamam' : '10+ karakter · en az 1 harf · en az 1 rakam'}</Text><View style={s.termsRow}><Pressable accessibilityRole="checkbox" accessibilityState={{ checked: termsAccepted }} onPress={() => setTermsAccepted((value) => !value)}><View style={[s.checkbox, termsAccepted && s.checkboxActive]}><Text style={s.checkboxText}>{termsAccepted ? '✓' : ''}</Text></View></Pressable><Text style={s.termsText}><Text onPress={() => void Linking.openURL(`${API_URL}/terms`)} style={s.termsLink}>Kullanım Koşulları</Text> ve <Text onPress={() => void Linking.openURL(`${API_URL}/privacy`)} style={s.termsLink}>Gizlilik Politikası</Text>’nı kabul ediyorum.</Text></View></>}
     <Primary title={busy ? 'Lütfen bekleyin…' : mode === 'signup' ? 'Hesap Oluştur' : mode === 'verify' ? 'Doğrulamayı Tamamla' : mode === 'forgot' ? 'Bağlantı Gönder' : mode === 'reset' ? 'Şifreyi Yenile' : 'Giriş Yap'} onPress={submit} disabled={busy || ((mode === 'login' || mode === 'signup' || mode === 'forgot') && !email.trim()) || ((mode === 'signup' || mode === 'reset') && !passwordStrong) || (mode === 'login' && !password) || (mode === 'signup' && (!termsAccepted || password !== passwordAgain))} />
     {mode === 'verify' && <Pressable onPress={resendVerification}><Text style={s.authLink}>Doğrulama bağlantısını tekrar gönder</Text></Pressable>}
     {mode === 'login' && <Pressable onPress={() => setMode('forgot')}><Text style={s.authLink}>Şifremi unuttum</Text></Pressable>}
@@ -753,18 +776,22 @@ function AuthScreen({ busy, onAuthenticate, onSocialAuthenticate, onVerifyEmail 
   </ScrollView></KeyboardAvoidingView></SafeAreaView>;
 }
 
-function AccountScreen({ email, credits, busy, hasPassword, providers, onBack, onLogout, onDelete, onDeleteSocial }: {
+function AccountScreen({ token, email, credits, busy, hasPassword, providers, onBack, onBuyCredits, onLogout, onDelete, onDeleteSocial }: {
+  token: string;
   email: string;
   credits: number;
   busy: boolean;
   hasPassword: boolean;
   providers: SocialProvider[];
   onBack: () => void;
+  onBuyCredits: () => void;
   onLogout: () => void;
   onDelete: (password: string) => void;
   onDeleteSocial: (provider: SocialProvider) => void;
 }) {
   const [password, setPassword] = useState('');
+  const [creditHistory, setCreditHistory] = useState<CreditHistoryItem[]>([]);
+  useEffect(() => { void requestJSON<{ transactions: CreditHistoryItem[] }>('/api/credits/history', {}, token).then((data) => setCreditHistory(data.transactions)).catch(() => undefined); }, [token, credits]);
   function confirmPasswordDelete() {
     Alert.alert('Hesabı kalıcı olarak sil', 'Hesabınız ve ilişkili kayıtlarınız geri alınamayacak şekilde silinecek.', [
       { text: 'Vazgeç', style: 'cancel' },
@@ -780,10 +807,112 @@ function AccountScreen({ email, credits, busy, hasPassword, providers, onBack, o
   }
   return <Shell><TopBar title="Hesabım" onBack={onBack} /><ScrollView contentContainerStyle={s.accountPage} keyboardShouldPersistTaps="handled">
     <View style={s.accountCard}><Text style={s.meta}>E-POSTA</Text><Text style={s.accountEmail}>{email}</Text><Text style={s.meta}>KREDİ BAKİYESİ</Text><Text style={s.accountCredits}>✦ {credits}</Text></View>
+    <Primary title="Kredi Satın Al" onPress={onBuyCredits} purple />
+    <View style={s.historyCard}><Text style={s.historyTitle}>Kredi Hareketleri</Text>{creditHistory.length === 0 ? <Text style={s.historyEmpty}>Henüz kredi satın alma kaydı yok.</Text> : creditHistory.slice(0, 10).map((item) => <View key={item.id} style={s.historyRow}><View><Text style={s.historyProduct}>{item.credits_added} kredi satın alındı</Text><Text style={s.historyDate}>{new Date(item.created_at).toLocaleDateString('tr-TR')}</Text></View><Text style={s.historyAmount}>+{item.credits_added}</Text></View>)}</View>
+    <View style={s.legalLinks}><Pressable onPress={() => void Linking.openURL(`${API_URL}/privacy`)}><Text style={s.authLink}>Gizlilik Politikası</Text></Pressable><Pressable onPress={() => void Linking.openURL(`${API_URL}/terms`)}><Text style={s.authLink}>Kullanım Koşulları</Text></Pressable><Pressable onPress={() => void Linking.openURL(`${API_URL}/support`)}><Text style={s.authLink}>Destek</Text></Pressable></View>
     <Outline title="Çıkış Yap" onPress={onLogout} disabled={busy} />
     <View style={s.dangerCard}><Text style={s.dangerTitle}>Hesabı ve verileri sil</Text>
       {hasPassword ? <><Text style={s.dangerText}>Devam etmek için mevcut şifrenizi yazın.</Text><TextInput secureTextEntry value={password} onChangeText={setPassword} placeholder="Mevcut şifreniz" placeholderTextColor="#929398" style={s.authInput} /><Pressable disabled={password.length < 10 || busy} onPress={confirmPasswordDelete} style={[s.deleteButton, (password.length < 10 || busy) && s.disabled]}><Text style={s.deleteText}>Hesabı Kalıcı Olarak Sil</Text></Pressable></> : <><Text style={s.dangerText}>Hesabınızı oluşturduğunuz sağlayıcıyla tekrar doğrulayın.</Text>{providers.map((provider) => <Pressable key={provider} disabled={busy} onPress={() => confirmSocialDelete(provider)} style={[s.deleteButton, busy && s.disabled]}><Text style={s.deleteText}>{provider === 'apple' ? 'Apple' : 'Google'} ile Doğrula ve Sil</Text></Pressable>)}</>}
     </View>
+  </ScrollView></Shell>;
+}
+
+function GalleryScreen({ token, credits, onStudio, onAccount }: { token: string; credits: number; onStudio: () => void; onAccount: () => void }) {
+  const [jobs, setJobs] = useState<GalleryJob[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string>();
+  useEffect(() => { void requestJSON<{ jobs: GalleryJob[] }>('/api/images', {}, token).then((data) => setJobs(data.jobs)).catch((reason) => setError(reason instanceof Error ? reason.message : 'Geçmiş alınamadı.')).finally(() => setLoading(false)); }, [token]);
+  const completed = jobs.filter((job) => job.status === 'completed' && job.final_url);
+  return <Shell><View style={s.flex}><TopBar title="Galeri" credits={credits} /><ScrollView contentContainerStyle={s.galleryPage}>
+    <Text style={s.headlineNoPad}>Ürün görselleriniz</Text><Text style={s.storeLead}>Sonuçlar yalnızca hesabınızla açılan süreli bağlantılar üzerinden gösterilir.</Text>
+    {loading && <ActivityIndicator color={C.purple} />}{error && <Text style={s.warning}>{error}</Text>}
+    {!loading && completed.length === 0 && <View style={s.emptyGallery}><Text style={s.emptyGalleryIcon}>▦</Text><Text style={s.historyTitle}>Henüz bir görsel yok</Text><Text style={s.historyEmpty}>İlk profesyonel ürün görselinizi stüdyodan oluşturun.</Text><Primary title="Stüdyoya Git" onPress={onStudio} purple /></View>}
+    <View style={s.galleryGrid}>{completed.map((job) => <View key={job.id} style={s.galleryCard}><Image source={{ uri: job.final_url }} style={s.galleryImage} /><View style={s.galleryCopy}><Text style={s.galleryTitle}>{job.scene_id ? scenes.find((item) => item.id === job.scene_id)?.title ?? 'Ürün Görseli' : 'Ürün Görseli'}</Text><Text style={s.galleryMeta}>{new Date(job.created_at).toLocaleDateString('tr-TR')} · {job.credit_cost} kredi</Text></View></View>)}</View>
+  </ScrollView><BottomNav active="gallery" onStudio={onStudio} onGallery={() => undefined} onAccount={onAccount} credits={credits} /></View></Shell>;
+}
+
+function CreditStoreScreen({ token, userId, credits, onBalance, onBack }: { token: string; userId: string; credits: number; onBalance: (balance: number) => void; onBack: () => void }) {
+  const [products, setProducts] = useState<Product[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [purchasing, setPurchasing] = useState<string>();
+  const [storeError, setStoreError] = useState<string>();
+  const [iap, setIap] = useState<typeof import('expo-iap')>();
+
+  async function verifyAndFinish(module: typeof import('expo-iap'), purchase: Purchase) {
+    if (!purchase.purchaseToken) throw new Error('Apple satın alma imzası alınamadı.');
+    const result = await requestJSON<{ balance: number; credited: boolean; credits_added: number }>('/api/iap/verify', {
+      method: 'POST', body: JSON.stringify({ signed_transaction_info: purchase.purchaseToken }),
+    }, token);
+    await module.finishTransaction({ purchase, isConsumable: true });
+    onBalance(result.balance);
+    Alert.alert(result.credited ? 'Krediler eklendi' : 'Satın alma zaten işlendi', result.credited ? `${result.credits_added} kredi hesabınıza eklendi.` : 'Bu Apple işlemi daha önce hesabınıza eklenmiş.');
+  }
+
+  useEffect(() => {
+    let mounted = true;
+    let updateSubscription: { remove: () => void } | undefined;
+    let errorSubscription: { remove: () => void } | undefined;
+    let module: typeof import('expo-iap') | undefined;
+    void (async () => {
+      try {
+        module = await import('expo-iap');
+        await module.initConnection();
+        updateSubscription = module.purchaseUpdatedListener((purchase) => {
+          void verifyAndFinish(module!, purchase).catch(showError).finally(() => setPurchasing(undefined));
+        });
+        errorSubscription = module.purchaseErrorListener((error) => {
+          setPurchasing(undefined);
+          if (error.code !== 'user-cancelled') showError(new Error(error.message));
+        });
+        const loaded = await module.fetchProducts({ skus: [...CREDIT_PRODUCT_IDS], type: 'in-app' });
+        if (mounted) { setIap(module); setProducts(loaded as Product[]); }
+      } catch (error) {
+        if (mounted) setStoreError(error instanceof Error ? error.message : 'App Store bağlantısı kurulamadı.');
+      } finally {
+        if (mounted) setLoading(false);
+      }
+    })();
+    return () => {
+      mounted = false;
+      updateSubscription?.remove();
+      errorSubscription?.remove();
+      if (module) void module.endConnection();
+    };
+  }, [token, userId]);
+
+  async function buy(productId: string) {
+    if (!iap || !userId) return;
+    setPurchasing(productId);
+    try {
+      await iap.requestPurchase({ request: { apple: { sku: productId, quantity: 1, appAccountToken: userId }, google: { skus: [productId] } }, type: 'in-app' });
+    } catch (error) {
+      setPurchasing(undefined);
+      showError(error);
+    }
+  }
+
+  async function restore() {
+    if (!iap) return;
+    setPurchasing('restore');
+    try {
+      const purchases = await iap.getAvailablePurchases({ alsoPublishToEventListenerIOS: false });
+      const matching = purchases.filter((purchase) => CREDIT_PRODUCT_IDS.includes(purchase.productId as (typeof CREDIT_PRODUCT_IDS)[number]));
+      for (const purchase of matching) await verifyAndFinish(iap, purchase);
+      if (matching.length === 0) Alert.alert('Tamamlandı', 'Bekleyen veya tamamlanmamış bir kredi satın alımı bulunamadı.');
+    } catch (error) { showError(error); } finally { setPurchasing(undefined); }
+  }
+
+  return <Shell><TopBar title="Kredi Mağazası" onBack={onBack} credits={credits} /><ScrollView contentContainerStyle={s.storePage}>
+    <Text style={s.headlineNoPad}>İhtiyacınız kadar kredi alın.</Text><Text style={s.storeLead}>Tek seferlik satın alımdır. Abonelik veya otomatik yenileme yoktur.</Text>
+    {loading && <ActivityIndicator color={C.purple} />}
+    {storeError && <View style={s.qualityWarn}><Text style={s.qualityTitle}>App Store bağlantısı hazır değil</Text><Text style={s.qualityText}>{storeError}</Text><Text style={s.qualityText}>Satın alma Expo Go’da çalışmaz; development build veya TestFlight gerekir.</Text></View>}
+    {CREDIT_PRODUCT_IDS.map((productId) => {
+      const product = products.find((item) => item.id === productId);
+      const amount = CREDIT_AMOUNTS[productId];
+      return <View key={productId} style={s.storeCard}><View><Text style={s.storeCredits}>✦ {amount} Kredi</Text><Text style={s.storeDescription}>{amount === 10 ? 'Başlangıç paketi' : amount === 30 ? 'Düzenli satıcılar için' : 'En avantajlı büyük paket'}</Text></View><Pressable disabled={!product || Boolean(purchasing)} onPress={() => void buy(productId)} style={[s.storeBuy, (!product || Boolean(purchasing)) && s.disabled]}><Text style={s.storeBuyText}>{purchasing === productId ? 'İşleniyor…' : product?.displayPrice ?? 'Yakında'}</Text></Pressable></View>;
+    })}
+    <Outline title={purchasing === 'restore' ? 'Kontrol ediliyor…' : 'Satın Alımları Geri Yükle'} onPress={() => void restore()} disabled={!iap || Boolean(purchasing)} />
+    <Text style={s.storeFootnote}>Krediler tüketilebilir Apple uygulama içi satın alımlarıdır. Tamamlanmamış işlemler güvenli biçimde tekrar kontrol edilir; aynı işlem iki kez kredi vermez.</Text>
   </ScrollView></Shell>;
 }
 
@@ -800,7 +929,7 @@ function Outline({ title, onPress, disabled }: { title: string; onPress: () => v
 function Toggle({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) { return <Pressable onPress={onPress} style={[s.toggleButton, active && s.toggleActive]}><Text style={[s.toggleText, active && s.whiteText]}>{label}</Text></Pressable>; }
 function Feature({ icon, text }: { icon: string; text: string }) { return <View style={s.feature}><Text style={s.featureIcon}>{icon}</Text><Text style={s.featureText}>{text}</Text></View>; }
 function Metric({ label, value }: { label: string; value: string }) { return <View style={s.metric}><Text style={s.metricValue}>{value}</Text><Text style={s.metricLabel}>{label}</Text></View>; }
-function BottomNav({ onStudio, onAccount, credits }: { onStudio: () => void; onAccount: () => void; credits: number }) { return <View style={s.bottom}><Pressable style={s.navActive} onPress={onStudio}><Text style={s.navIconActive}>✦</Text><Text style={s.navTextActive}>Stüdyo</Text></Pressable><Pressable style={s.nav} onPress={() => Alert.alert('Galeri', 'Kaydettiğiniz görseller iPhone Fotoğraflar uygulamasındadır.')}><Text style={s.navIcon}>▦</Text><Text style={s.navText}>Galeri</Text></Pressable><Pressable style={s.nav} onPress={onAccount}><Text style={s.navIcon}>○</Text><Text style={s.navText}>Hesabım · {credits}</Text></Pressable></View>; }
+function BottomNav({ active, onStudio, onGallery, onAccount, credits }: { active: 'studio' | 'gallery'; onStudio: () => void; onGallery: () => void; onAccount: () => void; credits: number }) { return <View style={s.bottom}><Pressable style={active === 'studio' ? s.navActive : s.nav} onPress={onStudio}><Text style={active === 'studio' ? s.navIconActive : s.navIcon}>✦</Text><Text style={active === 'studio' ? s.navTextActive : s.navText}>Stüdyo</Text></Pressable><Pressable style={active === 'gallery' ? s.navActive : s.nav} onPress={onGallery}><Text style={active === 'gallery' ? s.navIconActive : s.navIcon}>▦</Text><Text style={active === 'gallery' ? s.navTextActive : s.navText}>Galeri</Text></Pressable><Pressable style={s.nav} onPress={onAccount}><Text style={s.navIcon}>○</Text><Text style={s.navText}>Hesabım · {credits}</Text></Pressable></View>; }
 function showError(error: unknown) { Alert.alert('Bir sorun oluştu', error instanceof Error ? error.message : 'İşlem tamamlanamadı.'); }
 
 const s = StyleSheet.create({
@@ -820,8 +949,11 @@ const s = StyleSheet.create({
   scenePage: { paddingTop: 34, paddingBottom: 20, gap: 20 }, headline: { paddingHorizontal: 20, fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 24, color: C.ink }, headlineNoPad: { fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 23, color: C.ink }, subhead: { paddingHorizontal: 20, fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 14, marginTop: -13 }, productStrip: { marginHorizontal: 20, flexDirection: 'row', alignItems: 'center', padding: 8, borderRadius: 16, backgroundColor: C.low, gap: 10 }, thumb: { width: 48, height: 48, borderRadius: 11 }, meta: { fontFamily: 'Manrope_700Bold', color: C.muted, fontSize: 8, letterSpacing: 1 }, filename: { fontFamily: 'Manrope_600SemiBold', fontSize: 12, marginTop: 2 }, change: { fontFamily: 'Manrope_700Bold', color: C.purple, fontSize: 11, padding: 8 }, carousel: { paddingHorizontal: 20, gap: 16, paddingBottom: 5 }, card: { width: 290, borderRadius: 17, overflow: 'hidden', borderWidth: 1, borderColor: C.high, backgroundColor: C.white }, cardSelected: { borderWidth: 2, borderColor: C.purple }, cardImage: { width: '100%', height: 205 }, check: { position: 'absolute', top: 12, right: 12, width: 30, height: 30, borderRadius: 15, backgroundColor: C.purple, borderWidth: 2, borderColor: '#FFF', alignItems: 'center', justifyContent: 'center' }, checkText: { color: '#FFF', fontFamily: 'Manrope_700Bold' }, cardCopy: { padding: 17 }, cardTitle: { fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 18 }, cardDesc: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 12, lineHeight: 18, marginTop: 5 }, sticky: { paddingHorizontal: 20, paddingTop: 13, paddingBottom: 10, borderTopWidth: StyleSheet.hairlineWidth, borderColor: C.high }, hint: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 10, textAlign: 'center', marginTop: 8 }, primary: { minHeight: 56, backgroundColor: C.ink, borderRadius: 99, alignItems: 'center', justifyContent: 'center' }, primaryPurple: { backgroundColor: C.purple }, primaryText: { color: '#FFF', fontFamily: 'Manrope_700Bold', fontSize: 14 },
   processing: { flex: 1, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 28 }, orb: { width: 132, height: 132, borderRadius: 66, borderWidth: 4, borderColor: C.purpleSoft, alignItems: 'center', justifyContent: 'center' }, orbStar: { position: 'absolute', color: C.purple, fontSize: 31 }, processingTitle: { fontFamily: 'PlusJakartaSans_600SemiBold', fontSize: 25, marginTop: 32 }, steps: { width: '100%', maxWidth: 360, gap: 17, marginTop: 30 }, step: { flexDirection: 'row', alignItems: 'center', gap: 12 }, dot: { width: 27, height: 27, borderRadius: 14, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' }, done: { backgroundColor: C.green, borderColor: C.green }, activeDot: { backgroundColor: C.purple, borderColor: C.purple }, dotText: { fontFamily: 'Manrope_700Bold', color: C.muted }, stepText: { fontFamily: 'Manrope_400Regular', fontSize: 13 }, processingNote: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 12, lineHeight: 19, textAlign: 'center', marginTop: 32 }, cancelJob: { marginTop: 22, paddingHorizontal: 18, paddingVertical: 11 }, cancelJobText: { color: '#A12626', fontFamily: 'Manrope_700Bold', fontSize: 12 },
   resultScroll: { paddingBottom: 120 }, resultFrame: { width: '100%', aspectRatio: 1, backgroundColor: C.low }, resultImage: { width: '100%', height: '100%' }, resultGallery: { paddingHorizontal: 16, paddingVertical: 13, gap: 9, backgroundColor: C.bg }, resultGalleryItem: { width: 92, borderRadius: 13, borderWidth: 1, borderColor: C.high, padding: 4, backgroundColor: C.white }, resultGallerySelected: { borderWidth: 2, borderColor: C.purple }, resultGalleryImage: { width: '100%', aspectRatio: 1, borderRadius: 9 }, resultGalleryLabel: { fontFamily: 'Manrope_700Bold', color: C.muted, fontSize: 8, textAlign: 'center', paddingVertical: 5 }, toggle: { position: 'absolute', bottom: 15, left: '50%', marginLeft: -84, width: 168, borderRadius: 99, padding: 4, backgroundColor: 'rgba(255,255,255,.92)', flexDirection: 'row' }, toggleButton: { flex: 1, borderRadius: 99, paddingVertical: 8, alignItems: 'center' }, toggleActive: { backgroundColor: C.ink }, toggleText: { fontFamily: 'Manrope_700Bold', color: C.muted, fontSize: 10 }, resultPanel: { marginTop: -18, borderTopLeftRadius: 32, borderTopRightRadius: 32, backgroundColor: C.white, padding: 20, gap: 15 }, resultHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, resultMeta: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 11, marginTop: 6 }, ready: { backgroundColor: C.greenSoft, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 99 }, readyText: { fontFamily: 'Manrope_700Bold', color: C.green, fontSize: 9 }, warning: { fontFamily: 'Manrope_400Regular', color: '#8A6326', backgroundColor: '#FFF2D8', padding: 12, borderRadius: 14, fontSize: 11 }, actions: { flexDirection: 'row', gap: 12 }, outline: { flex: 1, minHeight: 48, borderRadius: 99, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' }, outlineText: { fontFamily: 'Manrope_700Bold', fontSize: 12 }, aiButton: { minHeight: 55, borderRadius: 99, backgroundColor: C.purple, alignItems: 'center', justifyContent: 'center' }, aiText: { fontFamily: 'Manrope_700Bold', color: '#FFF', fontSize: 13 }, copyForm: { backgroundColor: C.low, borderRadius: 22, padding: 16, gap: 9 }, input: { minHeight: 48, borderRadius: 15, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, paddingHorizontal: 14, fontFamily: 'Manrope_400Regular' }, copy: { fontFamily: 'Manrope_400Regular', fontSize: 13, lineHeight: 21, backgroundColor: C.white, borderRadius: 14, padding: 14 },
-  authPage: { flexGrow: 1, paddingHorizontal: 24, paddingTop: 30, paddingBottom: 44, backgroundColor: C.bg, justifyContent: 'center' }, authHero: { width: '100%', height: 170, borderRadius: 26, marginBottom: 24 }, authTitle: { fontFamily: 'PlusJakartaSans_700Bold', color: C.ink, fontSize: 30, lineHeight: 37 }, authInput: { minHeight: 52, borderRadius: 16, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, paddingHorizontal: 15, fontFamily: 'Manrope_400Regular', marginTop: 7, marginBottom: 14 }, authLink: { color: C.purple, fontFamily: 'Manrope_700Bold', textAlign: 'center', paddingVertical: 13, fontSize: 12 }, socialStack: { gap: 10, marginBottom: 13 }, appleButton: { width: '100%', height: 52 }, googleButton: { minHeight: 52, borderRadius: 14, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12 }, googleIcon: { color: '#4285F4', fontFamily: 'Manrope_700Bold', fontSize: 18 }, googleText: { color: C.ink, fontFamily: 'Manrope_700Bold', fontSize: 13 }, authDivider: { flexDirection: 'row', alignItems: 'center', gap: 10, marginVertical: 5 }, dividerLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: C.line }, dividerText: { color: C.muted, fontFamily: 'Manrope_700Bold', fontSize: 8, letterSpacing: 1 }, passwordLabel: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, showPassword: { color: C.purple, fontFamily: 'Manrope_700Bold', fontSize: 10 }, passwordRule: { color: C.muted, fontFamily: 'Manrope_400Regular', fontSize: 10, marginTop: -8, marginBottom: 13 }, passwordRuleGood: { color: C.green, fontFamily: 'Manrope_700Bold' }, termsRow: { flexDirection: 'row', alignItems: 'center', gap: 9, marginBottom: 16 }, checkbox: { width: 22, height: 22, borderRadius: 6, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' }, checkboxActive: { backgroundColor: C.purple, borderColor: C.purple }, checkboxText: { color: '#FFF', fontFamily: 'Manrope_700Bold', fontSize: 12 }, termsText: { flex: 1, color: C.muted, fontFamily: 'Manrope_400Regular', fontSize: 10, lineHeight: 15 },
-  accountPage: { padding: 20, paddingBottom: 50, gap: 20 }, accountCard: { backgroundColor: C.low, borderRadius: 24, padding: 20, gap: 8 }, accountEmail: { fontFamily: 'Manrope_600SemiBold', fontSize: 16, marginBottom: 17 }, accountCredits: { fontFamily: 'PlusJakartaSans_700Bold', color: C.purple, fontSize: 31 }, dangerCard: { marginTop: 15, backgroundColor: '#FFF2F1', borderRadius: 24, padding: 20 }, dangerTitle: { fontFamily: 'PlusJakartaSans_700Bold', color: '#A12626', fontSize: 19 }, dangerText: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 12, lineHeight: 19, marginTop: 7, marginBottom: 8 }, deleteButton: { minHeight: 50, borderRadius: 99, backgroundColor: '#B3261E', alignItems: 'center', justifyContent: 'center' }, deleteText: { color: '#FFF', fontFamily: 'Manrope_700Bold', fontSize: 12 },
+  authPage: { flexGrow: 1, paddingHorizontal: 24, paddingTop: 30, paddingBottom: 44, backgroundColor: C.bg, justifyContent: 'center' }, authHero: { width: '100%', height: 170, borderRadius: 26, marginBottom: 24 }, authTitle: { fontFamily: 'PlusJakartaSans_700Bold', color: C.ink, fontSize: 30, lineHeight: 37 }, authInput: { minHeight: 52, borderRadius: 16, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, paddingHorizontal: 15, fontFamily: 'Manrope_400Regular', marginTop: 7, marginBottom: 14 }, authLink: { color: C.purple, fontFamily: 'Manrope_700Bold', textAlign: 'center', paddingVertical: 13, fontSize: 12 }, socialStack: { gap: 10, marginBottom: 13 }, appleButton: { width: '100%', height: 52 }, googleButton: { minHeight: 52, borderRadius: 14, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12 }, googleIcon: { color: '#4285F4', fontFamily: 'Manrope_700Bold', fontSize: 18 }, googleText: { color: C.ink, fontFamily: 'Manrope_700Bold', fontSize: 13 }, authDivider: { flexDirection: 'row', alignItems: 'center', gap: 10, marginVertical: 5 }, dividerLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: C.line }, dividerText: { color: C.muted, fontFamily: 'Manrope_700Bold', fontSize: 8, letterSpacing: 1 }, passwordLabel: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, showPassword: { color: C.purple, fontFamily: 'Manrope_700Bold', fontSize: 10 }, passwordRule: { color: C.muted, fontFamily: 'Manrope_400Regular', fontSize: 10, marginTop: -8, marginBottom: 13 }, passwordRuleGood: { color: C.green, fontFamily: 'Manrope_700Bold' }, termsRow: { flexDirection: 'row', alignItems: 'center', gap: 9, marginBottom: 16 }, checkbox: { width: 22, height: 22, borderRadius: 6, borderWidth: 1, borderColor: C.line, backgroundColor: C.white, alignItems: 'center', justifyContent: 'center' }, checkboxActive: { backgroundColor: C.purple, borderColor: C.purple }, checkboxText: { color: '#FFF', fontFamily: 'Manrope_700Bold', fontSize: 12 }, termsText: { flex: 1, color: C.muted, fontFamily: 'Manrope_400Regular', fontSize: 10, lineHeight: 15 }, termsLink: { color: C.purple, fontFamily: 'Manrope_700Bold', textDecorationLine: 'underline' },
+  accountPage: { padding: 20, paddingBottom: 50, gap: 20 }, accountCard: { backgroundColor: C.low, borderRadius: 24, padding: 20, gap: 8 }, accountEmail: { fontFamily: 'Manrope_600SemiBold', fontSize: 16, marginBottom: 17 }, accountCredits: { fontFamily: 'PlusJakartaSans_700Bold', color: C.purple, fontSize: 31 }, legalLinks: { flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap', gap: 8 }, dangerCard: { marginTop: 15, backgroundColor: '#FFF2F1', borderRadius: 24, padding: 20 }, dangerTitle: { fontFamily: 'PlusJakartaSans_700Bold', color: '#A12626', fontSize: 19 }, dangerText: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 12, lineHeight: 19, marginTop: 7, marginBottom: 8 }, deleteButton: { minHeight: 50, borderRadius: 99, backgroundColor: '#B3261E', alignItems: 'center', justifyContent: 'center' }, deleteText: { color: '#FFF', fontFamily: 'Manrope_700Bold', fontSize: 12 },
+  historyCard: { backgroundColor: C.white, borderWidth: 1, borderColor: C.high, borderRadius: 22, padding: 18, gap: 4 }, historyTitle: { fontFamily: 'PlusJakartaSans_700Bold', fontSize: 16, color: C.ink, marginBottom: 8 }, historyEmpty: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 11, lineHeight: 17 }, historyRow: { minHeight: 52, borderTopWidth: StyleSheet.hairlineWidth, borderColor: C.high, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, historyProduct: { fontFamily: 'Manrope_600SemiBold', fontSize: 11 }, historyDate: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 9, marginTop: 2 }, historyAmount: { fontFamily: 'PlusJakartaSans_700Bold', color: C.green, fontSize: 15 },
+  galleryPage: { padding: 20, paddingBottom: 120, gap: 16 }, galleryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 }, galleryCard: { width: '48%', backgroundColor: C.white, borderWidth: 1, borderColor: C.high, borderRadius: 18, overflow: 'hidden' }, galleryImage: { width: '100%', aspectRatio: 1, backgroundColor: C.low }, galleryCopy: { padding: 11 }, galleryTitle: { fontFamily: 'Manrope_700Bold', fontSize: 11 }, galleryMeta: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 8, marginTop: 3 }, emptyGallery: { backgroundColor: C.low, borderRadius: 24, padding: 26, alignItems: 'center', gap: 8 }, emptyGalleryIcon: { color: C.purple, fontSize: 36 },
+  storePage: { padding: 20, paddingBottom: 60, gap: 16 }, storeLead: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 13, lineHeight: 20, marginTop: -6, marginBottom: 4 }, storeCard: { backgroundColor: C.white, borderWidth: 1, borderColor: C.high, borderRadius: 22, padding: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, storeCredits: { fontFamily: 'PlusJakartaSans_700Bold', color: C.ink, fontSize: 19 }, storeDescription: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 10, marginTop: 4 }, storeBuy: { minWidth: 92, minHeight: 43, borderRadius: 99, backgroundColor: C.purple, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14 }, storeBuyText: { color: '#FFF', fontFamily: 'Manrope_700Bold', fontSize: 11 }, storeFootnote: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 10, lineHeight: 16, textAlign: 'center' },
   bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, minHeight: 76, paddingHorizontal: 28, paddingTop: 7, paddingBottom: Platform.OS === 'ios' ? 12 : 7, backgroundColor: C.bg, borderTopWidth: StyleSheet.hairlineWidth, borderColor: C.high, flexDirection: 'row', justifyContent: 'space-around' }, nav: { minWidth: 72, alignItems: 'center', justifyContent: 'center' }, navActive: { minWidth: 72, alignItems: 'center', justifyContent: 'center', backgroundColor: C.purpleSoft, borderRadius: 22 }, navIcon: { fontFamily: 'Manrope_700Bold', color: C.muted, fontSize: 18 }, navText: { fontFamily: 'Manrope_700Bold', color: C.muted, fontSize: 9 }, navIconActive: { fontFamily: 'Manrope_700Bold', color: C.purple, fontSize: 18 }, navTextActive: { fontFamily: 'Manrope_700Bold', color: C.purple, fontSize: 9 },
   welcome: { flex: 1, backgroundColor: C.bg, paddingHorizontal: 24, justifyContent: 'center' }, brand: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 22 }, brandStar: { color: C.purple, fontSize: 20 }, brandText: { fontFamily: 'Manrope_700Bold', letterSpacing: 1.6, fontSize: 12 }, heroImageWrap: { height: 255, borderRadius: 30, overflow: 'hidden' }, heroImage: { width: '100%', height: '100%' }, floatPill: { position: 'absolute', left: 14, bottom: 14, backgroundColor: 'rgba(255,255,255,.92)', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 99 }, floatText: { fontFamily: 'Manrope_700Bold', fontSize: 10, color: C.purple }, welcomeTitle: { fontFamily: 'PlusJakartaSans_700Bold', fontSize: 31, lineHeight: 38, letterSpacing: -.8, marginTop: 27 }, welcomeBody: { fontFamily: 'Manrope_400Regular', color: C.muted, fontSize: 14, lineHeight: 22, marginTop: 10, marginBottom: 23 },
 });

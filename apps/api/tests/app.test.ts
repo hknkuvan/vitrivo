@@ -63,6 +63,19 @@ describe("MVP API", () => {
     expect(credits.body.balance).toBe(0);
   });
 
+  it("Apple kredi paketlerini ve yasal sayfaları yayınlar", async () => {
+    const products = await request(app).get("/api/iap/products").set("Authorization", `Bearer ${token}`).expect(200);
+    expect(products.body.configured).toBe(true);
+    expect(products.body.products).toEqual([
+      { product_id: "com.hakankuvan.vitrivo.credits.10", credits: 10 },
+      { product_id: "com.hakankuvan.vitrivo.credits.30", credits: 30 },
+      { product_id: "com.hakankuvan.vitrivo.credits.100", credits: 100 }
+    ]);
+    await request(app).get("/privacy").expect("Content-Type", /html/).expect(200);
+    await request(app).get("/terms").expect("Content-Type", /html/).expect(200);
+    await request(app).get("/support").expect("Content-Type", /html/).expect(200);
+  });
+
   it("doğrulanmış Google kimliğini hesaba bağlar ve sahte token sonucunu doğrudan kabul etmez", async () => {
     const social = createApp({
       config,

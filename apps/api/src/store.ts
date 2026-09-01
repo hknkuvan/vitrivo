@@ -1,6 +1,6 @@
 import postgres, { type Sql } from "postgres";
 import type { AppConfig } from "./config.js";
-import type { AuthIdentity, AuthProvider, AuthSession, EmailVerificationToken, ImageJob, PasswordResetToken, User } from "./domain.js";
+import type { AuthIdentity, AuthProvider, AuthSession, CreditTransaction, EmailVerificationToken, ImageJob, PasswordResetToken, User } from "./domain.js";
 
 export interface Store {
   createUser(user: User): Promise<void>;
@@ -24,11 +24,14 @@ export interface Store {
   creditBalance(userId: string): Promise<number>;
   addCredits(userId: string, amount: number): Promise<number>;
   consumeCredits(userId: string, amount: number): Promise<boolean>;
+  grantPurchasedCredits(transaction: CreditTransaction): Promise<{ balance: number; credited: boolean }>;
+  listCreditTransactions(userId: string): Promise<CreditTransaction[]>;
   registerObject(objectKey: string, userId: string): Promise<void>;
   listObjectsForUser(userId: string): Promise<string[]>;
   ownsObject(objectKey: string, userId: string): Promise<boolean>;
   saveJob(job: ImageJob): Promise<void>;
   getJob(jobId: string): Promise<ImageJob | undefined>;
+  listJobsForUser(userId: string): Promise<ImageJob[]>;
   claimNextJob(workerId: string): Promise<ImageJob | undefined>;
   requestJobCancellation(jobId: string, userId: string): Promise<ImageJob | undefined>;
   refundJobCredit(jobId: string): Promise<boolean>;
@@ -45,6 +48,7 @@ export class MemoryStore implements Store {
   private readonly passwordResetTokens = new Map<string, PasswordResetToken & { usedAt?: string }>();
   private readonly emailVerificationTokens = new Map<string, EmailVerificationToken & { usedAt?: string }>();
   private readonly authIdentities = new Map<string, AuthIdentity>();
+  private readonly creditTransactions = new Map<string, CreditTransaction>();
 
   async createUser(user: User) {
     this.users.set(user.id, user);
@@ -167,6 +171,20 @@ export class MemoryStore implements Store {
     return true;
   }
 
+  async grantPurchasedCredits(transaction: CreditTransaction) {
+    if (this.creditTransactions.has(transaction.transactionId)) {
+      return { balance: await this.creditBalance(transaction.userId), credited: false };
+    }
+    this.creditTransactions.set(transaction.transactionId, transaction);
+    return { balance: await this.addCredits(transaction.userId, transaction.creditsAdded), credited: true };
+  }
+
+  async listCreditTransactions(userId: string) {
+    return [...this.creditTransactions.values()]
+      .filter((transaction) => transaction.userId === userId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
   async registerObject(objectKey: string, userId: string) {
     this.objectOwners.set(objectKey, userId);
   }
@@ -185,6 +203,12 @@ export class MemoryStore implements Store {
 
   async getJob(jobId: string) {
     return this.jobs.get(jobId);
+  }
+
+  async listJobsForUser(userId: string) {
+    return [...this.jobs.values()]
+      .filter((job) => job.userId === userId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
   async claimNextJob(_workerId: string) {
@@ -399,6 +423,40 @@ export class PostgresStore implements Store {
     return Boolean(rows[0]);
   }
 
+  async grantPurchasedCredits(transaction: CreditTransaction) {
+    return this.sql.begin(async (sql) => {
+      const inserted = await sql<Array<{ inserted: boolean }>>`
+        insert into credit_transactions (id, user_id, product_id, transaction_id, credits_added, created_at)
+        values (${transaction.id}, ${transaction.userId}, ${transaction.productId}, ${transaction.transactionId}, ${transaction.creditsAdded}, ${transaction.createdAt})
+        on conflict (transaction_id) do nothing
+        returning true as inserted
+      `;
+      if (inserted[0]?.inserted) {
+        await sql`update app_users set credit_balance = credit_balance + ${transaction.creditsAdded} where id = ${transaction.userId}`;
+      }
+      const rows = await sql<Array<{ credit_balance: number }>>`
+        select credit_balance from app_users where id = ${transaction.userId} limit 1
+      `;
+      if (!rows[0]) throw new Error("Kullanıcı bulunamadı.");
+      return { balance: rows[0].credit_balance, credited: Boolean(inserted[0]?.inserted) };
+    });
+  }
+
+  async listCreditTransactions(userId: string) {
+    const rows = await this.sql<Array<{ id: string; user_id: string; product_id: string; transaction_id: string; credits_added: number; created_at: Date | string }>>`
+      select id, user_id, product_id, transaction_id, credits_added, created_at
+      from credit_transactions where user_id = ${userId} order by created_at desc limit 100
+    `;
+    return rows.map((row) => ({
+      id: row.id,
+      userId: row.user_id,
+      productId: row.product_id,
+      transactionId: row.transaction_id,
+      creditsAdded: row.credits_added,
+      createdAt: new Date(row.created_at).toISOString()
+    }));
+  }
+
   async registerObject(objectKey: string, userId: string) {
     await this.sql`
       insert into image_objects (object_key, user_id, expires_at)
@@ -461,6 +519,16 @@ export class PostgresStore implements Store {
       from image_jobs where id = ${jobId} limit 1
     `;
     return rows[0] ? mapJob(rows[0]) : undefined;
+  }
+
+  async listJobsForUser(userId: string) {
+    const rows = await this.sql<JobRow[]>`
+      select id, user_id, object_key, bg_removed_object_key, result_object_key, final_url, scene_id, kind, status,
+        attempts, max_attempts, next_attempt_at, cancellation_requested, credit_cost, credit_refunded,
+        processing_mode, quality_notice, error, created_at, updated_at
+      from image_jobs where user_id = ${userId} order by created_at desc limit 100
+    `;
+    return rows.map(mapJob);
   }
 
   async claimNextJob(workerId: string) {
