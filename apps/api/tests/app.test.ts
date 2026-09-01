@@ -246,4 +246,13 @@ describe("MVP API", () => {
     await request(app).delete("/api/account").set(auth).send({ password: "hesap-sifre-123" }).expect(204);
     await request(app).post("/api/auth/login").send({ email: "delete@example.com", password: "hesap-sifre-123" }).expect(401);
   });
+
+  it("REQUIRE_EMAIL_VERIFICATION kapalıyken kayıt anında oturum açar", async () => {
+    const openApp = createApp({ config: readConfig({ ...config, REQUIRE_EMAIL_VERIFICATION: false }), startWorker: false }).app;
+    const signup = await request(openApp).post("/api/auth/signup").send({ email: "acik@example.com", password: "acik-sifre-123", accepted_terms: true });
+    expect(signup.status).toBe(201);
+    expect(signup.body.requires_email_verification).toBe(false);
+    expect(typeof signup.body.access_token).toBe("string");
+    await request(openApp).post("/api/auth/login").send({ email: "acik@example.com", password: "acik-sifre-123" }).expect(200);
+  });
 });

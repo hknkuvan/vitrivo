@@ -102,11 +102,21 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
 
   app.post("/api/auth/signup", async (request, response) => {
     const input = signupSchema.parse(request.body);
-    if (config.NODE_ENV === "production" && !passwordResetService.isConfigured()) return response.status(503).json({ error: "E-posta doğrulama servisi henüz yapılandırılmamış." });
+    if (config.NODE_ENV === "production" && config.REQUIRE_EMAIL_VERIFICATION && !passwordResetService.isConfigured()) return response.status(503).json({ error: "E-posta doğrulama servisi henüz yapılandırılmamış." });
     if (await store.findUserByEmail(input.email)) return response.status(409).json({ error: "Bu e-posta zaten kayıtlı." });
     const user = { id: randomUUID(), email: input.email, passwordHash: await bcrypt.hash(input.password, 12), createdAt: new Date().toISOString() };
     await store.createUser(user);
     const verificationToken = await issueEmailVerification(user.id, user.email, store, passwordResetService);
+    if (!config.REQUIRE_EMAIL_VERIFICATION) {
+      await store.markEmailVerified(user.id);
+      return response.status(201).json({
+        user: { id: user.id, email: user.email, created_at: user.createdAt },
+        requires_email_verification: false,
+        access_token: await createSession(user.id, store, config),
+        token_type: "bearer",
+        verification_token: verificationToken
+      });
+    }
     return response.status(201).json({
       user: { id: user.id, email: user.email, created_at: user.createdAt },
       requires_email_verification: true,
@@ -118,7 +128,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     const input = loginSchema.parse(request.body);
     const user = await store.findUserByEmail(input.email);
     if (!user?.passwordHash || !(await bcrypt.compare(input.password, user.passwordHash))) return response.status(401).json({ error: "E-posta veya şifre hatalı." });
-    if (!user.emailVerifiedAt) return response.status(403).json({ error: "Giriş yapmadan önce e-posta adresinizi doğrulayın.", code: "EMAIL_NOT_VERIFIED" });
+    if (config.REQUIRE_EMAIL_VERIFICATION && !user.emailVerifiedAt) return response.status(403).json({ error: "Giriş yapmadan önce e-posta adresinizi doğrulayın.", code: "EMAIL_NOT_VERIFIED" });
     return response.json({ access_token: await createSession(user.id, store, config), token_type: "bearer" });
   });
 
@@ -184,8 +194,13 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
         expiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
         createdAt: new Date().toISOString()
       });
-      if (passwordResetService.isConfigured()) await passwordResetService.send(user.email, token);
-      else developmentToken = token;
+      if (passwordResetService.isConfigured()) {
+        try {
+          await passwordResetService.send(user.email, token);
+        } catch (error) {
+          console.error("[forgot-password] e-posta gönderilemedi", error);
+        }
+      } else developmentToken = token;
     }
     return response.status(202).json({
       message: "Bu e-posta kayıtlıysa şifre yenileme bağlantısı gönderildi.",
@@ -477,6 +492,12 @@ function hashResetToken(token: string) {
 async function issueEmailVerification(userId: string, email: string, store: Store, emailService: PasswordResetService) {
   const token = randomBytes(32).toString("hex");
   await store.createEmailVerificationToken({ id: randomUUID(), userId, tokenHash: hashResetToken(token), expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), createdAt: new Date().toISOString() });
-  if (emailService.isConfigured()) await emailService.sendVerification(email, token);
+  if (emailService.isConfigured()) {
+    try {
+      await emailService.sendVerification(email, token);
+    } catch (error) {
+      console.error("[email-verification] e-posta gönderilemedi", error);
+    }
+  }
   return token;
 }
