@@ -1,0 +1,148 @@
+# Vitrivo — App Store Connect 1.0 Gönderim Paketi
+
+Build: `968c0717-e21d-428b-8130-138d933f6b35` — TestFlight'a yüklendi, Apple işliyor.
+Apple app id: `6807395380` · Bundle: `com.hakankuvan.vitrivo` · Team: `PGF7YFS63A` (Individual)
+
+---
+
+## 1. Build işlenince (TestFlight)
+- App Store Connect → Vitrivo → TestFlight: build "Ready to Test" olunca
+- Export Compliance: `app.json`'da `usesNonExemptEncryption: false` var → bu build'de sorarsa **"No"** de, sonraki build'lerde hiç sormaz.
+- App Store sekmesi → "1.0 Prepare for Submission" → **Build** bölümünden `968c...` build'ini seç.
+
+---
+
+## 2. App Privacy formu (App Store Connect → App Privacy)
+
+Toplanan veriler (backend Supabase + R2):
+
+| Veri | Amaç | Kullanıcıya bağlı? | Takip? |
+|------|------|--------------------|--------|
+| E-posta adresi | App Functionality, Account Management | Evet | Hayır |
+| Kullanıcı ID | App Functionality | Evet | Hayır |
+| Satın alma geçmişi (kredi işlemleri, transaction id) | App Functionality | Evet | Hayır |
+| Kullanıcı içeriği — ürün fotoğrafları | App Functionality (görsel üretimi) | Evet | Hayır |
+| Ürün kullanımı — iş/oluşturma geçmişi | App Functionality | Evet | Hayır |
+
+- **IP adresi:** yalnızca anlık rate-limiting için, saklanmıyor/bağlanmıyor → forma eklemene gerek yok.
+- **Tracking (ATT):** Yok. Üçüncü taraf reklam/analitik SDK yok.
+- **Data used to track you:** Hiçbiri.
+- Her veri için "Data linked to you" = Evet, "Used for tracking" = Hayır.
+
+---
+
+## 3. App Store listeleme metni
+
+### Türkçe (birincil dil: Türkçe)
+- **Ad:** Vitrivo
+- **Alt başlık (30 karakter):** Yapay zekâ ürün fotoğrafı
+- **Anahtar kelimeler (100 karakter):**
+  `ürün fotoğrafı,yapay zeka,fotoğraf,arka plan,e-ticaret,ürün çekimi,stüdyo,katalog,mağaza,AI`
+- **Tanıtım metni (170 karakter):**
+  `Telefonunla çektiğin sıradan ürün fotoğrafını saniyeler içinde profesyonel stüdyo çekimine dönüştür.`
+- **Açıklama:**
+```
+Vitrivo, küçük işletmeler ve satıcılar için yapay zekâ destekli ürün fotoğrafı stüdyosudur. Ürününü telefonunla çek, Vitrivo arka planı temizlesin, profesyonel bir sahneye yerleştirsin ve e-ticaret ilanların için hazır görseller üretsin.
+
+NASIL ÇALIŞIR
+• Ürün fotoğrafını yükle veya çek
+• Yapay zekâ arka planı otomatik kaldırır
+• Beyaz stüdyo, ahşap masa, lifestyle veya açık hava sahnelerinden birini seç
+• Saniyeler içinde yüksek çözünürlüklü görseli indir
+
+ÖZELLİKLER
+• Otomatik arka plan kaldırma
+• Hazır profesyonel sahneler
+• Perspektif düzeltme ve görüntü kalite kontrolü
+• Farklı kamera açısı varyasyonları
+• Oluşturulan tüm görsellerin galerisi
+• Fotoğraflar uygulamana kaydet ve paylaş
+
+KREDİ SİSTEMİ
+Görsel üretimi kredi ile çalışır. 10, 30 veya 100 kredilik paketler uygulama içinden satın alınır. Krediler süresizdir.
+
+Hesap oluşturmak için e-posta, Apple ile giriş veya Google ile giriş kullanabilirsin. Hesabını ve verilerini istediğin zaman uygulama içinden silebilirsin.
+```
+- **Destek URL:** https://vitrivo-api.onrender.com/support
+- **Pazarlama URL (opsiyonel):** https://vitrivo-api.onrender.com
+- **Gizlilik Politikası URL:** https://vitrivo-api.onrender.com/privacy
+
+### English (ikinci dil ekle)
+- **Subtitle:** AI product photography
+- **Keywords:** `product photo,AI,photography,background remover,ecommerce,product shot,studio,catalog,shop,seller`
+- **Promo text:** `Turn ordinary phone snapshots of your products into professional studio shots in seconds.`
+- **Description:**
+```
+Vitrivo is an AI-powered product photography studio for small businesses and online sellers. Shoot your product with your phone and let Vitrivo remove the background, place it in a professional scene, and produce store-ready images for your listings.
+
+HOW IT WORKS
+• Upload or capture a product photo
+• AI removes the background automatically
+• Pick a scene: white studio, wood table, lifestyle indoor, or outdoor
+• Download the high-resolution image in seconds
+
+FEATURES
+• Automatic background removal
+• Ready-made professional scenes
+• Perspective correction and image quality checks
+• Alternate camera-angle variations
+• Gallery of every image you create
+• Save to your Photos and share
+
+CREDITS
+Image generation runs on credits. Buy 10, 30, or 100-credit packs via in-app purchase. Credits never expire.
+
+Sign up with email, Sign in with Apple, or Sign in with Google. You can delete your account and data anytime from within the app.
+```
+- Support/Privacy URL aynı.
+
+---
+
+## 4. Ekran görüntüleri (zorunlu)
+
+Gerekli boyutlar:
+- **6.9" iPhone (iPhone 16 Pro Max):** 1320 × 2868 — zorunlu
+- **6.5" iPhone (iPhone 11 Pro Max / 8 Plus):** 1242 × 2688 — zorunlu
+- iPad göndermiyorsun (`supportsTablet: false`) → iPad screenshot gerekmez.
+
+Çekilecek 5 ekran (TestFlight build'inden simulator veya cihazla):
+1. Upload ekranı
+2. Sahne seçimi — 4 sahne kartı
+3. Sonuç ekranı — üretilmiş profesyonel görsel
+4. Galeri
+5. Kredi mağazası — 3 paket
+
+En kolay yol: iPhone 16 Pro Max + iPhone 8 Plus simulator, `Cmd+S` ile kaydet.
+
+---
+
+## 5. IAP'leri review'a ekleme
+
+App Store Connect → Vitrivo → 1.0 sürümü → **In-App Purchases and Subscriptions** → 3 ürünü ekle:
+- `com.hakankuvan.vitrivo.credits.10` / `.30` / `.100`
+
+Her ürün için **review screenshot** = kredi mağazası ekranının görüntüsü. Aynı screenshot üçüne de yüklenebilir.
+Review notes hazır. Ürünler "Ready to Submit" olunca sürümle birlikte review'a girer.
+
+---
+
+## 6. Sürüm bilgileri (App Review)
+- **Sign-in gerekli** → App Review Information > Sign-In Required işaretle, doğrulanmış test hesabı ver.
+  - Not: "Krediler test hesabına manuel yüklendi; IAP sandbox ile test edilebilir."
+- **Content Rights:** "No"
+- **Age Rating:** anket → muhtemelen 4+
+- **Kategori:** Primary = Photo & Video, Secondary = Business
+
+---
+
+## 7. Yayın bölgeleri
+- İlk sürüm: Türkiye + ABD. AB/DSA doğrulaması bitmediyse AB ülkelerini çıkar.
+- Pricing and Availability → ülke seçimi.
+
+---
+
+## 8. Lansmandan SONRA (1.0'ı bloke etmez)
+- [ ] Arayüz metinlerini TR/EN yerelleştirme (App.tsx, ~250 string; cihaz dili default + Hesabım'da seçim)
+- [ ] Push notification: "görselin hazır" (expo-notifications)
+- [ ] Crash monitoring: Sentry (DSN gerekir)
+- [ ] Custom scene prompt özelliği

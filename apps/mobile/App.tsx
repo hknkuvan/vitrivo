@@ -21,6 +21,7 @@ const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'https://vitrivo-api.onrender
 const TOKEN_KEY = 'vitrivo.access-token';
 const ACTIVE_JOB_KEY = 'vitrivo.active-job';
 const API_HOST = API_URL.replace(/^https?:\/\//, '').split(':')[0];
+const GOOGLE_SIGN_IN_ENABLED = Boolean(process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID && process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID);
 const C = { bg: '#FCF8F8', white: '#FFFFFF', low: '#F6F3F2', high: '#EBE7E7', ink: '#1A1C1E', muted: '#65676B', line: '#C5C6CA', purple: '#712AE2', purpleSoft: '#EADDFF', green: '#009768', greenSoft: '#D9FBE9' };
 
 type Screen = 'upload' | 'scan' | 'scan-review' | 'package' | 'scene' | 'perspective' | 'processing' | 'result' | 'account' | 'credits' | 'gallery';
@@ -762,7 +763,7 @@ function AuthScreen({ busy, onAuthenticate, onSocialAuthenticate, onVerifyEmail 
     <Text style={s.welcomeBody}>{mode === 'verify' ? `${email || 'E-posta adresinize'} gönderdiğimiz bağlantıyı açın.` : mode === 'forgot' ? 'Şifre yenileme bağlantısını gönderebilmemiz için e-posta adresinizi yazın.' : mode === 'reset' ? 'En az 10 karakter, bir harf ve bir rakam içeren yeni şifrenizi belirleyin.' : 'Ürün fotoğraflarınızı profesyonel sahnelere dönüştürün.'}</Text>
     {(mode === 'login' || mode === 'signup') && <View style={s.socialStack}>
       {appleAvailable && <AppleAuthentication.AppleAuthenticationButton buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE} buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.BLACK} cornerRadius={14} style={s.appleButton} onPress={() => void signInWithProvider('apple')} />}
-      <Pressable disabled={busy} onPress={() => void signInWithProvider('google')} style={s.googleButton}><Text style={s.googleIcon}>G</Text><Text style={s.googleText}>Google ile devam et</Text></Pressable>
+      {GOOGLE_SIGN_IN_ENABLED && <Pressable disabled={busy} onPress={() => void signInWithProvider('google')} style={s.googleButton}><Text style={s.googleIcon}>G</Text><Text style={s.googleText}>Google ile devam et</Text></Pressable>}
       <View style={s.authDivider}><View style={s.dividerLine} /><Text style={s.dividerText}>VEYA</Text><View style={s.dividerLine} /></View>
     </View>}
     {mode !== 'reset' && mode !== 'verify' && <><Text style={s.meta}>E-POSTA</Text><TextInput autoCapitalize="none" autoComplete="email" keyboardType="email-address" value={email} onChangeText={setEmail} placeholder="ornek@eposta.com" placeholderTextColor="#929398" style={s.authInput} /></>}
