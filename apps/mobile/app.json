@@ -53,6 +53,15 @@
       ],
       "expo-secure-store",
       "expo-apple-authentication",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#7C3AED",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 220,
+          "resizeMode": "contain"
+        }
+      ],
       "expo-dev-client",
       "expo-iap"
     ],
