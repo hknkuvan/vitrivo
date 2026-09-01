@@ -55,6 +55,12 @@
       "expo-apple-authentication",
       "expo-dev-client",
       "expo-iap"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "e9ca5e8b-2822-4992-bff0-84a261e0ef1f"
+      }
+    },
+    "owner": "hakankuvan1"
   }
 }
