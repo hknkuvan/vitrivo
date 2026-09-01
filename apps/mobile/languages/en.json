@@ -1,0 +1,11 @@
+{
+  "ios": {
+    "CFBundleDisplayName": "Vitrivo",
+    "NSCameraUsageDescription": "Camera access is required to take product photos.",
+    "NSPhotoLibraryUsageDescription": "Photo library access is required to choose a product photo.",
+    "NSPhotoLibraryAddUsageDescription": "Photo library access is required to save your finished product images."
+  },
+  "android": {
+    "app_name": "Vitrivo"
+  }
+}

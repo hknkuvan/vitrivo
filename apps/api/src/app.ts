@@ -25,14 +25,15 @@ import { privacyPage, supportPage, termsPage } from "./legal-pages.js";
 
 const emailSchema = z.string().trim().email().transform((value) => value.toLowerCase());
 const passwordSchema = z.string().min(10).max(128).refine((value) => /\p{L}/u.test(value) && /\d/.test(value), "Şifre en az bir harf ve bir rakam içermelidir.");
-const signupSchema = z.object({ email: emailSchema, password: passwordSchema, accepted_terms: z.literal(true) });
+const languageSchema = z.enum(["tr", "en"]).default("tr");
+const signupSchema = z.object({ email: emailSchema, password: passwordSchema, accepted_terms: z.literal(true), language: languageSchema });
 const loginSchema = z.object({ email: emailSchema, password: z.string().min(1).max(128) });
 const socialAuthSchema = z.discriminatedUnion("provider", [
   z.object({ provider: z.literal("apple"), identity_token: z.string().min(20), nonce: z.string().min(8).max(256) }),
   z.object({ provider: z.literal("google"), identity_token: z.string().min(20), nonce: z.string().min(8).max(256).optional() })
 ]);
 const verificationSchema = z.object({ token: z.string().min(32).max(256) });
-const copySchema = z.object({ product_name: z.string().min(2).max(120), features: z.array(z.string().min(1).max(120)).max(8).default([]) });
+const copySchema = z.object({ product_name: z.string().min(2).max(120), features: z.array(z.string().min(1).max(120)).max(8).default([]), language: z.enum(["tr", "en"]).default("tr") });
 const composeSchema = z.object({
   bg_removed_object_key: z.string().min(1),
   scene_id: z.enum(sceneIds),
@@ -48,7 +49,7 @@ const fixPerspectiveSchema = z.object({
   object_key: z.string().min(1),
   corners: z.array(z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) })).length(4)
 });
-const forgotPasswordSchema = z.object({ email: emailSchema });
+const forgotPasswordSchema = z.object({ email: emailSchema, language: languageSchema });
 const resetPasswordSchema = z.object({ token: z.string().min(32).max(256), password: passwordSchema });
 const deleteAccountSchema = z.union([
   z.object({ password: z.string().min(1).max(128) }),
@@ -57,7 +58,8 @@ const deleteAccountSchema = z.union([
 ]);
 const productScanSchema = z.object({
   object_keys: z.array(z.string().min(1)).min(1).max(3),
-  category: z.enum(["auto", "fashion", "cosmetics", "food", "jewelry", "home", "vehicle", "other"]).default("auto")
+  category: z.enum(["auto", "fashion", "cosmetics", "food", "jewelry", "home", "vehicle", "other"]).default("auto"),
+  language: z.enum(["tr", "en"]).default("tr")
 });
 const iapVerifySchema = z.object({ signed_transaction_info: z.string().min(100).max(100_000) });
 
@@ -106,7 +108,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     if (await store.findUserByEmail(input.email)) return response.status(409).json({ error: "Bu e-posta zaten kayıtlı." });
     const user = { id: randomUUID(), email: input.email, passwordHash: await bcrypt.hash(input.password, 12), createdAt: new Date().toISOString() };
     await store.createUser(user);
-    const verificationToken = await issueEmailVerification(user.id, user.email, store, passwordResetService);
+    const verificationToken = await issueEmailVerification(user.id, user.email, store, passwordResetService, input.language);
     if (!config.REQUIRE_EMAIL_VERIFICATION) {
       await store.markEmailVerified(user.id);
       return response.status(201).json({
@@ -171,11 +173,11 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
   });
 
   app.post("/api/auth/resend-verification", async (request, response) => {
-    const input = z.object({ email: emailSchema }).parse(request.body);
+    const input = z.object({ email: emailSchema, language: languageSchema }).parse(request.body);
     const user = await store.findUserByEmail(input.email);
     let developmentToken: string | undefined;
-    if (user && !user.emailVerifiedAt) developmentToken = await issueEmailVerification(user.id, user.email, store, passwordResetService);
-    return response.status(202).json({ message: "Bu e-posta doğrulanmamışsa yeni bağlantı gönderildi.", ...(config.NODE_ENV !== "production" && developmentToken ? { verification_token: developmentToken } : {}) });
+    if (user && !user.emailVerifiedAt) developmentToken = await issueEmailVerification(user.id, user.email, store, passwordResetService, input.language);
+    return response.status(202).json({ message: input.language === "tr" ? "Bu e-posta doğrulanmamışsa yeni bağlantı gönderildi." : "If this email is awaiting verification, a new link has been sent.", ...(config.NODE_ENV !== "production" && developmentToken ? { verification_token: developmentToken } : {}) });
   });
 
   app.post("/api/auth/forgot-password", async (request, response) => {
@@ -196,14 +198,14 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
       });
       if (passwordResetService.isConfigured()) {
         try {
-          await passwordResetService.send(user.email, token);
+          await passwordResetService.send(user.email, token, input.language);
         } catch (error) {
           console.error("[forgot-password] e-posta gönderilemedi", error);
         }
       } else developmentToken = token;
     }
     return response.status(202).json({
-      message: "Bu e-posta kayıtlıysa şifre yenileme bağlantısı gönderildi.",
+      message: input.language === "tr" ? "Bu e-posta kayıtlıysa şifre yenileme bağlantısı gönderildi." : "If this email is registered, a password reset link has been sent.",
       ...(config.NODE_ENV !== "production" && developmentToken ? { reset_token: developmentToken } : {})
     });
   });
@@ -285,9 +287,21 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     const criticalCount = reports.filter((report) => report.grade === "retake").length;
     const readiness = criticalCount > 0 ? "retake" : uniqueKeys.length < 2 ? "limited" : "ready";
     const recommendations: string[] = [];
-    if (uniqueKeys.length < 3) recommendations.push(uniqueKeys.length === 1 ? "Açılı ve detay fotoğrafı ekleyin; AI görünmeyen yüzleri daha az tahmin eder." : "Logo, doku veya etiketi gösteren bir detay fotoğrafı ekleyin.");
-    if (criticalCount > 0) recommendations.push("Kırmızı işaretli fotoğrafı yeniden çekin; bulanıklık ve karanlık ürün detaylarını bozabilir.");
-    if (recommendations.length === 0) recommendations.push("Referans seti profesyonel satış görseli üretmeye hazır.");
+    if (uniqueKeys.length < 3) recommendations.push(input.language === "tr"
+      ? uniqueKeys.length === 1 ? "Açılı ve detay fotoğrafı ekleyin; AI görünmeyen yüzleri daha az tahmin eder." : "Logo, doku veya etiketi gösteren bir detay fotoğrafı ekleyin."
+      : uniqueKeys.length === 1 ? "Add angle and detail photos so AI has to infer fewer hidden surfaces." : "Add a detail photo showing the logo, texture, or label.");
+    if (criticalCount > 0) recommendations.push(input.language === "tr" ? "Kırmızı işaretli fotoğrafı yeniden çekin; bulanıklık ve karanlık ürün detaylarını bozabilir." : "Retake the photo marked in red; blur and darkness can damage product details.");
+    if (recommendations.length === 0) recommendations.push(input.language === "tr" ? "Referans seti profesyonel satış görseli üretmeye hazır." : "The reference set is ready for professional product image creation.");
+
+    const packages = input.language === "tr" ? [
+      { id: "quick_listing", title: "Hızlı İlan", credits: 1, outputs: ["Beyaz fon ana görseli"], fidelity_mode: "pixel_locked" },
+      { id: "pro_reshoot", title: "Profesyonel Çekim", credits: 3, outputs: ["Yeni 3/4 açı", "Profesyonel ışık ve mekân"], fidelity_mode: "reference_guided" },
+      { id: "complete_listing", title: "Tam Satış Paketi", credits: 5, outputs: ["Beyaz fon", "Lifestyle", "Sıcak ürün sahnesi", "İlan metni"], fidelity_mode: "reference_guided" }
+    ] : [
+      { id: "quick_listing", title: "Quick Listing", credits: 1, outputs: ["Main image on white"], fidelity_mode: "pixel_locked" },
+      { id: "pro_reshoot", title: "Professional Reshoot", credits: 3, outputs: ["New 3/4 angle", "Professional lighting and setting"], fidelity_mode: "reference_guided" },
+      { id: "complete_listing", title: "Complete Sales Pack", credits: 5, outputs: ["White background", "Lifestyle", "Warm product scene", "Listing copy"], fidelity_mode: "reference_guided" }
+    ];
 
     response.json({
       category: input.category,
@@ -297,11 +311,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
       fidelity_score: fidelityScore,
       views: reports.map((quality, index) => ({ role: ["front", "angle", "detail"][index], object_key: uniqueKeys[index], quality })),
       recommendations,
-      packages: [
-        { id: "quick_listing", title: "Hızlı İlan", credits: 1, outputs: ["Beyaz fon ana görseli"], fidelity_mode: "pixel_locked" },
-        { id: "pro_reshoot", title: "Profesyonel Çekim", credits: 3, outputs: ["Yeni 3/4 açı", "Profesyonel ışık ve mekân"], fidelity_mode: "reference_guided" },
-        { id: "complete_listing", title: "Tam Satış Paketi", credits: 5, outputs: ["Beyaz fon", "Lifestyle", "Sıcak ürün sahnesi", "İlan metni"], fidelity_mode: "reference_guided" }
-      ]
+      packages
     });
   });
 
@@ -423,7 +433,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
 
   app.post("/api/copy/generate", requireAuth, async (request, response) => {
     const input = copySchema.parse(request.body);
-    response.json({ text: await copyService.generate(input.product_name, input.features) });
+    response.json({ text: await copyService.generate(input.product_name, input.features, input.language) });
   });
 
   app.get("/api/iap/products", requireAuth, (_request, response) => {
@@ -489,12 +499,12 @@ function hashResetToken(token: string) {
   return createHash("sha256").update(token).digest("hex");
 }
 
-async function issueEmailVerification(userId: string, email: string, store: Store, emailService: PasswordResetService) {
+async function issueEmailVerification(userId: string, email: string, store: Store, emailService: PasswordResetService, language: "tr" | "en" = "tr") {
   const token = randomBytes(32).toString("hex");
   await store.createEmailVerificationToken({ id: randomUUID(), userId, tokenHash: hashResetToken(token), expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), createdAt: new Date().toISOString() });
   if (emailService.isConfigured()) {
     try {
-      await emailService.sendVerification(email, token);
+      await emailService.sendVerification(email, token, language);
     } catch (error) {
       console.error("[email-verification] e-posta gönderilemedi", error);
     }

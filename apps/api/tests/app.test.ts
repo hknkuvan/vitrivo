@@ -141,6 +141,13 @@ describe("MVP API", () => {
     expect(response.body.text).toContain("Keten Çanta");
   });
 
+  it("İngilizce cihaz için İngilizce ürün açıklaması üretir", async () => {
+    const response = await request(app).post("/api/copy/generate").set("Authorization", `Bearer ${token}`).send({ product_name: "Linen Bag", features: ["handmade", "zippered"], language: "en" });
+    expect(response.status).toBe(200);
+    expect(response.body.text).toContain("Linen Bag");
+    expect(response.body.text).toContain("stylish");
+  });
+
   it("çok açılı ürün taramasını kalite ve kimlik koruma açısından analiz eder", async () => {
     const keys: string[] = [];
     for (const color of ["#d92f5a", "#325ad9", "#2f9d61"]) {

@@ -15,6 +15,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useRef, useState, type ComponentProps, type PropsWithChildren, type ReactNode } from 'react';
 import type { Product, Purchase } from 'expo-iap';
+import { appLanguage, formatLocalDate, l } from './localization';
 import {
   ActivityIndicator, Alert, Animated, Easing, Image, type ImageSourcePropType, KeyboardAvoidingView,
   Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View,
@@ -53,9 +54,22 @@ type CreditHistoryItem = { id: string; product_id: string; transaction_id: strin
 type FeatherIconName = ComponentProps<typeof Feather>['name'];
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
-const angleLabels: Record<AngleVariant, string> = { three_quarter_left: 'Sol 3/4 Açı', high_angle: 'Üstten Açı', close_up: 'Yakın Çekim' };
-const scanRoles = ['Ön görünüş', '45° açı', 'Logo / detay'];
-const categories: { id: ProductCategory; label: string }[] = [{ id: 'auto', label: 'Otomatik' }, { id: 'fashion', label: 'Moda' }, { id: 'cosmetics', label: 'Kozmetik' }, { id: 'food', label: 'Gıda' }, { id: 'jewelry', label: 'Takı' }, { id: 'home', label: 'Ev & Yaşam' }, { id: 'vehicle', label: 'Araç' }, { id: 'other', label: 'Diğer' }];
+function qualityIssueMessage(issue: QualityIssue) {
+  if (appLanguage === 'tr') return issue.message;
+  const messages: Record<QualityIssue['code'], string> = {
+    VERY_LOW_RESOLUTION: 'Photo resolution is very low. Move closer and use at least 768 px.',
+    LOW_RESOLUTION: 'Photo resolution is low; small text and product details may look soft.',
+    TOO_DARK: issue.severity === 'critical' ? 'The photo is too dark. Retake it with stronger front lighting.' : 'The photo is dark; product color and texture may not look accurate.',
+    TOO_BRIGHT: issue.severity === 'critical' ? 'The photo is overexposed and product details are lost. Reduce exposure and retake it.' : 'The photo is too bright; details in light-colored products may be lost.',
+    BLURRY: issue.severity === 'critical' ? 'The photo is noticeably blurry. Hold the phone steady, tap the product to focus, and retake it.' : 'The photo is slightly blurry; logos and fine details may be distorted.',
+    LOW_CONTRAST: 'The product does not stand out from the background. Try a simpler background with a contrasting color.',
+  };
+  return messages[issue.code] ?? issue.message;
+}
+
+const angleLabels: Record<AngleVariant, string> = { three_quarter_left: l('Sol 3/4 Açı', 'Left 3/4 Angle'), high_angle: l('Üstten Açı', 'High Angle'), close_up: l('Yakın Çekim', 'Close-up') };
+const scanRoles = [l('Ön görünüş', 'Front view'), l('45° açı', '45° angle'), l('Logo / detay', 'Logo / detail')];
+const categories: { id: ProductCategory; label: string }[] = [{ id: 'auto', label: l('Otomatik', 'Auto') }, { id: 'fashion', label: l('Moda', 'Fashion') }, { id: 'cosmetics', label: l('Kozmetik', 'Cosmetics') }, { id: 'food', label: l('Gıda', 'Food') }, { id: 'jewelry', label: l('Takı', 'Jewelry') }, { id: 'home', label: l('Ev & Yaşam', 'Home & Living') }, { id: 'vehicle', label: l('Araç', 'Vehicle') }, { id: 'other', label: l('Diğer', 'Other') }];
 const CREDIT_PRODUCT_IDS = ['com.hakankuvan.vitrivo.credits.10', 'com.hakankuvan.vitrivo.credits.30', 'com.hakankuvan.vitrivo.credits.100'] as const;
 const CREDIT_AMOUNTS: Record<(typeof CREDIT_PRODUCT_IDS)[number], number> = {
   'com.hakankuvan.vitrivo.credits.10': 10,
@@ -64,16 +78,16 @@ const CREDIT_AMOUNTS: Record<(typeof CREDIT_PRODUCT_IDS)[number], number> = {
 };
 
 const scenes: Scene[] = [
-  { id: 'white_studio', title: 'Beyaz Stüdyo', description: 'Ayakkabı ve aksesuarlar için ideal. Saf ve odaklanmış.', image: require('./assets/scenes/white-studio.jpg') },
-  { id: 'wood_table', title: 'Ahşap Masa', description: 'Doğal dokular, sıcak ve organik hissiyat.', image: require('./assets/scenes/wood-table.jpg') },
-  { id: 'lifestyle_indoor', title: 'Lifestyle İç Mekân', description: 'Günlük yaşam konsepti, rahat ve modern.', image: require('./assets/scenes/lifestyle-indoor.jpg') },
-  { id: 'outdoor', title: 'Açık Hava', description: 'Doğal güneş ışığı, enerjik ve ferah.', image: require('./assets/scenes/outdoor.jpg') },
+  { id: 'white_studio', title: l('Beyaz Stüdyo', 'White Studio'), description: l('Ayakkabı ve aksesuarlar için ideal. Saf ve odaklanmış.', 'Ideal for shoes and accessories. Clean and focused.'), image: require('./assets/scenes/white-studio.jpg') },
+  { id: 'wood_table', title: l('Ahşap Masa', 'Wood Table'), description: l('Doğal dokular, sıcak ve organik hissiyat.', 'Natural textures with a warm, organic feel.'), image: require('./assets/scenes/wood-table.jpg') },
+  { id: 'lifestyle_indoor', title: l('Lifestyle İç Mekân', 'Indoor Lifestyle'), description: l('Günlük yaşam konsepti, rahat ve modern.', 'A relaxed, modern everyday setting.'), image: require('./assets/scenes/lifestyle-indoor.jpg') },
+  { id: 'outdoor', title: l('Açık Hava', 'Outdoor'), description: l('Doğal güneş ışığı, enerjik ve ferah.', 'Natural sunlight with a fresh, energetic feel.'), image: require('./assets/scenes/outdoor.jpg') },
 ];
 
 async function requestJSON<T>(path: string, options: RequestInit = {}, token?: string): Promise<T> {
   const response = await fetch(`${API_URL}${path}`, { ...options, headers: { Accept: 'application/json', ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...options.headers } });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error ?? `Sunucu hatası (${response.status})`);
+  if (!response.ok) throw new Error(data.error ?? l(`Sunucu hatası (${response.status})`, `Server error (${response.status})`));
   return data as T;
 }
 
@@ -81,12 +95,12 @@ async function requestSocialCredential(provider: SocialProvider) {
   if (provider === 'apple') {
     const nonce = Crypto.randomUUID();
     const credential = await AppleAuthentication.signInAsync({ nonce, requestedScopes: [AppleAuthentication.AppleAuthenticationScope.EMAIL, AppleAuthentication.AppleAuthenticationScope.FULL_NAME] });
-    if (!credential.identityToken) throw new Error('Apple kimlik bilgisi alınamadı.');
+    if (!credential.identityToken) throw new Error(l('Apple kimlik bilgisi alınamadı.', 'Could not retrieve Apple credentials.'));
     return { identityToken: credential.identityToken, nonce };
   }
   const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID;
   const iosClientId = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID;
-  if (!webClientId || !iosClientId) throw new Error('Google Cloud OAuth Client ID değerleri henüz eklenmedi.');
+  if (!webClientId || !iosClientId) throw new Error(l('Google Cloud OAuth Client ID değerleri henüz eklenmedi.', 'Google Cloud OAuth Client IDs have not been configured yet.'));
   const { GoogleSignin } = await import('@react-native-google-signin/google-signin');
   GoogleSignin.configure({ webClientId, iosClientId, offlineAccess: false });
   const response = await GoogleSignin.signIn();
@@ -193,10 +207,10 @@ export default function App() {
   }
 
   async function authenticate(mode: 'login' | 'signup', email: string, password: string) {
-    setBusy(mode === 'signup' ? 'Hesabınız oluşturuluyor…' : 'Giriş yapılıyor…');
+    setBusy(mode === 'signup' ? l('Hesabınız oluşturuluyor…', 'Creating your account…') : l('Giriş yapılıyor…', 'Signing in…'));
     try {
       if (mode === 'signup') {
-        const result = await requestJSON<{ verification_token?: string }>('/api/auth/signup', { method: 'POST', body: JSON.stringify({ email, password, accepted_terms: true }) });
+        const result = await requestJSON<{ verification_token?: string }>('/api/auth/signup', { method: 'POST', body: JSON.stringify({ email, password, accepted_terms: true, language: appLanguage }) });
         return { verificationToken: result.verification_token };
       }
       const auth = await requestJSON<{ access_token: string }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
@@ -206,7 +220,7 @@ export default function App() {
   }
 
   async function authenticateSocial(provider: SocialProvider, identityToken: string, nonce?: string) {
-    setBusy(`${provider === 'apple' ? 'Apple' : 'Google'} hesabınız doğrulanıyor…`);
+    setBusy(l(`${provider === 'apple' ? 'Apple' : 'Google'} hesabınız doğrulanıyor…`, `Verifying your ${provider === 'apple' ? 'Apple' : 'Google'} account…`));
     try {
       const auth = await requestJSON<{ access_token: string }>('/api/auth/social', { method: 'POST', body: JSON.stringify({ provider, identity_token: identityToken, nonce }) });
       await completeAuthentication(auth.access_token);
@@ -214,7 +228,7 @@ export default function App() {
   }
 
   async function verifyEmail(verificationToken: string) {
-    setBusy('E-posta doğrulanıyor…');
+    setBusy(l('E-posta doğrulanıyor…', 'Verifying email…'));
     try {
       const auth = await requestJSON<{ access_token: string }>('/api/auth/verify-email', { method: 'POST', body: JSON.stringify({ token: verificationToken }) });
       await completeAuthentication(auth.access_token);
@@ -230,25 +244,25 @@ export default function App() {
 
   async function deleteAccount(password: string) {
     if (!token) return;
-    setBusy('Hesabınız siliniyor…');
+    setBusy(l('Hesabınız siliniyor…', 'Deleting your account…'));
     try {
       await requestJSON('/api/account', { method: 'DELETE', body: JSON.stringify({ password }) }, token);
       await SecureStore.deleteItemAsync(TOKEN_KEY);
       setToken(null); setUserEmail(''); setAuthProfile({ id: '', email: '', has_password: true, providers: [] }); setCredits(0); setScreen('upload');
-      Alert.alert('Hesap silindi', 'Hesabınız ve ilişkili veritabanı kayıtlarınız silindi.');
+      Alert.alert(l('Hesap silindi', 'Account deleted'), l('Hesabınız ve ilişkili veritabanı kayıtlarınız silindi.', 'Your account and related records have been deleted.'));
     } catch (error) { showError(error); } finally { setBusy(undefined); }
   }
 
   async function deleteSocialAccount(provider: SocialProvider) {
     if (!token) return;
-    setBusy('Hesabınız doğrulanıyor…');
+    setBusy(l('Hesabınız doğrulanıyor…', 'Verifying your account…'));
     try {
       const credential = await requestSocialCredential(provider);
       if (!credential) return;
       await requestJSON('/api/account', { method: 'DELETE', body: JSON.stringify({ provider, identity_token: credential.identityToken, nonce: credential.nonce }) }, token);
       await SecureStore.deleteItemAsync(TOKEN_KEY);
       setToken(null); setUserEmail(''); setAuthProfile({ id: '', email: '', has_password: true, providers: [] }); setCredits(0); setScreen('upload');
-      Alert.alert('Hesap silindi', 'Hesabınız ve ilişkili verileriniz silindi.');
+      Alert.alert(l('Hesap silindi', 'Account deleted'), l('Hesabınız ve ilişkili verileriniz silindi.', 'Your account and related data have been deleted.'));
     } catch (error) { showError(error); } finally { setBusy(undefined); }
   }
 
@@ -260,17 +274,17 @@ export default function App() {
 
   async function takePhoto() {
     const permission = await ImagePicker.requestCameraPermissionsAsync();
-    if (!permission.granted) return void Alert.alert('Kamera izni gerekli', 'Ürün fotoğrafı çekebilmek için Ayarlar’dan kamera izni vermelisiniz.');
+    if (!permission.granted) return void Alert.alert(l('Kamera izni gerekli', 'Camera access required'), l('Ürün fotoğrafı çekebilmek için Ayarlar’dan kamera izni vermelisiniz.', 'Allow camera access in Settings to take a product photo.'));
     const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], allowsEditing: false, quality: 0.9 });
     if (result.canceled) return;
     acceptImage(result.assets[0]);
   }
 
   function chooseImageSource() {
-    Alert.alert('Ürün fotoğrafı', 'Ürünün tamamı kadrajda, ışık önden ve telefon sabit olsun.', [
-      { text: 'Kamerayla Çek', onPress: () => void takePhoto() },
-      { text: 'Galeriden Seç', onPress: () => void pickImage() },
-      { text: 'Vazgeç', style: 'cancel' },
+    Alert.alert(l('Ürün fotoğrafı', 'Product photo'), l('Ürünün tamamı kadrajda, ışık önden ve telefon sabit olsun.', 'Keep the full product in frame, light it from the front, and hold the phone steady.'), [
+      { text: l('Kamerayla Çek', 'Take Photo'), onPress: () => void takePhoto() },
+      { text: l('Galeriden Seç', 'Choose from Library'), onPress: () => void pickImage() },
+      { text: l('Vazgeç', 'Cancel'), style: 'cancel' },
     ]);
   }
 
@@ -288,7 +302,7 @@ export default function App() {
   async function takeScanPhoto() {
     if (scanImages.length >= 3) return;
     const permission = await ImagePicker.requestCameraPermissionsAsync();
-    if (!permission.granted) return void Alert.alert('Kamera izni gerekli', 'Ürünü taramak için Ayarlar’dan kamera izni vermelisiniz.');
+    if (!permission.granted) return void Alert.alert(l('Kamera izni gerekli', 'Camera access required'), l('Ürünü taramak için Ayarlar’dan kamera izni vermelisiniz.', 'Allow camera access in Settings to scan the product.'));
     const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], allowsEditing: false, quality: 0.9 });
     if (result.canceled) return;
     setScanImages((current) => [...current, toPickedImage(result.assets[0])].slice(0, 3));
@@ -296,7 +310,7 @@ export default function App() {
   }
 
   async function uploadPickedImage(item: PickedImage) {
-    if (!token) throw new Error('Oturum bulunamadı.');
+    if (!token) throw new Error(l('Oturum bulunamadı.', 'Session not found.'));
     const form = new FormData();
     form.append('image', { uri: item.uri, name: item.fileName, type: item.mimeType } as unknown as Blob);
     const upload = await requestJSON<{ object_key: string; quality: QualityReport }>('/api/images/upload', { method: 'POST', body: form }, token);
@@ -305,11 +319,11 @@ export default function App() {
 
   async function analyzeProductScan() {
     if (!token || scanImages.length === 0) return;
-    setBusy('Ürün referansları inceleniyor…');
+    setBusy(l('Ürün referansları inceleniyor…', 'Analyzing product references…'));
     try {
       const uploaded = uploadedScanImages.length === scanImages.length ? uploadedScanImages : await Promise.all(scanImages.map(uploadPickedImage));
       setUploadedScanImages(uploaded);
-      const report = await requestJSON<ScanReport>('/api/product-scans/analyze', { method: 'POST', body: JSON.stringify({ object_keys: uploaded.map((item) => item.objectKey), category }) }, token);
+      const report = await requestJSON<ScanReport>('/api/product-scans/analyze', { method: 'POST', body: JSON.stringify({ object_keys: uploaded.map((item) => item.objectKey), category, language: appLanguage }) }, token);
       setScanReport(report); setScreen('scan-review');
     } catch (error) { showError(error); } finally { setBusy(undefined); }
   }
@@ -334,7 +348,7 @@ export default function App() {
   }
 
   async function ensureUploaded() {
-    if (!image || !token) throw new Error('Önce bir ürün fotoğrafı seçin.');
+    if (!image || !token) throw new Error(l('Önce bir ürün fotoğrafı seçin.', 'Choose a product photo first.'));
     if (uploadedObjectKey) return { objectKey: uploadedObjectKey, quality };
     const form = new FormData();
     form.append('image', { uri: image.uri, name: image.fileName, type: image.mimeType } as unknown as Blob);
@@ -365,7 +379,7 @@ export default function App() {
   async function processImage() {
     if (!image || !token) return;
     const partialPackageURLs: string[] = [];
-    setScreen('processing'); setStep(0); setBusy('Fotoğraf yükleniyor');
+    setScreen('processing'); setStep(0); setBusy(l('Fotoğraf yükleniyor', 'Uploading photo'));
     try {
       const upload = await ensureUploaded();
       const objectKey = upload.objectKey;
@@ -375,15 +389,15 @@ export default function App() {
       }
       let cutoutKey = preparedCutoutKey;
       if (!cutoutKey) {
-        setStep(1); setBusy('Arka plan temizleniyor');
+        setStep(1); setBusy(l('Arka plan temizleniyor', 'Removing background'));
         const removal = await requestJSON<{ job_id: string }>('/api/images/remove-bg', { method: 'POST', body: JSON.stringify({ object_key: objectKey }) }, token);
         await saveActiveJob({ stage: 'remove', jobId: removal.job_id, sceneId: scene.id, renderMode });
         const removed = await waitForJob(removal.job_id, token);
-        if (!removed.bg_removed_object_key) throw new Error('Arka plan sonucu alınamadı.');
+        if (!removed.bg_removed_object_key) throw new Error(l('Arka plan sonucu alınamadı.', 'Could not retrieve the background removal result.'));
         cutoutKey = removed.bg_removed_object_key;
         setBasicMode(removed.processing_mode === 'local-basic');
       }
-      setStep(2); setBusy('Ürün sahneye yerleştiriliyor');
+      setStep(2); setBusy(l('Ürün sahneye yerleştiriliyor', 'Placing product in scene'));
       if (packageKind === 'complete_listing') {
         const outputs: { scene: Scene; mode: ProductRenderMode }[] = [
           { scene: scenes[0], mode: 'hybrid' },
@@ -393,17 +407,17 @@ export default function App() {
         const completedURLs: string[] = [];
         for (let index = 0; index < outputs.length; index += 1) {
           const output = outputs[index];
-          setBusy(`Satış paketi hazırlanıyor (${index + 1}/${outputs.length})`);
+          setBusy(l(`Satış paketi hazırlanıyor (${index + 1}/${outputs.length})`, `Preparing sales pack (${index + 1}/${outputs.length})`));
           const composition = await requestJSON<{ job_id: string }>('/api/images/compose', { method: 'POST', body: JSON.stringify({ bg_removed_object_key: cutoutKey, scene_id: output.scene.id, mode: output.mode }) }, token);
           await saveActiveJob({ stage: 'compose', jobId: composition.job_id, sceneId: output.scene.id, renderMode: output.mode });
           const composed = await waitForJob(composition.job_id, token);
-          if (!composed.final_url) throw new Error('Satış paketindeki bir görsel alınamadı. Başarısız işlemin kredisi iade edildi.');
+          if (!composed.final_url) throw new Error(l('Satış paketindeki bir görsel alınamadı. Başarısız işlemin kredisi iade edildi.', 'One image in the sales pack could not be created. The credit for the failed job was refunded.'));
           completedURLs.push(composed.final_url.replace('localhost', API_HOST));
           partialPackageURLs.push(composed.final_url.replace('localhost', API_HOST));
           setResultURLs([...completedURLs]);
-          setResultLabels(['Beyaz fon', 'Lifestyle', 'Sıcak sahne'].slice(0, completedURLs.length));
+          setResultLabels([l('Beyaz fon', 'White background'), 'Lifestyle', l('Sıcak sahne', 'Warm scene')].slice(0, completedURLs.length));
         }
-        setResultURLs(completedURLs); setResultLabels(['Beyaz fon', 'Lifestyle', 'Sıcak sahne']); setResultObjectKey(undefined); setResultURL(completedURLs[0]); setCompositionMode('openai');
+        setResultURLs(completedURLs); setResultLabels([l('Beyaz fon', 'White background'), 'Lifestyle', l('Sıcak sahne', 'Warm scene')]); setResultObjectKey(undefined); setResultURL(completedURLs[0]); setCompositionMode('openai');
         setCredits((await requestJSON<{ balance: number }>('/api/credits', {}, token)).balance);
         setShowAfter(true); setScreen('result'); setActiveJobId(undefined);
         await SecureStore.deleteItemAsync(ACTIVE_JOB_KEY);
@@ -417,7 +431,7 @@ export default function App() {
       if (partialPackageURLs.length > 0) {
         setResultURLs(partialPackageURLs); setResultURL(partialPackageURLs[0]); setResultObjectKey(undefined); setCompositionMode('openai'); setShowAfter(true); setScreen('result');
         setCredits((await requestJSON<{ balance: number }>('/api/credits', {}, token).catch(() => ({ balance: credits }))).balance);
-        Alert.alert('Paket kısmen hazırlandı', `${partialPackageURLs.length} görsel hazır. Başarısız olan işlem için kredi iade edildi; hazır görselleri kaydedebilirsiniz.`);
+        Alert.alert(l('Paket kısmen hazırlandı', 'Pack partially completed'), l(`${partialPackageURLs.length} görsel hazır. Başarısız olan işlem için kredi iade edildi; hazır görselleri kaydedebilirsiniz.`, `${partialPackageURLs.length} images are ready. The failed job was refunded; you can save the completed images.`));
       } else {
         setScreen('scene'); showError(error);
       }
@@ -429,11 +443,11 @@ export default function App() {
     for (let attempt = 0; attempt < 180; attempt += 1) {
       const job = await requestJSON<JobStatus>(`/api/images/${jobId}`, {}, authToken);
       if (job.status === 'completed') return job;
-      if (job.status === 'failed') throw new Error(job.error ?? 'Yapay zekâ işlemi başarısız oldu. Krediniz iade edildi.');
-      if (job.status === 'cancelled') throw new Error('İşlem iptal edildi. Harcanan kredi iade edildi.');
+      if (job.status === 'failed') throw new Error(job.error ?? l('Yapay zekâ işlemi başarısız oldu. Krediniz iade edildi.', 'The AI job failed. Your credit was refunded.'));
+      if (job.status === 'cancelled') throw new Error(l('İşlem iptal edildi. Harcanan kredi iade edildi.', 'The job was cancelled and the credit was refunded.'));
       await new Promise((resolve) => setTimeout(resolve, 1_000));
     }
-    throw new Error('İşlem beklenenden uzun sürdü. Uygulamayı yeniden açtığınızda devam edecek.');
+    throw new Error(l('İşlem beklenenden uzun sürdü. Uygulamayı yeniden açtığınızda devam edecek.', 'The job is taking longer than expected and will continue when you reopen the app.'));
   }
 
   async function saveActiveJob(active: ActiveJob) {
@@ -442,11 +456,11 @@ export default function App() {
   }
 
   async function showCompletedJob(job: JobStatus, authToken: string) {
-    if (!job.final_url) throw new Error('Üretilen görsel bağlantısı alınamadı.');
-    setStep(3); setBusy('Gölge ve ışık ayarlanıyor');
+    if (!job.final_url) throw new Error(l('Üretilen görsel bağlantısı alınamadı.', 'Could not retrieve the generated image.'));
+    setStep(3); setBusy(l('Gölge ve ışık ayarlanıyor', 'Adjusting shadows and lighting'));
     setResultURL(job.final_url.replace('localhost', API_HOST));
     setResultURLs([job.final_url.replace('localhost', API_HOST)]);
-    setResultLabels(['Ana Görsel']); setResultObjectKey(job.result_object_key);
+    setResultLabels([l('Ana Görsel', 'Main Image')]); setResultObjectKey(job.result_object_key);
     setCompositionMode(job.processing_mode === 'openai' ? 'openai' : job.processing_mode === 'hybrid' ? 'hybrid' : 'local');
     setCredits((await requestJSON<{ balance: number }>('/api/credits', {}, authToken)).balance);
     setShowAfter(true); setScreen('result'); setActiveJobId(undefined);
@@ -461,11 +475,11 @@ export default function App() {
       const resumedRenderMode = active.renderMode ?? 'hybrid';
       setRenderMode(resumedRenderMode);
       setScene(scenes.find((item) => item.id === active.sceneId) ?? scenes[0]);
-      setScreen('processing'); setStep(active.stage === 'remove' ? 1 : 2); setBusy(active.stage === 'remove' ? 'Arka plan temizleniyor' : 'Ürün sahneye yerleştiriliyor');
+      setScreen('processing'); setStep(active.stage === 'remove' ? 1 : 2); setBusy(active.stage === 'remove' ? l('Arka plan temizleniyor', 'Removing background') : l('Ürün sahneye yerleştiriliyor', 'Placing product in scene'));
       const current = await waitForJob(active.jobId, authToken);
       if (active.stage === 'compose') return void await showCompletedJob(current, authToken);
-      if (!current.bg_removed_object_key) throw new Error('Arka plan sonucu alınamadı.');
-      setBasicMode(current.processing_mode === 'local-basic'); setStep(2); setBusy('Ürün sahneye yerleştiriliyor');
+      if (!current.bg_removed_object_key) throw new Error(l('Arka plan sonucu alınamadı.', 'Could not retrieve the background removal result.'));
+      setBasicMode(current.processing_mode === 'local-basic'); setStep(2); setBusy(l('Ürün sahneye yerleştiriliyor', 'Placing product in scene'));
       const composition = await requestJSON<{ job_id: string }>('/api/images/compose', { method: 'POST', body: JSON.stringify({ bg_removed_object_key: current.bg_removed_object_key, scene_id: active.sceneId, mode: resumedRenderMode }) }, authToken);
       await saveActiveJob({ stage: 'compose', jobId: composition.job_id, sceneId: active.sceneId, renderMode: resumedRenderMode });
       await showCompletedJob(await waitForJob(composition.job_id, authToken), authToken);
@@ -484,11 +498,11 @@ export default function App() {
 
   function confirmLowQuality(report: QualityReport) {
     return new Promise<boolean>((resolve) => Alert.alert(
-      'Fotoğrafı yeniden çekmenizi öneriyoruz',
-      report.issues.map((issue) => `• ${issue.message}`).join('\n'),
+      l('Fotoğrafı yeniden çekmenizi öneriyoruz', 'We recommend retaking the photo'),
+      report.issues.map((issue) => `• ${qualityIssueMessage(issue)}`).join('\n'),
       [
-        { text: 'Fotoğrafı Değiştir', style: 'cancel', onPress: () => resolve(false) },
-        { text: 'Yine de Devam Et', onPress: () => resolve(true) },
+        { text: l('Fotoğrafı Değiştir', 'Change Photo'), style: 'cancel', onPress: () => resolve(false) },
+        { text: l('Yine de Devam Et', 'Continue Anyway'), onPress: () => resolve(true) },
       ],
       { cancelable: true, onDismiss: () => resolve(false) },
     ));
@@ -504,37 +518,37 @@ export default function App() {
 
   async function applyPerspectiveCorrection() {
     if (!image || !token || perspectivePoints.length !== 4) return;
-    setBusy('Perspektif düzeltiliyor…');
+    setBusy(l('Perspektif düzeltiliyor…', 'Correcting perspective…'));
     try {
       let cutoutKey = preparedCutoutKey;
       if (!cutoutKey) {
         const upload = await ensureUploaded();
-        setBusy('Önce arka plan temizleniyor…');
+        setBusy(l('Önce arka plan temizleniyor…', 'Removing background first…'));
         const removal = await requestJSON<{ job_id: string }>('/api/images/remove-bg', { method: 'POST', body: JSON.stringify({ object_key: upload.objectKey }) }, token);
         const removed = await waitForJob(removal.job_id, token);
-        if (!removed.bg_removed_object_key) throw new Error('Arka plan sonucu alınamadı.');
+        if (!removed.bg_removed_object_key) throw new Error(l('Arka plan sonucu alınamadı.', 'Could not retrieve the background removal result.'));
         cutoutKey = removed.bg_removed_object_key;
         setBasicMode(removed.processing_mode === 'local-basic');
       }
-      setBusy('Perspektif düzeltiliyor…');
+      setBusy(l('Perspektif düzeltiliyor…', 'Correcting perspective…'));
       const corrected = await requestJSON<{ object_key: string; preview_url: string; width: number; height: number; quality: QualityReport }>('/api/images/fix-perspective', {
         method: 'POST', body: JSON.stringify({ object_key: cutoutKey, corners: perspectivePoints }),
       }, token);
       setUploadedObjectKey(corrected.object_key); setPreparedCutoutKey(corrected.object_key); setQuality(corrected.quality); setActiveJobId(undefined);
-      setImage({ uri: corrected.preview_url.replace('localhost', API_HOST), fileName: 'perspektifi-duzeltilmis.png', mimeType: 'image/png', width: corrected.width, height: corrected.height });
+      setImage({ uri: corrected.preview_url.replace('localhost', API_HOST), fileName: 'perspective-corrected.png', mimeType: 'image/png', width: corrected.width, height: corrected.height });
       setPerspectivePoints([]); setFreeCorrectionSuggested(false); setScreen('scene');
     } catch (error) { showError(error); } finally { setActiveJobId(undefined); setBusy(undefined); }
   }
 
   async function requestAngleVariant(angle: AngleVariant) {
     if (!token || !resultObjectKey || credits < 1) return;
-    setBusy('Ek açı üretiliyor…');
+    setBusy(l('Ek açı üretiliyor…', 'Generating another angle…'));
     try {
       const request = await requestJSON<{ job_id: string }>('/api/images/angle-variant', {
         method: 'POST', body: JSON.stringify({ object_key: resultObjectKey, scene_id: scene.id, angle }),
       }, token);
       const job = await waitForJob(request.job_id, token);
-      if (!job.final_url) throw new Error('Ek açı görseli alınamadı. Krediniz iade edildi.');
+      if (!job.final_url) throw new Error(l('Ek açı görseli alınamadı. Krediniz iade edildi.', 'The additional angle could not be created. Your credit was refunded.'));
       const url = job.final_url.replace('localhost', API_HOST);
       setResultURLs((current) => [...current, url]);
       setResultLabels((current) => [...current, angleLabels[angle]]);
@@ -545,31 +559,31 @@ export default function App() {
 
   async function generateCopy() {
     if (!token || !productName.trim()) return;
-    setBusy('Türkçe açıklama yazılıyor…');
+    setBusy(l('Türkçe açıklama yazılıyor…', 'Writing English product copy…'));
     try {
-      const response = await requestJSON<{ text: string }>('/api/copy/generate', { method: 'POST', body: JSON.stringify({ product_name: productName.trim(), features: features.split(',').map((x) => x.trim()).filter(Boolean) }) }, token);
+      const response = await requestJSON<{ text: string }>('/api/copy/generate', { method: 'POST', body: JSON.stringify({ product_name: productName.trim(), features: features.split(',').map((x) => x.trim()).filter(Boolean), language: appLanguage }) }, token);
       setCopy(response.text);
     } catch (error) { showError(error); } finally { setBusy(undefined); }
   }
 
   async function cacheResult() {
-    if (!resultURL || !FileSystem.cacheDirectory) throw new Error('Görsel indirilemedi.');
+    if (!resultURL || !FileSystem.cacheDirectory) throw new Error(l('Görsel indirilemedi.', 'The image could not be downloaded.'));
     return (await FileSystem.downloadAsync(resultURL, `${FileSystem.cacheDirectory}vitrivo-${Date.now()}.png`)).uri;
   }
   async function downloadResult() {
-    setBusy('Görsel kaydediliyor…');
+    setBusy(l('Görsel kaydediliyor…', 'Saving image…'));
     try {
       const permission = await MediaLibrary.requestPermissionsAsync(true);
-      if (!permission.granted) throw new Error('Fotoğraflara kaydetme izni verilmedi.');
+      if (!permission.granted) throw new Error(l('Fotoğraflara kaydetme izni verilmedi.', 'Photo library permission was not granted.'));
       await MediaLibrary.saveToLibraryAsync(await cacheResult());
-      Alert.alert('Kaydedildi', 'Görsel Fotoğraflar uygulamasına kaydedildi.');
+      Alert.alert(l('Kaydedildi', 'Saved'), l('Görsel Fotoğraflar uygulamasına kaydedildi.', 'The image was saved to Photos.'));
     } catch (error) { showError(error); } finally { setBusy(undefined); }
   }
   async function shareResult() {
-    setBusy('Paylaşım hazırlanıyor…');
+    setBusy(l('Paylaşım hazırlanıyor…', 'Preparing to share…'));
     try {
-      if (!(await Sharing.isAvailableAsync())) throw new Error('Bu cihazda paylaşım kullanılamıyor.');
-      await Sharing.shareAsync(await cacheResult(), { mimeType: 'image/png', dialogTitle: 'Ürün görselini paylaş' });
+      if (!(await Sharing.isAvailableAsync())) throw new Error(l('Bu cihazda paylaşım kullanılamıyor.', 'Sharing is not available on this device.'));
+      await Sharing.shareAsync(await cacheResult(), { mimeType: 'image/png', dialogTitle: l('Ürün görselini paylaş', 'Share product image') });
     } catch (error) { showError(error); } finally { setBusy(undefined); }
   }
 
@@ -579,51 +593,51 @@ export default function App() {
   if (token && screen === 'gallery') return <ScreenTransition key="gallery" direction={transitionDirection}><GalleryScreen token={token} credits={credits} onStudio={() => setScreen('upload')} onAccount={() => setScreen('account')} /></ScreenTransition>;
   if (token && screen === 'account') return <ScreenTransition key="account" direction={transitionDirection}><AccountScreen token={token} email={userEmail} credits={credits} busy={Boolean(busy)} hasPassword={authProfile.has_password} providers={authProfile.providers} onBack={() => setScreen('upload')} onBuyCredits={() => setScreen('credits')} onLogout={logout} onDelete={deleteAccount} onDeleteSocial={deleteSocialAccount} /></ScreenTransition>;
   if (screen === 'scan') return (
-    <ScreenTransition key="scan" direction={transitionDirection}><Shell><View style={s.flex}><TopBar title="Ürünü Tara" onBack={() => setScreen('upload')} credits={credits} />
+    <ScreenTransition key="scan" direction={transitionDirection}><Shell><View style={s.flex}><TopBar title={l('Ürünü Tara', 'Scan Product')} onBack={() => setScreen('upload')} credits={credits} />
       <ScrollView contentContainerStyle={s.scanPage}>
-        <Text style={s.headlineNoPad}>Ürünü bir kez gösterin,{`\n`}tüm satış paketini hazırlayalım.</Text>
-        <Text style={s.scanLead}>Üç referans, yapay zekânın logo, renk, doku ve oranları uydurmasını engeller.</Text>
+        <Text style={s.headlineNoPad}>{l('Ürünü bir kez gösterin,\ntüm satış paketini hazırlayalım.', 'Show us the product once,\nget a complete sales pack.')}</Text>
+        <Text style={s.scanLead}>{l('Üç referans, yapay zekânın logo, renk, doku ve oranları uydurmasını engeller.', 'Three references help preserve the real logo, color, texture, and proportions.')}</Text>
         <View style={s.scanSlots}>{scanRoles.map((role, index) => <Pressable key={role} onPress={index === scanImages.length ? takeScanPhoto : undefined} style={[s.scanSlot, scanImages[index] && s.scanSlotFilled]}>
-          {scanImages[index] ? <Image source={{ uri: scanImages[index].uri }} style={s.scanSlotImage} /> : <><Text style={s.scanSlotNumber}>{index + 1}</Text><Text style={s.scanSlotTitle}>{role}</Text><Text style={s.scanSlotHint}>{index === scanImages.length ? 'Çekmek için dokun' : 'Sırayla ekleyin'}</Text></>}
+          {scanImages[index] ? <Image source={{ uri: scanImages[index].uri }} style={s.scanSlotImage} /> : <><Text style={s.scanSlotNumber}>{index + 1}</Text><Text style={s.scanSlotTitle}>{role}</Text><Text style={s.scanSlotHint}>{index === scanImages.length ? l('Çekmek için dokun', 'Tap to capture') : l('Sırayla ekleyin', 'Add in order')}</Text></>}
           {scanImages[index] && <View style={s.scanRoleBadge}><Text style={s.scanRoleText}>{role}</Text></View>}
         </Pressable>)}</View>
-        <View style={s.scanActions}><Outline title="Galeriden 1–3 Fotoğraf" onPress={pickScanImages} disabled={Boolean(busy)} /><Outline title="Kamerayla Ekle" onPress={takeScanPhoto} disabled={scanImages.length >= 3 || Boolean(busy)} /></View>
-        {scanImages.length > 0 && <Pressable onPress={() => { setScanImages([]); setUploadedScanImages([]); setScanReport(undefined); }}><Text style={s.clearScan}>Fotoğrafları temizle</Text></Pressable>}
-        <Text style={s.sectionLabel}>ÜRÜN KATEGORİSİ</Text>
+        <View style={s.scanActions}><Outline title={l('Galeriden 1–3 Fotoğraf', 'Choose 1–3 Photos')} onPress={pickScanImages} disabled={Boolean(busy)} /><Outline title={l('Kamerayla Ekle', 'Add with Camera')} onPress={takeScanPhoto} disabled={scanImages.length >= 3 || Boolean(busy)} /></View>
+        {scanImages.length > 0 && <Pressable onPress={() => { setScanImages([]); setUploadedScanImages([]); setScanReport(undefined); }}><Text style={s.clearScan}>{l('Fotoğrafları temizle', 'Clear photos')}</Text></Pressable>}
+        <Text style={s.sectionLabel}>{l('ÜRÜN KATEGORİSİ', 'PRODUCT CATEGORY')}</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.categoryRow}>{categories.map((item) => <Pressable key={item.id} onPress={() => setCategory(item.id)} style={[s.categoryChip, category === item.id && s.categoryChipActive]}><Text style={[s.categoryText, category === item.id && s.categoryTextActive]}>{item.label}</Text></Pressable>)}</ScrollView>
-        <View style={s.fidelityNote}><View style={s.fidelityIconWrap}><Feather name="shield" size={19} color={C.purple} /></View><View style={s.grow}><Text style={s.fidelityTitle}>Ürün Kimliği Kilidi</Text><Text style={s.fidelityText}>Çıktılar kaynak fotoğraflarla karşılaştırılır. Renk, logo ve temel biçim korunmadan paket hazır sayılmaz.</Text></View></View>
+        <View style={s.fidelityNote}><View style={s.fidelityIconWrap}><Feather name="shield" size={19} color={C.purple} /></View><View style={s.grow}><Text style={s.fidelityTitle}>{l('Ürün Kimliği Kilidi', 'Product Identity Lock')}</Text><Text style={s.fidelityText}>{l('Çıktılar kaynak fotoğraflarla karşılaştırılır. Renk, logo ve temel biçim korunmadan paket hazır sayılmaz.', 'Outputs are checked against your source photos. The pack is not considered ready unless color, logo, and core shape are preserved.')}</Text></View></View>
       </ScrollView>
-      <View style={s.sticky}><Primary title={busy ?? (!token ? 'Giriş Yap ve Analiz Et  →' : `Taramayı Analiz Et (${scanImages.length}/3)  →`)} onPress={token ? analyzeProductScan : () => openAuthentication('scan')} disabled={scanImages.length === 0 || Boolean(busy)} purple /><Text style={s.hint}>{token ? 'Analiz ücretsizdir · AI görsel kredisi harcanmaz' : 'Fotoğraflarınızı seçin; analizden önce hesabınızı bağlayın'}</Text></View>
+      <View style={s.sticky}><Primary title={busy ?? (!token ? l('Giriş Yap ve Analiz Et  →', 'Sign In & Analyze  →') : l(`Taramayı Analiz Et (${scanImages.length}/3)  →`, `Analyze Scan (${scanImages.length}/3)  →`))} onPress={token ? analyzeProductScan : () => openAuthentication('scan')} disabled={scanImages.length === 0 || Boolean(busy)} purple /><Text style={s.hint}>{token ? l('Analiz ücretsizdir · AI görsel kredisi harcanmaz', 'Analysis is free · No AI image credits used') : l('Fotoğraflarınızı seçin; analizden önce hesabınızı bağlayın', 'Choose your photos and sign in before analysis')}</Text></View>
     </View></Shell></ScreenTransition>
   );
   if (screen === 'scan-review' && scanReport) return (
-    <ScreenTransition key="scan-review" direction={transitionDirection}><Shell><View style={s.flex}><TopBar title="Tarama Raporu" onBack={() => setScreen('scan')} credits={credits} />
+    <ScreenTransition key="scan-review" direction={transitionDirection}><Shell><View style={s.flex}><TopBar title={l('Tarama Raporu', 'Scan Report')} onBack={() => setScreen('scan')} credits={credits} />
       <ScrollView contentContainerStyle={s.scanPage}>
-        <View style={[s.scoreHero, scanReport.readiness === 'retake' && s.scoreHeroBad]}><Text style={s.scoreEyebrow}>ÜRÜN KİMLİĞİ GÜVENİ</Text><Text style={s.scoreNumber}>%{scanReport.fidelity_score}</Text><Text style={s.scoreStatus}>{scanReport.readiness === 'ready' ? 'Üretime hazır' : scanReport.readiness === 'limited' ? 'Sınırlı referans' : 'Yeniden çekim öneriliyor'}</Text></View>
-        <View style={s.metricRow}><Metric label="Açı kapsamı" value={`%${scanReport.coverage_score}`} /><Metric label="Fotoğraf kalitesi" value={`%${scanReport.quality_score}`} /></View>
-        <View style={s.reportCard}><Text style={s.reportTitle}>Üretimden önce öneriler</Text>{scanReport.recommendations.map((item) => <Text key={item} style={s.reportText}>• {item}</Text>)}</View>
+        <View style={[s.scoreHero, scanReport.readiness === 'retake' && s.scoreHeroBad]}><Text style={s.scoreEyebrow}>{l('ÜRÜN KİMLİĞİ GÜVENİ', 'PRODUCT IDENTITY CONFIDENCE')}</Text><Text style={s.scoreNumber}>%{scanReport.fidelity_score}</Text><Text style={s.scoreStatus}>{scanReport.readiness === 'ready' ? l('Üretime hazır', 'Ready to create') : scanReport.readiness === 'limited' ? l('Sınırlı referans', 'Limited references') : l('Yeniden çekim öneriliyor', 'Retake recommended')}</Text></View>
+        <View style={s.metricRow}><Metric label={l('Açı kapsamı', 'Angle coverage')} value={`%${scanReport.coverage_score}`} /><Metric label={l('Fotoğraf kalitesi', 'Photo quality')} value={`%${scanReport.quality_score}`} /></View>
+        <View style={s.reportCard}><Text style={s.reportTitle}>{l('Üretimden önce öneriler', 'Recommendations before creation')}</Text>{scanReport.recommendations.map((item) => <Text key={item} style={s.reportText}>• {item}</Text>)}</View>
         <View style={s.scanThumbs}>{scanImages.map((item, index) => <View key={`${item.uri}-${index}`} style={s.scanThumbWrap}><Image source={{ uri: item.uri }} style={s.scanThumb} /><Text style={s.scanThumbLabel}>{scanRoles[index]}</Text><Text style={s.scanThumbScore}>%{uploadedScanImages[index]?.quality.score ?? 0}</Text></View>)}</View>
       </ScrollView>
-      <View style={s.sticky}><Primary title="Satış Paketini Seç  →" onPress={() => setScreen('package')} disabled={scanReport.readiness === 'retake'} purple /><Text style={s.hint}>{scanReport.readiness === 'retake' ? 'Önce sorunlu fotoğrafı değiştirin' : 'Referanslar yalnızca sizin hesabınızdan erişilebilir'}</Text></View>
+      <View style={s.sticky}><Primary title={l('Satış Paketini Seç  →', 'Choose Sales Pack  →')} onPress={() => setScreen('package')} disabled={scanReport.readiness === 'retake'} purple /><Text style={s.hint}>{scanReport.readiness === 'retake' ? l('Önce sorunlu fotoğrafı değiştirin', 'Replace the problematic photo first') : l('Referanslar yalnızca sizin hesabınızdan erişilebilir', 'Only your account can access these references')}</Text></View>
     </View></Shell></ScreenTransition>
   );
   if (screen === 'package' && scanReport) return (
-    <ScreenTransition key="package" direction={transitionDirection}><Shell><View style={s.flex}><TopBar title="Satış Paketi" onBack={() => setScreen('scan-review')} credits={credits} />
+    <ScreenTransition key="package" direction={transitionDirection}><Shell><View style={s.flex}><TopBar title={l('Satış Paketi', 'Sales Pack')} onBack={() => setScreen('scan-review')} credits={credits} />
       <ScrollView contentContainerStyle={s.packagePage}>
-        <Text style={s.headlineNoPad}>Tek görsel değil,{`\n`}satışa hazır içerik seçin.</Text><Text style={s.scanLead}>İhtiyacınız kadar üretin; kullanılmayan AI çağrısına ödeme yapmayın.</Text>
+        <Text style={s.headlineNoPad}>{l('Tek görsel değil,\nsatışa hazır içerik seçin.', 'Choose sales-ready content,\nnot just one image.')}</Text><Text style={s.scanLead}>{l('İhtiyacınız kadar üretin; kullanılmayan AI çağrısına ödeme yapmayın.', 'Create only what you need and never pay for unused AI calls.')}</Text>
         {scanReport.packages.map((item, index) => <StaggerItem key={item.id} index={index}><Pressable onPress={() => choosePackage(item.id)} style={[s.packageCard, index === 2 && s.packageFeatured]}>
-          <View style={s.packageHeader}><View><Text style={s.packageTitle}>{item.title}</Text><Text style={s.packageMode}>{item.fidelity_mode === 'pixel_locked' ? 'Piksel kilitli ürün' : 'Çoklu referans koruması'}</Text></View><View style={s.creditBubble}><Text style={s.creditBubbleText}>{item.credits} KREDİ</Text></View></View>
+          <View style={s.packageHeader}><View><Text style={s.packageTitle}>{item.title}</Text><Text style={s.packageMode}>{item.fidelity_mode === 'pixel_locked' ? l('Piksel kilitli ürün', 'Pixel-locked product') : l('Çoklu referans koruması', 'Multi-reference protection')}</Text></View><View style={s.creditBubble}><Text style={s.creditBubbleText}>{item.credits} {l('KREDİ', 'CREDITS')}</Text></View></View>
           {item.outputs.map((output) => <Text key={output} style={s.packageOutput}>✓ {output}</Text>)}
-          {item.id === 'complete_listing' && <Text style={s.packageSaving}>3 ayrı satış görseli · tek arka plan temizleme</Text>}
+          {item.id === 'complete_listing' && <Text style={s.packageSaving}>{l('3 ayrı satış görseli · tek arka plan temizleme', '3 sales images · one background removal')}</Text>}
         </Pressable></StaggerItem>)}
       </ScrollView>
     </View></Shell></ScreenTransition>
   );
   if (screen === 'perspective' && image) return (
-    <ScreenTransition key="perspective" direction={transitionDirection}><Shell><View style={s.flex}><TopBar title="Perspektif Düzelt" onBack={() => { setPerspectivePoints([]); setScreen('scene'); }} />
+    <ScreenTransition key="perspective" direction={transitionDirection}><Shell><View style={s.flex}><TopBar title={l('Perspektif Düzelt', 'Fix Perspective')} onBack={() => { setPerspectivePoints([]); setScreen('scene'); }} />
       <ScrollView contentContainerStyle={s.perspectivePage}>
-        <Text style={s.headlineNoPad}>Ön yüzün 4 köşesine dokunun</Text>
-        <Text style={s.perspectiveHelp}>Sırayla sol üst, sağ üst, sağ alt ve sol alt köşeyi seçin. Bu özellik kutu, kitap, tablo ve telefon gibi düz yüzeylerde çalışır.</Text>
+        <Text style={s.headlineNoPad}>{l('Ön yüzün 4 köşesine dokunun', 'Tap the 4 corners of the front face')}</Text>
+        <Text style={s.perspectiveHelp}>{l('Sırayla sol üst, sağ üst, sağ alt ve sol alt köşeyi seçin. Bu özellik kutu, kitap, tablo ve telefon gibi düz yüzeylerde çalışır.', 'Select top-left, top-right, bottom-right, then bottom-left. This works with flat surfaces such as boxes, books, frames, and phones.')}</Text>
         <Pressable
           style={[s.perspectiveImageWrap, { aspectRatio: image.width / image.height }]}
           onLayout={(event) => setPerspectiveLayout({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })}
@@ -632,79 +646,79 @@ export default function App() {
           <Image source={{ uri: image.uri }} style={s.perspectiveImage} resizeMode="stretch" />
           {perspectivePoints.map((point, index) => <View key={`${point.x}-${point.y}`} pointerEvents="none" style={[s.cornerPoint, { left: `${point.x * 100}%`, top: `${point.y * 100}%` }]}><Text style={s.cornerPointText}>{index + 1}</Text></View>)}
         </Pressable>
-        <Text style={s.pointProgress}>{perspectivePoints.length}/4 köşe seçildi</Text>
-        <View style={s.perspectiveActions}><Outline title="Son Noktayı Geri Al" onPress={() => setPerspectivePoints((points) => points.slice(0, -1))} disabled={perspectivePoints.length === 0 || Boolean(busy)} /><Outline title="Temizle" onPress={() => setPerspectivePoints([])} disabled={perspectivePoints.length === 0 || Boolean(busy)} /></View>
-        <Primary title={busy ?? (!token ? 'Giriş Yap ve Ücretsiz Düzelt  →' : 'Ücretsiz Düzelt  →')} onPress={token ? applyPerspectiveCorrection : () => openAuthentication('perspective')} disabled={perspectivePoints.length !== 4 || Boolean(busy)} purple />
-        <Text style={s.hint}>{token ? 'Kredi kullanılmaz · Görünmeyen ürün yüzleri yeniden oluşturulmaz' : 'Düzeltme ücretsizdir; sonucu hesabınıza bağlamak için giriş gerekir'}</Text>
+        <Text style={s.pointProgress}>{perspectivePoints.length}/4 {l('köşe seçildi', 'corners selected')}</Text>
+        <View style={s.perspectiveActions}><Outline title={l('Son Noktayı Geri Al', 'Undo Last Point')} onPress={() => setPerspectivePoints((points) => points.slice(0, -1))} disabled={perspectivePoints.length === 0 || Boolean(busy)} /><Outline title={l('Temizle', 'Clear')} onPress={() => setPerspectivePoints([])} disabled={perspectivePoints.length === 0 || Boolean(busy)} /></View>
+        <Primary title={busy ?? (!token ? l('Giriş Yap ve Ücretsiz Düzelt  →', 'Sign In & Fix Free  →') : l('Ücretsiz Düzelt  →', 'Fix for Free  →'))} onPress={token ? applyPerspectiveCorrection : () => openAuthentication('perspective')} disabled={perspectivePoints.length !== 4 || Boolean(busy)} purple />
+        <Text style={s.hint}>{token ? l('Kredi kullanılmaz · Görünmeyen ürün yüzleri yeniden oluşturulmaz', 'No credits used · Hidden product faces are not recreated') : l('Düzeltme ücretsizdir; sonucu hesabınıza bağlamak için giriş gerekir', 'Correction is free; sign in to save it to your account')}</Text>
       </ScrollView>
     </View></Shell></ScreenTransition>
   );
   if (screen === 'upload') return (
-    <ScreenTransition key="upload" direction={transitionDirection}><Shell><TopBar credits={token ? credits : undefined} onCredits={token ? () => setScreen('credits') : undefined} right={!token ? 'GİRİŞ' : undefined} onRight={!token ? () => openAuthentication('upload') : undefined} />
+    <ScreenTransition key="upload" direction={transitionDirection}><Shell><TopBar credits={token ? credits : undefined} onCredits={token ? () => setScreen('credits') : undefined} right={!token ? l('GİRİŞ', 'SIGN IN') : undefined} onRight={!token ? () => openAuthentication('upload') : undefined} />
       <ScrollView contentContainerStyle={s.page}>
-        <StaggerItem><Text style={s.display}>Fotoğraf değil,{`\n`}satış paketi üretin.</Text><Text style={s.lead}>Ürününüzü 3 açıdan gösterin; kimliğini koruyarak stüdyo çekimi, lifestyle görseli ve ilan içeriği hazırlayalım.</Text></StaggerItem>
+        <StaggerItem><Text style={s.display}>{l('Fotoğraf değil,\nsatış paketi üretin.', 'Create a sales pack,\nnot just a photo.')}</Text><Text style={s.lead}>{l('Ürününüzü 3 açıdan gösterin; kimliğini koruyarak stüdyo çekimi, lifestyle görseli ve ilan içeriği hazırlayalım.', 'Show your product from 3 angles and create studio shots, lifestyle images, and listing copy while preserving its identity.')}</Text></StaggerItem>
         <StaggerItem index={1}><Pressable style={({ pressed }) => [s.scanHero, pressed && s.pressed]} onPress={() => { setScanImages([]); setUploadedScanImages([]); setScanReport(undefined); setScreen('scan'); }}>
-          <View style={s.scanHeroTop}><View style={s.heroIcon}><Feather name="camera" size={22} color="#FFFFFF" /></View><View style={s.newBadge}><Text style={s.newBadgeText}>ÖNERİLEN</Text></View></View>
-          <View><Text style={s.scanHeroEyebrow}>ÇOKLU REFERANS</Text><Text style={s.scanHeroTitle}>Ürünü Tara</Text>
-          <Text style={s.scanHeroText}>Ön, açı ve detay fotoğraflarıyla ürünün gerçek kimliğini koruyan bir satış seti oluşturun.</Text></View>
-          <View style={s.scanHeroFooter}><View style={s.heroStepRow}><HeroStep number="01" label="Ön" /><HeroStep number="02" label="Açı" /><HeroStep number="03" label="Detay" /></View><View style={s.heroArrowButton}><Feather name="arrow-up-right" size={19} color="#FFFFFF" /></View></View>
+          <View style={s.scanHeroTop}><View style={s.heroIcon}><Feather name="camera" size={22} color="#FFFFFF" /></View><View style={s.newBadge}><Text style={s.newBadgeText}>{l('ÖNERİLEN', 'RECOMMENDED')}</Text></View></View>
+          <View><Text style={s.scanHeroEyebrow}>{l('ÇOKLU REFERANS', 'MULTI-REFERENCE')}</Text><Text style={s.scanHeroTitle}>{l('Ürünü Tara', 'Scan Product')}</Text>
+          <Text style={s.scanHeroText}>{l('Ön, açı ve detay fotoğraflarıyla ürünün gerçek kimliğini koruyan bir satış seti oluşturun.', 'Use front, angle, and detail photos to create a sales set that preserves the real product identity.')}</Text></View>
+          <View style={s.scanHeroFooter}><View style={s.heroStepRow}><HeroStep number="01" label={l('Ön', 'Front')} /><HeroStep number="02" label={l('Açı', 'Angle')} /><HeroStep number="03" label={l('Detay', 'Detail')} /></View><View style={s.heroArrowButton}><Feather name="arrow-up-right" size={19} color="#FFFFFF" /></View></View>
         </Pressable></StaggerItem>
-        <StaggerItem index={2}><Pressable style={s.singlePhoto} onPress={chooseImageSource}><View style={s.singlePhotoIcon}><Feather name="image" size={18} color={C.purple} /></View><View style={s.grow}><Text style={s.singlePhotoTitle}>Tek fotoğrafla hızlı düzenle</Text><Text style={s.singlePhotoText}>Arka plan silme veya tek sahne için</Text></View><Feather name="chevron-right" size={20} color={C.muted} /></Pressable></StaggerItem>
+        <StaggerItem index={2}><Pressable style={s.singlePhoto} onPress={chooseImageSource}><View style={s.singlePhotoIcon}><Feather name="image" size={18} color={C.purple} /></View><View style={s.grow}><Text style={s.singlePhotoTitle}>{l('Tek fotoğrafla hızlı düzenle', 'Quick Edit with One Photo')}</Text><Text style={s.singlePhotoText}>{l('Arka plan silme veya tek sahne için', 'For background removal or a single scene')}</Text></View><Feather name="chevron-right" size={20} color={C.muted} /></Pressable></StaggerItem>
       </ScrollView><BottomNav active="studio" onStudio={() => setScreen('upload')} onGallery={() => token ? setScreen('gallery') : openAuthentication('upload')} onAccount={() => token ? setScreen('account') : openAuthentication('upload')} credits={credits} guest={!token} />
     </Shell></ScreenTransition>
   );
   if (screen === 'scene') return (
-    <ScreenTransition key="scene" direction={transitionDirection}><Shell><View style={s.flex}><TopBar title="Sahne Seç" onBack={() => setScreen(scanReport ? 'package' : 'upload')} />
+    <ScreenTransition key="scene" direction={transitionDirection}><Shell><View style={s.flex}><TopBar title={l('Sahne Seç', 'Choose Scene')} onBack={() => setScreen(scanReport ? 'package' : 'upload')} />
       <ScrollView contentContainerStyle={s.scenePage}>
-        <Text style={s.headline}>{packageKind === 'complete_listing' ? 'Tam Satış Paketi' : 'Kusursuz Sahneyi Seçin'}</Text><Text style={s.subhead}>{packageKind === 'complete_listing' ? 'Beyaz stüdyo, lifestyle ve sıcak ürün sahnesi birlikte üretilecek.' : 'Ürününüzün hikayesini en iyi anlatan ortamı belirleyin.'}</Text>
-        {image && <View style={s.productStrip}><Image source={{ uri: image.uri }} style={s.thumb} /><View style={s.grow}><Text style={s.meta}>SEÇİLEN ÜRÜN</Text><Text numberOfLines={1} style={s.filename}>{image.fileName}</Text><Text style={s.resolution}>{image.width} × {image.height} px</Text></View><Pressable onPress={chooseImageSource}><Text style={s.change}>Değiştir</Text></Pressable></View>}
-        {image && <Pressable style={s.perspectiveAction} onPress={() => { setPerspectivePoints([]); setScreen('perspective'); }}><View style={s.perspectiveActionIcon}><Feather name="crop" size={18} color={C.purple} /></View><View style={s.grow}><Text style={s.perspectiveActionTitle}>Perspektifi Düzelt</Text><Text style={s.perspectiveActionText}>Kutu, kitap ve düz yüzeylerde ücretsiz geometrik düzeltme</Text></View><Feather name="chevron-right" size={19} color={C.purple} /></Pressable>}
-        {checkingCorrection && <Text style={s.hint}>Görsel hazırlanıyor…</Text>}
-        {freeCorrectionSuggested && <View style={s.freeTipCard}><Text style={s.freeTipTitle}>Ücretsiz düzeltme yeterli olabilir</Text><Text style={s.freeTipText}>Bu görsel düz bir yüzey gibi görünüyor. 3 kredi harcamadan önce ücretsiz açı düzeltmeyi deneyin.</Text><Pressable onPress={() => { setPerspectivePoints([]); setScreen('perspective'); }}><Text style={s.freeTipAction}>Ücretsiz Dene  →</Text></Pressable></View>}
-        {image && Math.min(image.width, image.height) < 768 && !quality && <Text style={s.warning}>Bu fotoğrafın çözünürlüğü düşük. Logo ve küçük ürün detayları yumuşayabilir.</Text>}
-        {quality && quality.issues.length > 0 && <View style={quality.grade === 'retake' ? s.qualityBad : s.qualityWarn}><Text style={s.qualityTitle}>{quality.grade === 'retake' ? 'Fotoğrafı yeniden çekmeniz önerilir' : 'Fotoğraf kullanılabilir'}</Text>{quality.issues.map((issue) => <Text key={issue.code} style={s.qualityText}>• {issue.message}</Text>)}</View>}
-        {packageKind === 'complete_listing' ? <View style={s.completeSummary}><Text style={s.completeSummaryTitle}>3 satış görseli</Text><Text style={s.completeSummaryText}>✓ Beyaz fon ana ilan görseli</Text><Text style={s.completeSummaryText}>✓ AI destekli profesyonel lifestyle açı</Text><Text style={s.completeSummaryText}>✓ Sıcak masa üstü ürün sahnesi</Text><Text style={s.completeSummaryNote}>Arka plan yalnızca bir kez temizlenir; böylece maliyet düşük kalır.</Text></View> : <>
+        <Text style={s.headline}>{packageKind === 'complete_listing' ? l('Tam Satış Paketi', 'Complete Sales Pack') : l('Kusursuz Sahneyi Seçin', 'Choose the Perfect Scene')}</Text><Text style={s.subhead}>{packageKind === 'complete_listing' ? l('Beyaz stüdyo, lifestyle ve sıcak ürün sahnesi birlikte üretilecek.', 'A white studio, lifestyle, and warm product scene will be created together.') : l('Ürününüzün hikayesini en iyi anlatan ortamı belirleyin.', 'Choose the setting that tells your product story best.')}</Text>
+        {image && <View style={s.productStrip}><Image source={{ uri: image.uri }} style={s.thumb} /><View style={s.grow}><Text style={s.meta}>{l('SEÇİLEN ÜRÜN', 'SELECTED PRODUCT')}</Text><Text numberOfLines={1} style={s.filename}>{image.fileName}</Text><Text style={s.resolution}>{image.width} × {image.height} px</Text></View><Pressable onPress={chooseImageSource}><Text style={s.change}>{l('Değiştir', 'Change')}</Text></Pressable></View>}
+        {image && <Pressable style={s.perspectiveAction} onPress={() => { setPerspectivePoints([]); setScreen('perspective'); }}><View style={s.perspectiveActionIcon}><Feather name="crop" size={18} color={C.purple} /></View><View style={s.grow}><Text style={s.perspectiveActionTitle}>{l('Perspektifi Düzelt', 'Fix Perspective')}</Text><Text style={s.perspectiveActionText}>{l('Kutu, kitap ve düz yüzeylerde ücretsiz geometrik düzeltme', 'Free geometric correction for boxes, books, and flat surfaces')}</Text></View><Feather name="chevron-right" size={19} color={C.purple} /></Pressable>}
+        {checkingCorrection && <Text style={s.hint}>{l('Görsel hazırlanıyor…', 'Preparing image…')}</Text>}
+        {freeCorrectionSuggested && <View style={s.freeTipCard}><Text style={s.freeTipTitle}>{l('Ücretsiz düzeltme yeterli olabilir', 'Free correction may be enough')}</Text><Text style={s.freeTipText}>{l('Bu görsel düz bir yüzey gibi görünüyor. 3 kredi harcamadan önce ücretsiz açı düzeltmeyi deneyin.', 'This looks like a flat surface. Try free angle correction before spending 3 credits.')}</Text><Pressable onPress={() => { setPerspectivePoints([]); setScreen('perspective'); }}><Text style={s.freeTipAction}>{l('Ücretsiz Dene  →', 'Try Free  →')}</Text></Pressable></View>}
+        {image && Math.min(image.width, image.height) < 768 && !quality && <Text style={s.warning}>{l('Bu fotoğrafın çözünürlüğü düşük. Logo ve küçük ürün detayları yumuşayabilir.', 'This photo has low resolution. Logos and small product details may appear soft.')}</Text>}
+        {quality && quality.issues.length > 0 && <View style={quality.grade === 'retake' ? s.qualityBad : s.qualityWarn}><Text style={s.qualityTitle}>{quality.grade === 'retake' ? l('Fotoğrafı yeniden çekmeniz önerilir', 'We recommend retaking the photo') : l('Fotoğraf kullanılabilir', 'Photo is usable')}</Text>{quality.issues.map((issue) => <Text key={issue.code} style={s.qualityText}>• {qualityIssueMessage(issue)}</Text>)}</View>}
+        {packageKind === 'complete_listing' ? <View style={s.completeSummary}><Text style={s.completeSummaryTitle}>{l('3 satış görseli', '3 sales images')}</Text><Text style={s.completeSummaryText}>✓ {l('Beyaz fon ana ilan görseli', 'Main listing image on white')}</Text><Text style={s.completeSummaryText}>✓ {l('AI destekli profesyonel lifestyle açı', 'AI-assisted professional lifestyle angle')}</Text><Text style={s.completeSummaryText}>✓ {l('Sıcak masa üstü ürün sahnesi', 'Warm tabletop product scene')}</Text><Text style={s.completeSummaryNote}>{l('Arka plan yalnızca bir kez temizlenir; böylece maliyet düşük kalır.', 'The background is removed only once to keep the cost low.')}</Text></View> : <>
         <View style={s.renderModes}>
-          <Text style={s.renderModeHeading}>ÜRÜNE NASIL DAVRANALIM?</Text>
-          <Pressable onPress={() => setRenderMode('hybrid')} style={[s.renderModeCard, renderMode === 'hybrid' && s.renderModeSelected]}><View style={s.grow}><Text style={s.renderModeTitle}>Kimliği Koru</Text><Text style={s.renderModeText}>Gerçek ürün, logo ve dokular aynen kalır. Çoğu ürün için önerilir.</Text></View><Text style={s.renderModePrice}>1 KREDİ</Text></Pressable>
-          <Pressable onPress={() => setRenderMode('perspective')} style={[s.renderModeCard, renderMode === 'perspective' && s.renderModeSelected]}><View style={s.grow}><Text style={s.renderModeTitle}>Profesyonel Yeniden Çekim</Text><Text style={s.renderModeText}>Açı, perspektif, kadraj, ışık ve mekânı ürün fotoğrafçısı gibi yeniden kurar. Tek fotoğrafta görünmeyen ayrıntıları tahmin edebilir.</Text></View><Text style={s.renderModePrice}>3 KREDİ</Text></Pressable>
+          <Text style={s.renderModeHeading}>{l('ÜRÜNE NASIL DAVRANALIM?', 'HOW SHOULD WE HANDLE THE PRODUCT?')}</Text>
+          <Pressable onPress={() => setRenderMode('hybrid')} style={[s.renderModeCard, renderMode === 'hybrid' && s.renderModeSelected]}><View style={s.grow}><Text style={s.renderModeTitle}>{l('Kimliği Koru', 'Preserve Identity')}</Text><Text style={s.renderModeText}>{l('Gerçek ürün, logo ve dokular aynen kalır. Çoğu ürün için önerilir.', 'Keeps the real product, logo, and textures intact. Recommended for most products.')}</Text></View><Text style={s.renderModePrice}>1 {l('KREDİ', 'CREDIT')}</Text></Pressable>
+          <Pressable onPress={() => setRenderMode('perspective')} style={[s.renderModeCard, renderMode === 'perspective' && s.renderModeSelected]}><View style={s.grow}><Text style={s.renderModeTitle}>{l('Profesyonel Yeniden Çekim', 'Professional Reshoot')}</Text><Text style={s.renderModeText}>{l('Açı, perspektif, kadraj, ışık ve mekânı ürün fotoğrafçısı gibi yeniden kurar. Tek fotoğrafta görünmeyen ayrıntıları tahmin edebilir.', 'Rebuilds angle, perspective, framing, lighting, and setting like a product photographer. It may infer details not visible in one photo.')}</Text></View><Text style={s.renderModePrice}>3 {l('KREDİ', 'CREDITS')}</Text></Pressable>
         </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.carousel}>
           {scenes.map((item) => <SceneCard key={item.id} item={item} selected={scene.id === item.id} onPress={() => setScene(item)} />)}
         </ScrollView>
         </>}
       </ScrollView>
-      <View style={s.sticky}><Primary title={!token ? 'Giriş Yap ve Üret  →' : packageKind === 'complete_listing' ? '3 Görsellik Paketi Üret  →' : 'Devam Et  →'} onPress={token ? processImage : () => openAuthentication('scene')} disabled={!canProcess} /><Text style={s.hint}>{token ? `${requiredCredits} kredi kullanılacak · ${credits} krediniz var` : 'Kredileriniz, işlemleriniz ve görselleriniz hesabınıza güvenle bağlanır'}</Text></View>
+      <View style={s.sticky}><Primary title={!token ? l('Giriş Yap ve Üret  →', 'Sign In & Create  →') : packageKind === 'complete_listing' ? l('3 Görsellik Paketi Üret  →', 'Create 3-Image Pack  →') : l('Devam Et  →', 'Continue  →')} onPress={token ? processImage : () => openAuthentication('scene')} disabled={!canProcess} /><Text style={s.hint}>{token ? l(`${requiredCredits} kredi kullanılacak · ${credits} krediniz var`, `${requiredCredits} credits will be used · You have ${credits}`) : l('Kredileriniz, işlemleriniz ve görselleriniz hesabınıza güvenle bağlanır', 'Your credits, jobs, and images are securely linked to your account')}</Text></View>
     </View></Shell></ScreenTransition>
   );
   return (
     <ScreenTransition key="result" direction={transitionDirection}><Shell><KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <TopBar title="Sonuç" onBack={() => setScreen('scene')} right={`${credits} KREDİ`} />
+      <TopBar title={l('Sonuç', 'Result')} onBack={() => setScreen('scene')} right={`${credits} ${l('KREDİ', 'CREDITS')}`} />
       <ScrollView contentContainerStyle={s.resultScroll} keyboardShouldPersistTaps="handled">
         <View style={s.resultFrame}>{(showAfter ? resultURL : image?.uri) && <RevealImage uri={(showAfter ? resultURL : image?.uri)!} style={s.resultImage} />}
-          <View style={s.toggle}><Toggle label="Önce" active={!showAfter} onPress={() => setShowAfter(false)} /><Toggle label="Sonra" active={showAfter} onPress={() => setShowAfter(true)} /></View>
+          <View style={s.toggle}><Toggle label={l('Önce', 'Before')} active={!showAfter} onPress={() => setShowAfter(false)} /><Toggle label={l('Sonra', 'After')} active={showAfter} onPress={() => setShowAfter(true)} /></View>
         </View>
         {resultURLs.length > 1 && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.resultGallery}>{resultURLs.map((url, index) => <Pressable key={url} onPress={() => { setResultURL(url); setShowAfter(true); }} style={[s.resultGalleryItem, resultURL === url && s.resultGallerySelected]}><Image source={{ uri: url }} style={s.resultGalleryImage} /><Text style={s.resultGalleryLabel}>{resultLabels[index] ?? ''}</Text></Pressable>)}</ScrollView>}
-        <StaggerItem index={1}><View style={s.resultPanel}><View style={s.resultHeading}><View><Text style={s.headlineNoPad}>{resultURLs.length > 1 ? 'Satış Paketiniz Hazır' : 'Görseliniz Hazır'}</Text><Text style={s.resultMeta}>{resultURLs.length > 1 ? '3 satış görseli · kimlik kontrollü · 5 kredi' : `${scene.title} · ${compositionMode === 'openai' ? 'Profesyonel yeniden çekim' : compositionMode === 'hybrid' ? 'Kimliği koruyan hibrit' : 'Hızlı sahne'} · ${compositionMode === 'openai' ? 3 : 1} kredi`}</Text></View><View style={s.ready}><Text style={s.readyText}>HAZIR ✓</Text></View></View>
-          {basicMode && <Text style={s.warning}>Temel silme modu kullanıldı. Düz ve tek renkli fonlarda en iyi sonucu verir.</Text>}
-          {quality && quality.issues.length > 0 && <Text style={s.warning}>{quality.issues.map((issue) => issue.message).join(' ')}</Text>}
-          <View style={s.actions}><Outline title="İndir" icon="download" onPress={downloadResult} disabled={Boolean(busy)} /><Outline title="Paylaş" icon="share-2" onPress={shareResult} disabled={Boolean(busy)} /></View>
+        <StaggerItem index={1}><View style={s.resultPanel}><View style={s.resultHeading}><View><Text style={s.headlineNoPad}>{resultURLs.length > 1 ? l('Satış Paketiniz Hazır', 'Your Sales Pack Is Ready') : l('Görseliniz Hazır', 'Your Image Is Ready')}</Text><Text style={s.resultMeta}>{resultURLs.length > 1 ? l('3 satış görseli · kimlik kontrollü · 5 kredi', '3 sales images · identity checked · 5 credits') : `${scene.title} · ${compositionMode === 'openai' ? l('Profesyonel yeniden çekim', 'Professional reshoot') : compositionMode === 'hybrid' ? l('Kimliği koruyan hibrit', 'Identity-preserving hybrid') : l('Hızlı sahne', 'Quick scene')} · ${compositionMode === 'openai' ? 3 : 1} ${l('kredi', 'credits')}`}</Text></View><View style={s.ready}><Text style={s.readyText}>{l('HAZIR ✓', 'READY ✓')}</Text></View></View>
+          {basicMode && <Text style={s.warning}>{l('Temel silme modu kullanıldı. Düz ve tek renkli fonlarda en iyi sonucu verir.', 'Basic removal mode was used. It works best with flat, solid-color backgrounds.')}</Text>}
+          {quality && quality.issues.length > 0 && <Text style={s.warning}>{quality.issues.map(qualityIssueMessage).join(' ')}</Text>}
+          <View style={s.actions}><Outline title={l('İndir', 'Download')} icon="download" onPress={downloadResult} disabled={Boolean(busy)} /><Outline title={l('Paylaş', 'Share')} icon="share-2" onPress={shareResult} disabled={Boolean(busy)} /></View>
           {packageKind !== 'complete_listing' && compositionMode === 'openai' && resultObjectKey && (
             <View style={s.angleCard}>
-              <Text style={s.angleTitle}>Farklı Açı Ekle</Text>
-              <Text style={s.angleText}>Aynı ürün, aynı sahne — yalnızca kamera açısı değişir. Görünmeyen taraflar icat edilmez.</Text>
+              <Text style={s.angleTitle}>{l('Farklı Açı Ekle', 'Add Another Angle')}</Text>
+              <Text style={s.angleText}>{l('Aynı ürün, aynı sahne — yalnızca kamera açısı değişir. Görünmeyen taraflar icat edilmez.', 'Same product, same scene — only the camera angle changes. Hidden sides are not invented.')}</Text>
               <View style={s.angleRow}>
                 {(['three_quarter_left', 'high_angle', 'close_up'] as AngleVariant[]).map((angle) => (
                   <Pressable key={angle} onPress={() => requestAngleVariant(angle)} disabled={Boolean(busy) || credits < 1} style={[s.angleChip, (Boolean(busy) || credits < 1) && s.disabled]}>
                     <Text style={s.angleChipText}>{angleLabels[angle]}</Text>
-                    <Text style={s.angleChipPrice}>1 KREDİ</Text>
+                    <Text style={s.angleChipPrice}>1 {l('KREDİ', 'CREDIT')}</Text>
                   </Pressable>
                 ))}
               </View>
             </View>
           )}
-          <Pressable style={s.aiButton} onPress={() => setCopyOpen((x) => !x)}><Text style={s.aiText}>Satış Açıklaması Oluştur</Text></Pressable>
-          {copyOpen && <StaggerItem><View style={s.copyForm}><Text style={s.meta}>ÜRÜN ADI</Text><TextInput value={productName} onChangeText={setProductName} placeholder="Örn. El Yapımı Keten Çanta" placeholderTextColor="#929398" style={s.input} /><Text style={s.meta}>ÖZELLİKLER</Text><TextInput value={features} onChangeText={setFeatures} placeholder="keten, fermuarlı, el yapımı" placeholderTextColor="#929398" style={s.input} /><Primary title={busy ?? 'Türkçe Metin Üret'} onPress={generateCopy} disabled={!productName.trim() || Boolean(busy)} purple />{copy ? <Text selectable style={s.copy}>{copy}</Text> : null}</View></StaggerItem>}
+          <Pressable style={s.aiButton} onPress={() => setCopyOpen((x) => !x)}><Text style={s.aiText}>{l('Satış Açıklaması Oluştur', 'Create Sales Description')}</Text></Pressable>
+          {copyOpen && <StaggerItem><View style={s.copyForm}><Text style={s.meta}>{l('ÜRÜN ADI', 'PRODUCT NAME')}</Text><TextInput value={productName} onChangeText={setProductName} placeholder={l('Örn. El Yapımı Keten Çanta', 'e.g. Handmade Linen Bag')} placeholderTextColor="#929398" style={s.input} /><Text style={s.meta}>{l('ÖZELLİKLER', 'FEATURES')}</Text><TextInput value={features} onChangeText={setFeatures} placeholder={l('keten, fermuarlı, el yapımı', 'linen, zippered, handmade')} placeholderTextColor="#929398" style={s.input} /><Primary title={busy ?? l('Türkçe Metin Üret', 'Generate English Copy')} onPress={generateCopy} disabled={!productName.trim() || Boolean(busy)} purple />{copy ? <Text selectable style={s.copy}>{copy}</Text> : null}</View></StaggerItem>}
         </View></StaggerItem>
       </ScrollView><BottomNav active="studio" onStudio={() => setScreen('upload')} onGallery={() => setScreen('gallery')} onAccount={() => setScreen('account')} credits={credits} />
     </KeyboardAvoidingView></Shell></ScreenTransition>
@@ -725,7 +739,7 @@ function LaunchScreen({ onFinished }: { onFinished: () => void }) {
       Animated.timing(exit, { toValue: 0, duration: 300, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }),
     ]).start(({ finished }) => { if (finished) onFinished(); });
   }, [exit, onFinished, opacity, scale]);
-  return <Animated.View style={[s.launch, { opacity: exit }]}><StatusBar style="light" /><Animated.View style={[s.launchBrand, { opacity, transform: [{ scale }] }]}><Image source={require('./assets/splash-icon.png')} style={s.launchMark} /><Text style={s.launchWordmark}>VITRIVO</Text><Text style={s.launchTagline}>Satışa hazır ürün görselleri</Text></Animated.View></Animated.View>;
+  return <Animated.View style={[s.launch, { opacity: exit }]}><StatusBar style="light" /><Animated.View style={[s.launchBrand, { opacity, transform: [{ scale }] }]}><Image source={require('./assets/splash-icon.png')} style={s.launchMark} /><Text style={s.launchWordmark}>VITRIVO</Text><Text style={s.launchTagline}>{l('Satışa hazır ürün görselleri', 'Sales-ready product images')}</Text></Animated.View></Animated.View>;
 }
 
 function ScreenTransition({ children, direction = 1 }: PropsWithChildren<{ direction?: 1 | -1 }>) {
@@ -785,27 +799,27 @@ function AuthScreen({ busy, onClose, onAuthenticate, onSocialAuthenticate, onVer
   async function submit() {
     if (mode === 'login') return void await onAuthenticate(mode, email.trim(), password);
     if (mode === 'signup') {
-      if (password !== passwordAgain) return void Alert.alert('Şifreler eşleşmiyor', 'İki şifre alanını aynı girin.');
+      if (password !== passwordAgain) return void Alert.alert(l('Şifreler eşleşmiyor', 'Passwords do not match'), l('İki şifre alanını aynı girin.', 'Enter the same password in both fields.'));
       const result = await onAuthenticate(mode, email.trim(), password);
       if (result) { setVerificationToken(result.verificationToken ?? ''); setMode('verify'); }
       return;
     }
     if (mode === 'verify') {
-      if (!verificationToken) return void Alert.alert('E-postanızı kontrol edin', 'Doğrulama bağlantısını bu iPhone’da açın.');
+      if (!verificationToken) return void Alert.alert(l('E-postanızı kontrol edin', 'Check your email'), l('Doğrulama bağlantısını bu iPhone’da açın.', 'Open the verification link on this iPhone.'));
       await onVerifyEmail(verificationToken);
       return;
     }
     if (mode === 'forgot') {
       try {
-        const result = await requestJSON<{ message: string; reset_token?: string }>('/api/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email: email.trim() }) });
+        const result = await requestJSON<{ message: string; reset_token?: string }>('/api/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email: email.trim(), language: appLanguage }) });
         if (result.reset_token) { setResetToken(result.reset_token); setMode('reset'); }
-        else { Alert.alert('E-postanızı kontrol edin', result.message); setMode('login'); }
+        else { Alert.alert(l('E-postanızı kontrol edin', 'Check your email'), l(result.message, 'If this email is registered, a password reset link has been sent.')); setMode('login'); }
       } catch (error) { showError(error); }
       return;
     }
     try {
       await requestJSON('/api/auth/reset-password', { method: 'POST', body: JSON.stringify({ token: resetToken, password }) });
-      Alert.alert('Şifre yenilendi', 'Yeni şifrenizle giriş yapabilirsiniz.'); setPassword(''); setMode('login');
+      Alert.alert(l('Şifre yenilendi', 'Password updated'), l('Yeni şifrenizle giriş yapabilirsiniz.', 'You can now sign in with your new password.')); setPassword(''); setMode('login');
     } catch (error) { showError(error); }
   }
 
@@ -821,32 +835,32 @@ function AuthScreen({ busy, onClose, onAuthenticate, onSocialAuthenticate, onVer
 
   async function resendVerification() {
     try {
-      const result = await requestJSON<{ message: string; verification_token?: string }>('/api/auth/resend-verification', { method: 'POST', body: JSON.stringify({ email: email.trim() }) });
+      const result = await requestJSON<{ message: string; verification_token?: string }>('/api/auth/resend-verification', { method: 'POST', body: JSON.stringify({ email: email.trim(), language: appLanguage }) });
       if (result.verification_token) setVerificationToken(result.verification_token);
-      Alert.alert('Bağlantı gönderildi', result.message);
+      Alert.alert(l('Bağlantı gönderildi', 'Link sent'), l(result.message, 'If the email is awaiting verification, a new link has been sent.'));
     } catch (error) { showError(error); }
   }
 
-  const title = mode === 'signup' ? 'Hesap oluştur' : mode === 'verify' ? 'E-postanızı doğrulayın' : mode === 'forgot' ? 'Şifremi unuttum' : mode === 'reset' ? 'Yeni şifre belirle' : 'Tekrar hoş geldiniz';
+  const title = mode === 'signup' ? l('Hesap oluştur', 'Create account') : mode === 'verify' ? l('E-postanızı doğrulayın', 'Verify your email') : mode === 'forgot' ? l('Şifremi unuttum', 'Forgot password') : mode === 'reset' ? l('Yeni şifre belirle', 'Set a new password') : l('Tekrar hoş geldiniz', 'Welcome back');
   const passwordStrong = password.length >= 10 && /\p{L}/u.test(password) && /\d/.test(password);
   return <SafeAreaView style={s.safe}><StatusBar style="dark" /><Animated.View style={[s.flex, { opacity: panel, transform: [{ translateY: panel.interpolate({ inputRange: [0, 1], outputRange: [28, 0] }) }] }]}><KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView contentContainerStyle={s.authPage} keyboardShouldPersistTaps="handled">
-    <View style={s.authBrandRow}><View style={[s.brand, s.authBrand]}><Text style={s.brandText}>VITRIVO</Text></View>{(mode === 'login' || mode === 'signup') && <Pressable accessibilityRole="button" accessibilityLabel="Giriş ekranını kapat" onPress={onClose} style={s.authClose}><Feather name="x" size={20} color={C.muted} /></Pressable>}</View>
+    <View style={s.authBrandRow}><View style={[s.brand, s.authBrand]}><Text style={s.brandText}>VITRIVO</Text></View>{(mode === 'login' || mode === 'signup') && <Pressable accessibilityRole="button" accessibilityLabel={l('Giriş ekranını kapat', 'Close sign-in screen')} onPress={onClose} style={s.authClose}><Feather name="x" size={20} color={C.muted} /></Pressable>}</View>
     <Image source={require('./assets/scenes/white-studio.jpg')} style={s.authHero} />
     <Text style={s.authTitle}>{title}</Text>
-    <Text style={s.welcomeBody}>{mode === 'verify' ? `${email || 'E-posta adresinize'} gönderdiğimiz bağlantıyı açın.` : mode === 'forgot' ? 'Şifre yenileme bağlantısını gönderebilmemiz için e-posta adresinizi yazın.' : mode === 'reset' ? 'En az 10 karakter, bir harf ve bir rakam içeren yeni şifrenizi belirleyin.' : 'Ürün fotoğraflarınızı profesyonel sahnelere dönüştürün.'}</Text>
+    <Text style={s.welcomeBody}>{mode === 'verify' ? l(`${email || 'E-posta adresinize'} gönderdiğimiz bağlantıyı açın.`, `Open the link we sent to ${email || 'your email address'}.`) : mode === 'forgot' ? l('Şifre yenileme bağlantısını gönderebilmemiz için e-posta adresinizi yazın.', 'Enter your email address to receive a password reset link.') : mode === 'reset' ? l('En az 10 karakter, bir harf ve bir rakam içeren yeni şifrenizi belirleyin.', 'Choose a password with at least 10 characters, one letter, and one number.') : l('Ürün fotoğraflarınızı profesyonel sahnelere dönüştürün.', 'Turn product photos into professional scenes.')}</Text>
     {(mode === 'login' || mode === 'signup') && <View style={s.socialStack}>
       {appleAvailable && <AppleAuthentication.AppleAuthenticationButton buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE} buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.BLACK} cornerRadius={14} style={s.appleButton} onPress={() => void signInWithProvider('apple')} />}
-      {GOOGLE_SIGN_IN_ENABLED && Platform.OS !== 'web' && <GoogleSigninButton accessibilityLabel="Google ile devam et" color={GoogleSigninButton.Color.Light} disabled={busy} onPress={() => void signInWithProvider('google')} size={GoogleSigninButton.Size.Wide} style={s.googleButton} />}
-      <View style={s.authDivider}><View style={s.dividerLine} /><Text style={s.dividerText}>VEYA</Text><View style={s.dividerLine} /></View>
+      {GOOGLE_SIGN_IN_ENABLED && Platform.OS !== 'web' && <GoogleSigninButton accessibilityLabel={l('Google ile devam et', 'Continue with Google')} color={GoogleSigninButton.Color.Light} disabled={busy} onPress={() => void signInWithProvider('google')} size={GoogleSigninButton.Size.Wide} style={s.googleButton} />}
+      <View style={s.authDivider}><View style={s.dividerLine} /><Text style={s.dividerText}>{l('VEYA', 'OR')}</Text><View style={s.dividerLine} /></View>
     </View>}
-    {mode !== 'reset' && mode !== 'verify' && <><Text style={s.meta}>E-POSTA</Text><TextInput autoCapitalize="none" autoComplete="email" keyboardType="email-address" value={email} onChangeText={setEmail} placeholder="ornek@eposta.com" placeholderTextColor="#929398" style={s.authInput} /></>}
-    {mode !== 'forgot' && mode !== 'verify' && <><View style={s.passwordLabel}><Text style={s.meta}>ŞİFRE</Text><Pressable onPress={() => setShowPassword((value) => !value)}><Text style={s.showPassword}>{showPassword ? 'Gizle' : 'Göster'}</Text></Pressable></View><TextInput secureTextEntry={!showPassword} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={password} onChangeText={setPassword} placeholder="En az 10 karakter" placeholderTextColor="#929398" style={s.authInput} /></>}
-    {mode === 'signup' && <><Text style={s.meta}>ŞİFREYİ TEKRAR YAZIN</Text><TextInput secureTextEntry={!showPassword} autoComplete="new-password" value={passwordAgain} onChangeText={setPasswordAgain} placeholder="Şifrenizi tekrar yazın" placeholderTextColor="#929398" style={s.authInput} /><Text style={[s.passwordRule, passwordStrong && s.passwordRuleGood]}>{passwordStrong ? '✓ Güçlü parola koşulları tamam' : '10+ karakter · en az 1 harf · en az 1 rakam'}</Text><View style={s.termsRow}><Pressable accessibilityRole="checkbox" accessibilityState={{ checked: termsAccepted }} onPress={() => setTermsAccepted((value) => !value)}><View style={[s.checkbox, termsAccepted && s.checkboxActive]}><Text style={s.checkboxText}>{termsAccepted ? '✓' : ''}</Text></View></Pressable><Text style={s.termsText}><Text onPress={() => void Linking.openURL(`${API_URL}/terms`)} style={s.termsLink}>Kullanım Koşulları</Text> ve <Text onPress={() => void Linking.openURL(`${API_URL}/privacy`)} style={s.termsLink}>Gizlilik Politikası</Text>’nı kabul ediyorum.</Text></View></>}
-    <Primary title={busy ? 'Lütfen bekleyin…' : mode === 'signup' ? 'Hesap Oluştur' : mode === 'verify' ? 'Doğrulamayı Tamamla' : mode === 'forgot' ? 'Bağlantı Gönder' : mode === 'reset' ? 'Şifreyi Yenile' : 'Giriş Yap'} onPress={submit} disabled={busy || ((mode === 'login' || mode === 'signup' || mode === 'forgot') && !email.trim()) || ((mode === 'signup' || mode === 'reset') && !passwordStrong) || (mode === 'login' && !password) || (mode === 'signup' && (!termsAccepted || password !== passwordAgain))} />
-    {mode === 'verify' && <Pressable onPress={resendVerification}><Text style={s.authLink}>Doğrulama bağlantısını tekrar gönder</Text></Pressable>}
-    {mode === 'login' && <Pressable onPress={() => setMode('forgot')}><Text style={s.authLink}>Şifremi unuttum</Text></Pressable>}
-    {(mode === 'login' || mode === 'signup') && <Pressable onPress={() => setMode(mode === 'login' ? 'signup' : 'login')}><Text style={s.authLink}>{mode === 'login' ? 'Hesabınız yok mu? Kayıt olun' : 'Zaten hesabınız var mı? Giriş yapın'}</Text></Pressable>}
-    {(mode === 'forgot' || mode === 'reset' || mode === 'verify') && <Pressable onPress={() => setMode('login')}><Text style={s.authLink}>Giriş ekranına dön</Text></Pressable>}
+    {mode !== 'reset' && mode !== 'verify' && <><Text style={s.meta}>{l('E-POSTA', 'EMAIL')}</Text><TextInput autoCapitalize="none" autoComplete="email" keyboardType="email-address" value={email} onChangeText={setEmail} placeholder={l('ornek@eposta.com', 'name@example.com')} placeholderTextColor="#929398" style={s.authInput} /></>}
+    {mode !== 'forgot' && mode !== 'verify' && <><View style={s.passwordLabel}><Text style={s.meta}>{l('ŞİFRE', 'PASSWORD')}</Text><Pressable onPress={() => setShowPassword((value) => !value)}><Text style={s.showPassword}>{showPassword ? l('Gizle', 'Hide') : l('Göster', 'Show')}</Text></Pressable></View><TextInput secureTextEntry={!showPassword} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={password} onChangeText={setPassword} placeholder={l('En az 10 karakter', 'At least 10 characters')} placeholderTextColor="#929398" style={s.authInput} /></>}
+    {mode === 'signup' && <><Text style={s.meta}>{l('ŞİFREYİ TEKRAR YAZIN', 'CONFIRM PASSWORD')}</Text><TextInput secureTextEntry={!showPassword} autoComplete="new-password" value={passwordAgain} onChangeText={setPasswordAgain} placeholder={l('Şifrenizi tekrar yazın', 'Enter your password again')} placeholderTextColor="#929398" style={s.authInput} /><Text style={[s.passwordRule, passwordStrong && s.passwordRuleGood]}>{passwordStrong ? l('✓ Güçlü parola koşulları tamam', '✓ Strong password requirements met') : l('10+ karakter · en az 1 harf · en az 1 rakam', '10+ characters · at least 1 letter · at least 1 number')}</Text><View style={s.termsRow}><Pressable accessibilityRole="checkbox" accessibilityState={{ checked: termsAccepted }} onPress={() => setTermsAccepted((value) => !value)}><View style={[s.checkbox, termsAccepted && s.checkboxActive]}><Text style={s.checkboxText}>{termsAccepted ? '✓' : ''}</Text></View></Pressable><Text style={s.termsText}>{l('', 'I agree to the ')}<Text onPress={() => void Linking.openURL(`${API_URL}/terms`)} style={s.termsLink}>{l('Kullanım Koşulları', 'Terms of Use')}</Text>{l(' ve ', ' and ')}<Text onPress={() => void Linking.openURL(`${API_URL}/privacy`)} style={s.termsLink}>{l('Gizlilik Politikası', 'Privacy Policy')}</Text>{l('’nı kabul ediyorum.', '.')}</Text></View></>}
+    <Primary title={busy ? l('Lütfen bekleyin…', 'Please wait…') : mode === 'signup' ? l('Hesap Oluştur', 'Create Account') : mode === 'verify' ? l('Doğrulamayı Tamamla', 'Complete Verification') : mode === 'forgot' ? l('Bağlantı Gönder', 'Send Link') : mode === 'reset' ? l('Şifreyi Yenile', 'Reset Password') : l('Giriş Yap', 'Sign In')} onPress={submit} disabled={busy || ((mode === 'login' || mode === 'signup' || mode === 'forgot') && !email.trim()) || ((mode === 'signup' || mode === 'reset') && !passwordStrong) || (mode === 'login' && !password) || (mode === 'signup' && (!termsAccepted || password !== passwordAgain))} />
+    {mode === 'verify' && <Pressable onPress={resendVerification}><Text style={s.authLink}>{l('Doğrulama bağlantısını tekrar gönder', 'Resend verification link')}</Text></Pressable>}
+    {mode === 'login' && <Pressable onPress={() => setMode('forgot')}><Text style={s.authLink}>{l('Şifremi unuttum', 'Forgot password')}</Text></Pressable>}
+    {(mode === 'login' || mode === 'signup') && <Pressable onPress={() => setMode(mode === 'login' ? 'signup' : 'login')}><Text style={s.authLink}>{mode === 'login' ? l('Hesabınız yok mu? Kayıt olun', "Don't have an account? Sign up") : l('Zaten hesabınız var mı? Giriş yapın', 'Already have an account? Sign in')}</Text></Pressable>}
+    {(mode === 'forgot' || mode === 'reset' || mode === 'verify') && <Pressable onPress={() => setMode('login')}><Text style={s.authLink}>{l('Giriş ekranına dön', 'Back to sign in')}</Text></Pressable>}
   </ScrollView></KeyboardAvoidingView></Animated.View></SafeAreaView>;
 }
 
@@ -867,26 +881,26 @@ function AccountScreen({ token, email, credits, busy, hasPassword, providers, on
   const [creditHistory, setCreditHistory] = useState<CreditHistoryItem[]>([]);
   useEffect(() => { void requestJSON<{ transactions: CreditHistoryItem[] }>('/api/credits/history', {}, token).then((data) => setCreditHistory(data.transactions)).catch(() => undefined); }, [token, credits]);
   function confirmPasswordDelete() {
-    Alert.alert('Hesabı kalıcı olarak sil', 'Hesabınız ve ilişkili kayıtlarınız geri alınamayacak şekilde silinecek.', [
-      { text: 'Vazgeç', style: 'cancel' },
-      { text: 'Hesabı Sil', style: 'destructive', onPress: () => onDelete(password) },
+    Alert.alert(l('Hesabı kalıcı olarak sil', 'Permanently delete account'), l('Hesabınız ve ilişkili kayıtlarınız geri alınamayacak şekilde silinecek.', 'Your account and related records will be permanently deleted.'), [
+      { text: l('Vazgeç', 'Cancel'), style: 'cancel' },
+      { text: l('Hesabı Sil', 'Delete Account'), style: 'destructive', onPress: () => onDelete(password) },
     ]);
   }
   function confirmSocialDelete(provider: SocialProvider) {
     const providerName = provider === 'apple' ? 'Apple' : 'Google';
-    Alert.alert('Hesabı kalıcı olarak sil', `Önce ${providerName} hesabınızla kimliğinizi tekrar doğrulayacağız. Tüm verileriniz kalıcı olarak silinecek.`, [
-      { text: 'Vazgeç', style: 'cancel' },
-      { text: `${providerName} ile Doğrula ve Sil`, style: 'destructive', onPress: () => onDeleteSocial(provider) },
+    Alert.alert(l('Hesabı kalıcı olarak sil', 'Permanently delete account'), l(`Önce ${providerName} hesabınızla kimliğinizi tekrar doğrulayacağız. Tüm verileriniz kalıcı olarak silinecek.`, `We will first verify your identity with ${providerName}. All your data will be permanently deleted.`), [
+      { text: l('Vazgeç', 'Cancel'), style: 'cancel' },
+      { text: l(`${providerName} ile Doğrula ve Sil`, `Verify with ${providerName} & Delete`), style: 'destructive', onPress: () => onDeleteSocial(provider) },
     ]);
   }
-  return <Shell><TopBar title="Hesabım" onBack={onBack} /><ScrollView contentContainerStyle={s.accountPage} keyboardShouldPersistTaps="handled">
-    <View style={s.accountCard}><View style={s.accountAvatar}><Feather name="user" size={22} color={C.purple} /></View><View style={s.grow}><Text style={s.meta}>VITRIVO HESABI</Text><Text numberOfLines={1} style={s.accountEmail}>{email}</Text></View><View style={s.balanceBlock}><Text style={s.accountCredits}>{credits}</Text><Text style={s.balanceLabel}>KREDİ</Text></View></View>
-    <Primary title="Kredi Satın Al" onPress={onBuyCredits} purple />
-    <View style={s.historyCard}><Text style={s.historyTitle}>Kredi Hareketleri</Text>{creditHistory.length === 0 ? <View style={s.historyEmptyRow}><View style={s.emptySmallIcon}><Feather name="credit-card" size={18} color={C.muted} /></View><View style={s.grow}><Text style={s.historyEmptyTitle}>Henüz hareket yok</Text><Text style={s.historyEmpty}>Satın aldığınız krediler burada görünecek.</Text></View></View> : creditHistory.slice(0, 10).map((item) => <View key={item.id} style={s.historyRow}><View><Text style={s.historyProduct}>{item.credits_added} kredi satın alındı</Text><Text style={s.historyDate}>{new Date(item.created_at).toLocaleDateString('tr-TR')}</Text></View><Text style={s.historyAmount}>+{item.credits_added}</Text></View>)}</View>
-    <View style={s.legalLinks}><Pressable onPress={() => void Linking.openURL(`${API_URL}/privacy`)}><Text style={s.authLink}>Gizlilik Politikası</Text></Pressable><Pressable onPress={() => void Linking.openURL(`${API_URL}/terms`)}><Text style={s.authLink}>Kullanım Koşulları</Text></Pressable><Pressable onPress={() => void Linking.openURL(`${API_URL}/support`)}><Text style={s.authLink}>Destek</Text></Pressable></View>
-    <Outline title="Çıkış Yap" onPress={onLogout} disabled={busy} />
-    <View style={s.dangerCard}><Text style={s.dangerTitle}>Hesabı ve verileri sil</Text>
-      {hasPassword ? <><Text style={s.dangerText}>Devam etmek için mevcut şifrenizi yazın.</Text><TextInput secureTextEntry value={password} onChangeText={setPassword} placeholder="Mevcut şifreniz" placeholderTextColor="#929398" style={s.authInput} /><Pressable disabled={password.length < 10 || busy} onPress={confirmPasswordDelete} style={[s.deleteButton, (password.length < 10 || busy) && s.disabled]}><Text style={s.deleteText}>Hesabı Kalıcı Olarak Sil</Text></Pressable></> : <><Text style={s.dangerText}>Hesabınızı oluşturduğunuz sağlayıcıyla tekrar doğrulayın.</Text>{providers.map((provider) => <Pressable key={provider} disabled={busy} onPress={() => confirmSocialDelete(provider)} style={[s.deleteButton, busy && s.disabled]}><Text style={s.deleteText}>{provider === 'apple' ? 'Apple' : 'Google'} ile Doğrula ve Sil</Text></Pressable>)}</>}
+  return <Shell><TopBar title={l('Hesabım', 'My Account')} onBack={onBack} /><ScrollView contentContainerStyle={s.accountPage} keyboardShouldPersistTaps="handled">
+    <View style={s.accountCard}><View style={s.accountAvatar}><Feather name="user" size={22} color={C.purple} /></View><View style={s.grow}><Text style={s.meta}>{l('VITRIVO HESABI', 'VITRIVO ACCOUNT')}</Text><Text numberOfLines={1} style={s.accountEmail}>{email}</Text></View><View style={s.balanceBlock}><Text style={s.accountCredits}>{credits}</Text><Text style={s.balanceLabel}>{l('KREDİ', 'CREDITS')}</Text></View></View>
+    <Primary title={l('Kredi Satın Al', 'Buy Credits')} onPress={onBuyCredits} purple />
+    <View style={s.historyCard}><Text style={s.historyTitle}>{l('Kredi Hareketleri', 'Credit History')}</Text>{creditHistory.length === 0 ? <View style={s.historyEmptyRow}><View style={s.emptySmallIcon}><Feather name="credit-card" size={18} color={C.muted} /></View><View style={s.grow}><Text style={s.historyEmptyTitle}>{l('Henüz hareket yok', 'No activity yet')}</Text><Text style={s.historyEmpty}>{l('Satın aldığınız krediler burada görünecek.', 'Credits you purchase will appear here.')}</Text></View></View> : creditHistory.slice(0, 10).map((item) => <View key={item.id} style={s.historyRow}><View><Text style={s.historyProduct}>{l(`${item.credits_added} kredi satın alındı`, `${item.credits_added} credits purchased`)}</Text><Text style={s.historyDate}>{formatLocalDate(item.created_at)}</Text></View><Text style={s.historyAmount}>+{item.credits_added}</Text></View>)}</View>
+    <View style={s.legalLinks}><Pressable onPress={() => void Linking.openURL(`${API_URL}/privacy`)}><Text style={s.authLink}>{l('Gizlilik Politikası', 'Privacy Policy')}</Text></Pressable><Pressable onPress={() => void Linking.openURL(`${API_URL}/terms`)}><Text style={s.authLink}>{l('Kullanım Koşulları', 'Terms of Use')}</Text></Pressable><Pressable onPress={() => void Linking.openURL(`${API_URL}/support`)}><Text style={s.authLink}>{l('Destek', 'Support')}</Text></Pressable></View>
+    <Outline title={l('Çıkış Yap', 'Sign Out')} onPress={onLogout} disabled={busy} />
+    <View style={s.dangerCard}><Text style={s.dangerTitle}>{l('Hesabı ve verileri sil', 'Delete account and data')}</Text>
+      {hasPassword ? <><Text style={s.dangerText}>{l('Devam etmek için mevcut şifrenizi yazın.', 'Enter your current password to continue.')}</Text><TextInput secureTextEntry value={password} onChangeText={setPassword} placeholder={l('Mevcut şifreniz', 'Current password')} placeholderTextColor="#929398" style={s.authInput} /><Pressable disabled={password.length < 10 || busy} onPress={confirmPasswordDelete} style={[s.deleteButton, (password.length < 10 || busy) && s.disabled]}><Text style={s.deleteText}>{l('Hesabı Kalıcı Olarak Sil', 'Permanently Delete Account')}</Text></Pressable></> : <><Text style={s.dangerText}>{l('Hesabınızı oluşturduğunuz sağlayıcıyla tekrar doğrulayın.', 'Verify again with the provider used to create your account.')}</Text>{providers.map((provider) => <Pressable key={provider} disabled={busy} onPress={() => confirmSocialDelete(provider)} style={[s.deleteButton, busy && s.disabled]}><Text style={s.deleteText}>{l(`${provider === 'apple' ? 'Apple' : 'Google'} ile Doğrula ve Sil`, `Verify with ${provider === 'apple' ? 'Apple' : 'Google'} & Delete`)}</Text></Pressable>)}</>}
     </View>
   </ScrollView></Shell>;
 }
@@ -895,13 +909,13 @@ function GalleryScreen({ token, credits, onStudio, onAccount }: { token: string;
   const [jobs, setJobs] = useState<GalleryJob[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
-  useEffect(() => { void requestJSON<{ jobs: GalleryJob[] }>('/api/images', {}, token).then((data) => setJobs(data.jobs)).catch((reason) => setError(reason instanceof Error ? reason.message : 'Geçmiş alınamadı.')).finally(() => setLoading(false)); }, [token]);
+  useEffect(() => { void requestJSON<{ jobs: GalleryJob[] }>('/api/images', {}, token).then((data) => setJobs(data.jobs)).catch((reason) => setError(reason instanceof Error ? reason.message : l('Geçmiş alınamadı.', 'Could not load history.'))).finally(() => setLoading(false)); }, [token]);
   const completed = jobs.filter((job) => job.status === 'completed' && job.final_url);
-  return <Shell><View style={s.flex}><TopBar title="Galeri" credits={credits} /><ScrollView contentContainerStyle={s.galleryPage}>
-    <Text style={s.headlineNoPad}>Ürün görselleriniz</Text><Text style={s.storeLead}>Sonuçlar yalnızca hesabınızla açılan süreli bağlantılar üzerinden gösterilir.</Text>
+  return <Shell><View style={s.flex}><TopBar title={l('Galeri', 'Gallery')} credits={credits} /><ScrollView contentContainerStyle={s.galleryPage}>
+    <Text style={s.headlineNoPad}>{l('Ürün görselleriniz', 'Your product images')}</Text><Text style={s.storeLead}>{l('Sonuçlar yalnızca hesabınızla açılan süreli bağlantılar üzerinden gösterilir.', 'Results are shown through temporary links accessible only from your account.')}</Text>
     {loading && <ActivityIndicator color={C.purple} />}{error && <Text style={s.warning}>{error}</Text>}
-    {!loading && completed.length === 0 && <View style={s.emptyGallery}><View style={s.emptyGalleryIcon}><Feather name="image" size={28} color={C.purple} /></View><Text style={s.emptyGalleryTitle}>İlk ürününüzü hazırlayın</Text><Text style={s.emptyGalleryText}>Oluşturduğunuz profesyonel ürün görselleri burada güvenle saklanır.</Text><View style={s.emptyAction}><Primary title="Stüdyoya Git" onPress={onStudio} purple /></View></View>}
-    <View style={s.galleryGrid}>{completed.map((job, index) => <StaggerItem key={job.id} index={index % 6} style={s.galleryMotionItem}><View style={[s.galleryCard, s.galleryCardMotion]}><RevealImage uri={job.final_url!} style={s.galleryImage} /><View style={s.galleryCopy}><Text style={s.galleryTitle}>{job.scene_id ? scenes.find((item) => item.id === job.scene_id)?.title ?? 'Ürün Görseli' : 'Ürün Görseli'}</Text><Text style={s.galleryMeta}>{new Date(job.created_at).toLocaleDateString('tr-TR')} · {job.credit_cost} kredi</Text></View></View></StaggerItem>)}</View>
+    {!loading && completed.length === 0 && <View style={s.emptyGallery}><View style={s.emptyGalleryIcon}><Feather name="image" size={28} color={C.purple} /></View><Text style={s.emptyGalleryTitle}>{l('İlk ürününüzü hazırlayın', 'Create your first product image')}</Text><Text style={s.emptyGalleryText}>{l('Oluşturduğunuz profesyonel ürün görselleri burada güvenle saklanır.', 'Your professional product images are stored securely here.')}</Text><View style={s.emptyAction}><Primary title={l('Stüdyoya Git', 'Go to Studio')} onPress={onStudio} purple /></View></View>}
+    <View style={s.galleryGrid}>{completed.map((job, index) => <StaggerItem key={job.id} index={index % 6} style={s.galleryMotionItem}><View style={[s.galleryCard, s.galleryCardMotion]}><RevealImage uri={job.final_url!} style={s.galleryImage} /><View style={s.galleryCopy}><Text style={s.galleryTitle}>{job.scene_id ? scenes.find((item) => item.id === job.scene_id)?.title ?? l('Ürün Görseli', 'Product Image') : l('Ürün Görseli', 'Product Image')}</Text><Text style={s.galleryMeta}>{formatLocalDate(job.created_at)} · {job.credit_cost} {l('kredi', 'credits')}</Text></View></View></StaggerItem>)}</View>
   </ScrollView><BottomNav active="gallery" onStudio={onStudio} onGallery={() => undefined} onAccount={onAccount} credits={credits} /></View></Shell>;
 }
 
@@ -913,13 +927,13 @@ function CreditStoreScreen({ token, userId, credits, onBalance, onBack }: { toke
   const [iap, setIap] = useState<typeof import('expo-iap')>();
 
   async function verifyAndFinish(module: typeof import('expo-iap'), purchase: Purchase) {
-    if (!purchase.purchaseToken) throw new Error('Apple satın alma imzası alınamadı.');
+    if (!purchase.purchaseToken) throw new Error(l('Apple satın alma imzası alınamadı.', 'Could not retrieve the Apple purchase signature.'));
     const result = await requestJSON<{ balance: number; credited: boolean; credits_added: number }>('/api/iap/verify', {
       method: 'POST', body: JSON.stringify({ signed_transaction_info: purchase.purchaseToken }),
     }, token);
     await module.finishTransaction({ purchase, isConsumable: true });
     onBalance(result.balance);
-    Alert.alert(result.credited ? 'Krediler eklendi' : 'Satın alma zaten işlendi', result.credited ? `${result.credits_added} kredi hesabınıza eklendi.` : 'Bu Apple işlemi daha önce hesabınıza eklenmiş.');
+    Alert.alert(result.credited ? l('Krediler eklendi', 'Credits added') : l('Satın alma zaten işlendi', 'Purchase already processed'), result.credited ? l(`${result.credits_added} kredi hesabınıza eklendi.`, `${result.credits_added} credits were added to your account.`) : l('Bu Apple işlemi daha önce hesabınıza eklenmiş.', 'This Apple transaction was already added to your account.'));
   }
 
   useEffect(() => {
@@ -941,7 +955,7 @@ function CreditStoreScreen({ token, userId, credits, onBalance, onBack }: { toke
         const loaded = await module.fetchProducts({ skus: [...CREDIT_PRODUCT_IDS], type: 'in-app' });
         if (mounted) { setIap(module); setProducts(loaded as Product[]); }
       } catch (error) {
-        if (mounted) setStoreError(error instanceof Error ? error.message : 'App Store bağlantısı kurulamadı.');
+        if (mounted) setStoreError(error instanceof Error ? error.message : l('App Store bağlantısı kurulamadı.', 'Could not connect to the App Store.'));
       } finally {
         if (mounted) setLoading(false);
       }
@@ -972,26 +986,26 @@ function CreditStoreScreen({ token, userId, credits, onBalance, onBack }: { toke
       const purchases = await iap.getAvailablePurchases({ alsoPublishToEventListenerIOS: false });
       const matching = purchases.filter((purchase) => CREDIT_PRODUCT_IDS.includes(purchase.productId as (typeof CREDIT_PRODUCT_IDS)[number]));
       for (const purchase of matching) await verifyAndFinish(iap, purchase);
-      if (matching.length === 0) Alert.alert('Tamamlandı', 'Bekleyen veya tamamlanmamış bir kredi satın alımı bulunamadı.');
+      if (matching.length === 0) Alert.alert(l('Tamamlandı', 'Completed'), l('Bekleyen veya tamamlanmamış bir kredi satın alımı bulunamadı.', 'No pending or unfinished credit purchases were found.'));
     } catch (error) { showError(error); } finally { setPurchasing(undefined); }
   }
 
-  return <Shell><TopBar title="Kredi Mağazası" onBack={onBack} credits={credits} /><ScrollView contentContainerStyle={s.storePage}>
-    <Text style={s.headlineNoPad}>İhtiyacınız kadar kredi alın.</Text><Text style={s.storeLead}>Tek seferlik satın alımdır. Abonelik veya otomatik yenileme yoktur.</Text>
+  return <Shell><TopBar title={l('Kredi Mağazası', 'Credit Store')} onBack={onBack} credits={credits} /><ScrollView contentContainerStyle={s.storePage}>
+    <Text style={s.headlineNoPad}>{l('İhtiyacınız kadar kredi alın.', 'Buy only the credits you need.')}</Text><Text style={s.storeLead}>{l('Tek seferlik satın alımdır. Abonelik veya otomatik yenileme yoktur.', 'One-time purchase. No subscription or automatic renewal.')}</Text>
     {loading && <ActivityIndicator color={C.purple} />}
-    {storeError && <View style={s.qualityWarn}><Text style={s.qualityTitle}>App Store bağlantısı hazır değil</Text><Text style={s.qualityText}>{storeError}</Text><Text style={s.qualityText}>Satın alma Expo Go’da çalışmaz; development build veya TestFlight gerekir.</Text></View>}
+    {storeError && <View style={s.qualityWarn}><Text style={s.qualityTitle}>{l('App Store bağlantısı hazır değil', 'App Store connection is not ready')}</Text><Text style={s.qualityText}>{storeError}</Text><Text style={s.qualityText}>{l('Satın alma Expo Go’da çalışmaz; development build veya TestFlight gerekir.', 'Purchases do not work in Expo Go; use a development build or TestFlight.')}</Text></View>}
     {CREDIT_PRODUCT_IDS.map((productId, index) => {
       const product = products.find((item) => item.id === productId);
       const amount = CREDIT_AMOUNTS[productId];
-      return <StaggerItem key={productId} index={index}><View style={[s.storeCard, amount === 100 && s.storeCardFeatured]}><View style={s.storeIcon}><Feather name={amount === 100 ? 'award' : 'zap'} size={19} color={C.purple} /></View><View style={s.grow}><View style={s.storeTitleRow}><Text style={s.storeCredits}>{amount} Kredi</Text>{amount === 100 && <Text style={s.bestValue}>EN AVANTAJLI</Text>}</View><Text style={s.storeDescription}>{amount === 10 ? 'Başlangıç paketi' : amount === 30 ? 'Düzenli satıcılar için' : 'Yüksek hacimli mağazalar için'}</Text></View><Pressable disabled={!product || Boolean(purchasing)} onPress={() => void buy(productId)} style={[s.storeBuy, (!product || Boolean(purchasing)) && s.disabled]}><Text style={s.storeBuyText}>{purchasing === productId ? 'İşleniyor…' : product?.displayPrice ?? 'Yakında'}</Text></Pressable></View></StaggerItem>;
+      return <StaggerItem key={productId} index={index}><View style={[s.storeCard, amount === 100 && s.storeCardFeatured]}><View style={s.storeIcon}><Feather name={amount === 100 ? 'award' : 'zap'} size={19} color={C.purple} /></View><View style={s.grow}><View style={s.storeTitleRow}><Text style={s.storeCredits}>{amount} {l('Kredi', 'Credits')}</Text>{amount === 100 && <Text style={s.bestValue}>{l('EN AVANTAJLI', 'BEST VALUE')}</Text>}</View><Text style={s.storeDescription}>{amount === 10 ? l('Başlangıç paketi', 'Starter pack') : amount === 30 ? l('Düzenli satıcılar için', 'For regular sellers') : l('Yüksek hacimli mağazalar için', 'For high-volume stores')}</Text></View><Pressable disabled={!product || Boolean(purchasing)} onPress={() => void buy(productId)} style={[s.storeBuy, (!product || Boolean(purchasing)) && s.disabled]}><Text style={s.storeBuyText}>{purchasing === productId ? l('İşleniyor…', 'Processing…') : product?.displayPrice ?? l('Yakında', 'Coming soon')}</Text></Pressable></View></StaggerItem>;
     })}
-    <Outline title={purchasing === 'restore' ? 'Kontrol ediliyor…' : 'Satın Alımları Geri Yükle'} onPress={() => void restore()} disabled={!iap || Boolean(purchasing)} />
-    <Text style={s.storeFootnote}>Krediler tüketilebilir Apple uygulama içi satın alımlarıdır. Tamamlanmamış işlemler güvenli biçimde tekrar kontrol edilir; aynı işlem iki kez kredi vermez.</Text>
+    <Outline title={purchasing === 'restore' ? l('Kontrol ediliyor…', 'Checking…') : l('Satın Alımları Geri Yükle', 'Restore Purchases')} onPress={() => void restore()} disabled={!iap || Boolean(purchasing)} />
+    <Text style={s.storeFootnote}>{l('Fiyatlar Apple kimliğinizin App Store ülkesine göre yerel para biriminde gösterilir. Krediler tüketilebilir uygulama içi satın alımlardır; aynı işlem iki kez kredi vermez.', 'Prices are shown in the local currency of your Apple ID storefront. Credits are consumable in-app purchases; the same transaction never grants credits twice.')}</Text>
   </ScrollView></Shell>;
 }
 
 function Processing({ step, message, onCancel }: { step: number; message?: string; onCancel?: () => void }) {
-  const steps = ['Fotoğraf yükleniyor', 'Arka plan temizleniyor', 'Ürün sahneye yerleştiriliyor', 'Gölge ve ışık ayarlanıyor'];
+  const steps = [l('Fotoğraf yükleniyor', 'Uploading photo'), l('Arka plan temizleniyor', 'Removing background'), l('Ürün sahneye yerleştiriliyor', 'Placing product in scene'), l('Gölge ve ışık ayarlanıyor', 'Adjusting shadows and lighting')];
   const pulse = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     const loop = Animated.loop(Animated.sequence([
@@ -1000,7 +1014,7 @@ function Processing({ step, message, onCancel }: { step: number; message?: strin
     ]));
     loop.start(); return () => loop.stop();
   }, [pulse]);
-  return <SafeAreaView style={s.processing}><StatusBar style="dark" /><Animated.View style={[s.orb, { transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.055] }) }] }]}><ActivityIndicator size="large" color={C.purple} /></Animated.View><Text style={s.processingTitle}>Görsel işleniyor</Text><View style={s.steps}>{steps.map((x, i) => <ProcessingStep key={x} label={i === step ? message ?? x : x} state={i < step ? 'done' : i === step ? 'active' : 'waiting'} />)}</View><Text style={s.processingNote}>Uygulamayı kapatsanız bile işlem sunucuda devam eder.</Text>{onCancel && <Pressable onPress={onCancel} style={s.cancelJob}><Text style={s.cancelJobText}>İşlemi İptal Et</Text></Pressable>}</SafeAreaView>;
+  return <SafeAreaView style={s.processing}><StatusBar style="dark" /><Animated.View style={[s.orb, { transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.055] }) }] }]}><ActivityIndicator size="large" color={C.purple} /></Animated.View><Text style={s.processingTitle}>{l('Görsel işleniyor', 'Processing image')}</Text><View style={s.steps}>{steps.map((x, i) => <ProcessingStep key={x} label={i === step ? message ?? x : x} state={i < step ? 'done' : i === step ? 'active' : 'waiting'} />)}</View><Text style={s.processingNote}>{l('Uygulamayı kapatsanız bile işlem sunucuda devam eder.', 'The job continues on the server even if you close the app.')}</Text>{onCancel && <Pressable onPress={onCancel} style={s.cancelJob}><Text style={s.cancelJobText}>{l('İşlemi İptal Et', 'Cancel Job')}</Text></Pressable>}</SafeAreaView>;
 }
 
 function ProcessingStep({ label, state }: { label: string; state: 'done' | 'active' | 'waiting' }) {
@@ -1010,16 +1024,16 @@ function ProcessingStep({ label, state }: { label: string; state: 'done' | 'acti
 }
 
 function Shell({ children }: PropsWithChildren) { return <SafeAreaView style={s.safe}><StatusBar style="dark" />{children}</SafeAreaView>; }
-function TopBar({ title, onBack, credits, onCredits, right, onRight }: { title?: string; onBack?: () => void; credits?: number; onCredits?: () => void; right?: string; onRight?: () => void }) { return <View style={s.topbar}><View style={s.side}>{onBack ? <Pressable style={s.back} onPress={onBack}><Text style={s.arrow}>←</Text><Text style={s.backText}>Geri</Text></Pressable> : <Text style={s.topBrand}>VITRIVO</Text>}</View>{title && <Text style={s.topTitle}>{title}</Text>}<View style={[s.side, s.sideRight]}>{credits !== undefined && (onCredits ? <Pressable accessibilityRole="button" accessibilityLabel={`${credits} kredi, kredi mağazasını aç`} onPress={onCredits} style={({ pressed }) => [s.credit, pressed && s.pressed]}><Text style={s.creditText}>{credits} kredi</Text><Feather name="plus-circle" size={13} color={C.purple} /></Pressable> : <View style={s.credit}><Text style={s.creditText}>{credits} kredi</Text></View>)}{right && (onRight ? <Pressable onPress={onRight} style={s.topAction}><Text style={s.rightText}>{right}</Text></Pressable> : <Text style={s.rightText}>{right}</Text>)}</View></View>; }
+function TopBar({ title, onBack, credits, onCredits, right, onRight }: { title?: string; onBack?: () => void; credits?: number; onCredits?: () => void; right?: string; onRight?: () => void }) { return <View style={s.topbar}><View style={s.side}>{onBack ? <Pressable style={s.back} onPress={onBack}><Text style={s.arrow}>←</Text><Text style={s.backText}>{l('Geri', 'Back')}</Text></Pressable> : <Text style={s.topBrand}>VITRIVO</Text>}</View>{title && <Text style={s.topTitle}>{title}</Text>}<View style={[s.side, s.sideRight]}>{credits !== undefined && (onCredits ? <Pressable accessibilityRole="button" accessibilityLabel={l(`${credits} kredi, kredi mağazasını aç`, `${credits} credits, open credit store`)} onPress={onCredits} style={({ pressed }) => [s.credit, pressed && s.pressed]}><Text style={s.creditText}>{credits} {l('kredi', 'credits')}</Text><Feather name="plus-circle" size={13} color={C.purple} /></Pressable> : <View style={s.credit}><Text style={s.creditText}>{credits} {l('kredi', 'credits')}</Text></View>)}{right && (onRight ? <Pressable onPress={onRight} style={s.topAction}><Text style={s.rightText}>{right}</Text></Pressable> : <Text style={s.rightText}>{right}</Text>)}</View></View>; }
 function SceneCard({ item, selected, onPress }: { item: Scene; selected: boolean; onPress: () => void }) { const scale = useRef(new Animated.Value(1)).current; useEffect(() => { Animated.spring(scale, { toValue: selected ? 1.018 : 1, damping: 17, stiffness: 180, useNativeDriver: true }).start(); }, [scale, selected]); return <Animated.View style={{ transform: [{ scale }] }}><Pressable onPress={onPress} style={[s.card, selected && s.cardSelected]}><View><Image source={item.image} style={s.cardImage} />{selected && <View style={s.check}><Text style={s.checkText}>✓</Text></View>}</View><View style={s.cardCopy}><Text style={s.cardTitle}>{item.title}</Text><Text style={s.cardDesc}>{item.description}</Text></View></Pressable></Animated.View>; }
 function Primary({ title, onPress, disabled, purple }: { title: string; onPress: () => void; disabled?: boolean; purple?: boolean }) { const scale = useRef(new Animated.Value(1)).current; const release = () => Animated.spring(scale, { toValue: 1, damping: 14, stiffness: 260, useNativeDriver: true }).start(); return <AnimatedPressable onPress={onPress} disabled={disabled} onPressIn={() => Animated.spring(scale, { toValue: .975, damping: 18, stiffness: 300, useNativeDriver: true }).start()} onPressOut={release} style={[s.primary, purple && s.primaryPurple, disabled && s.disabled, { transform: [{ scale }] }]}><Text style={s.primaryText}>{title}</Text></AnimatedPressable>; }
 function Outline({ title, icon, onPress, disabled }: { title: string; icon?: FeatherIconName; onPress: () => void; disabled?: boolean }) { const scale = useRef(new Animated.Value(1)).current; const release = () => Animated.spring(scale, { toValue: 1, damping: 14, stiffness: 260, useNativeDriver: true }).start(); return <AnimatedPressable onPress={onPress} disabled={disabled} onPressIn={() => Animated.spring(scale, { toValue: .975, damping: 18, stiffness: 300, useNativeDriver: true }).start()} onPressOut={release} style={[s.outline, disabled && s.disabled, { transform: [{ scale }] }]}>{icon && <Feather name={icon} size={16} color={C.ink} />}<Text style={s.outlineText}>{title}</Text></AnimatedPressable>; }
 function Toggle({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) { return <Pressable onPress={onPress} style={[s.toggleButton, active && s.toggleActive]}><Text style={[s.toggleText, active && s.whiteText]}>{label}</Text></Pressable>; }
 function HeroStep({ number, label }: { number: string; label: string }) { return <View style={s.heroStep}><Text style={s.heroStepNumber}>{number}</Text><Text style={s.heroStepLabel}>{label}</Text></View>; }
 function Metric({ label, value }: { label: string; value: string }) { return <View style={s.metric}><Text style={s.metricValue}>{value}</Text><Text style={s.metricLabel}>{label}</Text></View>; }
-function BottomNav({ active, onStudio, onGallery, onAccount, credits, guest = false }: { active: 'studio' | 'gallery'; onStudio: () => void; onGallery: () => void; onAccount: () => void; credits: number; guest?: boolean }) { return <View style={s.bottom}><BottomNavItem icon="camera" label="Stüdyo" selected={active === 'studio'} onPress={onStudio} /><BottomNavItem icon="grid" label="Galeri" selected={active === 'gallery'} onPress={onGallery} /><BottomNavItem icon="user" label={guest ? 'Giriş Yap' : `Hesabım · ${credits}`} selected={false} onPress={onAccount} /></View>; }
+function BottomNav({ active, onStudio, onGallery, onAccount, credits, guest = false }: { active: 'studio' | 'gallery'; onStudio: () => void; onGallery: () => void; onAccount: () => void; credits: number; guest?: boolean }) { return <View style={s.bottom}><BottomNavItem icon="camera" label={l('Stüdyo', 'Studio')} selected={active === 'studio'} onPress={onStudio} /><BottomNavItem icon="grid" label={l('Galeri', 'Gallery')} selected={active === 'gallery'} onPress={onGallery} /><BottomNavItem icon="user" label={guest ? l('Giriş Yap', 'Sign In') : l(`Hesabım · ${credits}`, `Account · ${credits}`)} selected={false} onPress={onAccount} /></View>; }
 function BottomNavItem({ icon, label, selected, onPress }: { icon: FeatherIconName; label: string; selected: boolean; onPress: () => void }) { const active = useRef(new Animated.Value(selected ? 1 : 0)).current; useEffect(() => { Animated.spring(active, { toValue: selected ? 1 : 0, damping: 16, stiffness: 180, useNativeDriver: true }).start(); }, [active, selected]); return <Pressable accessibilityRole="button" accessibilityState={{ selected }} style={s.nav} onPress={onPress}><View style={s.navIconWrap}><Animated.View style={[s.navIndicator, { opacity: active, transform: [{ scale: active.interpolate({ inputRange: [0, 1], outputRange: [.72, 1] }) }] }]} /><Animated.View style={{ transform: [{ translateY: active.interpolate({ inputRange: [0, 1], outputRange: [0, -1] }) }] }}><Feather name={icon} size={20} color={selected ? C.purple : C.muted} /></Animated.View></View><Text style={selected ? s.navTextActive : s.navText}>{label}</Text></Pressable>; }
-function showError(error: unknown) { Alert.alert('Bir sorun oluştu', error instanceof Error ? error.message : 'İşlem tamamlanamadı.'); }
+function showError(error: unknown) { Alert.alert(l('Bir sorun oluştu', 'Something went wrong'), error instanceof Error ? error.message : l('İşlem tamamlanamadı.', 'The operation could not be completed.')); }
 
 const s = StyleSheet.create({
   flex: { flex: 1 }, grow: { flex: 1 }, safe: { flex: 1, backgroundColor: C.white }, center: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: C.bg }, pressed: { opacity: .86, transform: [{ scale: .99 }] }, disabled: { opacity: .42 }, faded: { opacity: .35 }, bold: { fontFamily: 'Manrope_700Bold' }, whiteText: { color: '#FFF' },

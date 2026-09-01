@@ -1,0 +1,11 @@
+{
+  "ios": {
+    "CFBundleDisplayName": "Vitrivo",
+    "NSCameraUsageDescription": "Ürün fotoğrafı çekebilmek için kamera erişimi gerekir.",
+    "NSPhotoLibraryUsageDescription": "Ürün fotoğrafını seçebilmek için fotoğraf arşivinize erişim gerekir.",
+    "NSPhotoLibraryAddUsageDescription": "Hazırlanan ürün görsellerini Fotoğraflar uygulamasına kaydetmek için erişim gerekir."
+  },
+  "android": {
+    "app_name": "Vitrivo"
+  }
+}

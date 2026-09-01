@@ -8,8 +8,14 @@ export class PasswordResetService {
     return Boolean(this.config.RESEND_API_KEY && this.config.PASSWORD_RESET_FROM_EMAIL);
   }
 
-  async send(email: string, token: string) {
+  async send(email: string, token: string, language: "tr" | "en" = "tr") {
     const resetUrl = `${this.config.APP_DEEP_LINK}?token=${encodeURIComponent(token)}`;
+    if (language === "en") return this.sendMessage(
+      email,
+      "Reset your Vitrivo password",
+      `Open this link to reset your password: ${resetUrl}\n\nThis link is valid for 30 minutes.`,
+      `<p>Open the link below to reset your password:</p><p><a href="${escapeHtml(resetUrl)}">Reset my password</a></p><p>This link is valid for 30 minutes.</p>`
+    );
     await this.sendMessage(
       email,
       "Vitrivo şifre sıfırlama",
@@ -18,11 +24,17 @@ export class PasswordResetService {
     );
   }
 
-  async sendVerification(email: string, token: string) {
+  async sendVerification(email: string, token: string, language: "tr" | "en" = "tr") {
     const base = this.config.APP_UNIVERSAL_LINK?.replace(/\/$/, "") ?? "vitrivo://verify-email";
     const verificationUrl = this.config.APP_UNIVERSAL_LINK
       ? `${base}/verify-email?token=${encodeURIComponent(token)}`
       : `${base}?token=${encodeURIComponent(token)}`;
+    if (language === "en") return this.sendMessage(
+      email,
+      "Verify your Vitrivo email",
+      `Open this link to verify your email address: ${verificationUrl}\n\nThis link is valid for 24 hours.`,
+      `<p>Open the link below to verify your Vitrivo account:</p><p><a href="${escapeHtml(verificationUrl)}">Verify my email</a></p><p>This link is valid for 24 hours.</p>`
+    );
     await this.sendMessage(
       email,
       "Vitrivo e-posta doğrulama",

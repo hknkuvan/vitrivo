@@ -18,6 +18,9 @@
       "bundleIdentifier": "com.hakankuvan.vitrivo",
       "buildNumber": "1",
       "usesAppleSignIn": true,
+      "infoPlist": {
+        "CFBundleAllowMixedLocalizations": true
+      },
       "config": {
         "usesNonExemptEncryption": false
       }
@@ -33,7 +36,20 @@
     "web": {
       "favicon": "./assets/favicon.png"
     },
+    "locales": {
+      "tr": "./languages/tr.json",
+      "en": "./languages/en.json"
+    },
     "plugins": [
+      [
+        "expo-localization",
+        {
+          "supportedLocales": {
+            "ios": ["tr", "en"],
+            "android": ["tr", "en"]
+          }
+        }
+      ],
       [
         "expo-image-picker",
         {
