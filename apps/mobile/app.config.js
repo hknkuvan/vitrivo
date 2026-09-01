@@ -1,10 +1,16 @@
 module.exports = ({ config }) => {
-  const googleScheme = process.env.GOOGLE_IOS_URL_SCHEME;
+  const iosUrlScheme = process.env.GOOGLE_IOS_URL_SCHEME?.trim();
+  const plugins = [...(config.plugins ?? [])];
+
+  if (iosUrlScheme) {
+    plugins.push([
+      '@react-native-google-signin/google-signin',
+      { iosUrlScheme },
+    ]);
+  }
+
   return {
     ...config,
-    plugins: [
-      ...(config.plugins ?? []),
-      ...(googleScheme ? [['@react-native-google-signin/google-signin', { iosUrlScheme: googleScheme }]] : []),
-    ],
+    plugins,
   };
 };
