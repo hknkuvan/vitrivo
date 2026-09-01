@@ -26,10 +26,11 @@ export class SocialIdentityService implements SocialIdentityVerifier {
 
   async verify(provider: AuthProvider, identityToken: string, nonce?: string): Promise<VerifiedSocialIdentity> {
     if (provider === "apple") {
-      if (!this.config.APPLE_CLIENT_ID) throw new SocialIdentityError("Apple ile giriş henüz yapılandırılmamış.", "APPLE_AUTH_NOT_CONFIGURED", 503);
+      const appleAudience = this.config.APPLE_CLIENT_ID ?? this.config.APPLE_BUNDLE_ID;
+      if (!appleAudience) throw new SocialIdentityError("Apple ile giriş henüz yapılandırılmamış.", "APPLE_AUTH_NOT_CONFIGURED", 503);
       const { payload } = await jwtVerify(identityToken, this.appleKeys, {
         issuer: "https://appleid.apple.com",
-        audience: this.config.APPLE_CLIENT_ID,
+        audience: appleAudience,
         algorithms: ["RS256"]
       }).catch(() => { throw new SocialIdentityError("Apple oturum bilgisi doğrulanamadı."); });
       if (typeof payload.sub !== "string" || payload.sub.length < 3) throw new SocialIdentityError("Apple kullanıcı kimliği eksik.");

@@ -24,7 +24,7 @@ const schema = z.object({
   DATA_RETENTION_DAYS: z.coerce.number().int().positive().default(30),
   RESEND_API_KEY: z.string().optional(),
   PASSWORD_RESET_FROM_EMAIL: z.string().optional(),
-  REQUIRE_EMAIL_VERIFICATION: z.union([z.boolean(), z.enum(["true", "false"])]).default(true).transform((value) => value === true || value === "true"),
+  REQUIRE_EMAIL_VERIFICATION: z.union([z.boolean(), z.enum(["true", "false"])]).default(false).transform((value) => value === true || value === "true"),
   APP_DEEP_LINK: z.string().default("vitrivo://reset-password"),
   APP_UNIVERSAL_LINK: z.string().url().optional(),
   APPLE_CLIENT_ID: z.string().min(3).optional(),

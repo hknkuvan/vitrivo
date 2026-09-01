@@ -14,6 +14,7 @@ const config = readConfig({
   OPENAI_API_KEY: undefined,
   RESEND_API_KEY: undefined,
   PASSWORD_RESET_FROM_EMAIL: undefined,
+  REQUIRE_EMAIL_VERIFICATION: true,
   STORAGE_MODE: "local",
   GLOBAL_RATE_LIMIT_PER_MINUTE: 1000,
   AUTH_RATE_LIMIT_PER_MINUTE: 1000,
@@ -126,6 +127,12 @@ describe("MVP API", () => {
     const response = await request(social.app).post("/api/auth/social").send({ provider: "google", identity_token: "provider-token-long-enough" });
     expect(response.status).toBe(422);
     expect(response.body.code).toBe("SOCIAL_EMAIL_REQUIRED");
+  });
+
+  it("APPLE_CLIENT_ID yoksa Apple doğrulaması bundle ID'ye düşer (yapılandırılmamış hatası vermez)", async () => {
+    const { SocialIdentityService } = await import("../src/services/social-identity-service.js");
+    const service = new SocialIdentityService(readConfig({ ...config, APPLE_CLIENT_ID: undefined, APPLE_BUNDLE_ID: "com.hakankuvan.vitrivo" }));
+    await expect(service.verify("apple", "sahte-token")).rejects.toMatchObject({ code: "SOCIAL_IDENTITY_INVALID" });
   });
 
   it("yerel Türkçe ürün açıklaması üretir", async () => {
