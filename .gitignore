@@ -8,3 +8,6 @@ qa-output/
 *.xcuserstate
 xcuserdata/
 .claude/
+
+# local-only helper scripts
+apps/api/scripts/qa-cost-test.ts
