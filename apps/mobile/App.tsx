@@ -13,10 +13,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Alert, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { appLanguage, l } from './localization';
-import { palette, radius, space } from './theme';
+import { layout, palette, radius, space } from './theme';
 import { C, s } from './legacyStyles';
 import { Shell, TopBar, SceneCard, Primary, Outline, Metric, BottomNav, showError } from './legacyUi';
-import { Button, Card, Field, IconButton, T, ToolTile } from './ui';
+import { Button, Card, Field, IconButton, ScreenHeader, T, ToolTile } from './ui';
 import {
   API_URL, API_HOST, TOKEN_KEY, ACTIVE_JOB_KEY, GOOGLE_SIGN_IN_ENABLED, SCREEN_DEPTH,
   qualityIssueMessage, angleLabels, scanRoles, categories, CREDIT_PRODUCT_IDS, CREDIT_AMOUNTS, scenes,
@@ -619,27 +619,105 @@ function VitrivoApp() {
     </Shell></ScreenTransition>
   );
   if (screen === 'scene') return (
-    <ScreenTransition key="scene" direction={transitionDirection}><Shell><View style={s.flex}><TopBar title={l('Sahne Seç', 'Choose Scene')} onBack={() => setScreen(scanReport ? 'package' : 'upload')} />
-      <ScrollView contentContainerStyle={s.scenePage}>
-        <Text style={s.headline}>{packageKind === 'complete_listing' ? l('Tam Satış Paketi', 'Complete Sales Pack') : l('Kusursuz Sahneyi Seçin', 'Choose the Perfect Scene')}</Text><Text style={s.subhead}>{packageKind === 'complete_listing' ? l('Beyaz stüdyo, lifestyle ve sıcak ürün sahnesi birlikte üretilecek.', 'A white studio, lifestyle, and warm product scene will be created together.') : l('Ürününüzün hikayesini en iyi anlatan ortamı belirleyin.', 'Choose the setting that tells your product story best.')}</Text>
-        {image && <View style={s.productStrip}><Image source={{ uri: image.uri }} style={s.thumb} /><View style={s.grow}><Text style={s.meta}>{l('SEÇİLEN ÜRÜN', 'SELECTED PRODUCT')}</Text><Text numberOfLines={1} style={s.filename}>{image.fileName}</Text><Text style={s.resolution}>{image.width} × {image.height} px</Text></View><Pressable onPress={chooseImageSource}><Text style={s.change}>{l('Değiştir', 'Change')}</Text></Pressable></View>}
-        {image && <Pressable style={s.perspectiveAction} onPress={() => { setPerspectivePoints([]); setScreen('perspective'); }}><View style={s.perspectiveActionIcon}><Feather name="crop" size={18} color={C.purple} /></View><View style={s.grow}><Text style={s.perspectiveActionTitle}>{l('Perspektifi Düzelt', 'Fix Perspective')}</Text><Text style={s.perspectiveActionText}>{l('Kutu, kitap ve düz yüzeylerde ücretsiz geometrik düzeltme', 'Free geometric correction for boxes, books, and flat surfaces')}</Text></View><Feather name="chevron-right" size={19} color={C.purple} /></Pressable>}
-        {checkingCorrection && <Text style={s.hint}>{l('Görsel hazırlanıyor…', 'Preparing image…')}</Text>}
-        {freeCorrectionSuggested && <View style={s.freeTipCard}><Text style={s.freeTipTitle}>{l('Ücretsiz düzeltme yeterli olabilir', 'Free correction may be enough')}</Text><Text style={s.freeTipText}>{l('Bu görsel düz bir yüzey gibi görünüyor. 3 kredi harcamadan önce ücretsiz açı düzeltmeyi deneyin.', 'This looks like a flat surface. Try free angle correction before spending 3 credits.')}</Text><Pressable onPress={() => { setPerspectivePoints([]); setScreen('perspective'); }}><Text style={s.freeTipAction}>{l('Ücretsiz Dene  →', 'Try Free  →')}</Text></Pressable></View>}
-        {image && Math.min(image.width, image.height) < 768 && !quality && <Text style={s.warning}>{l('Bu fotoğrafın çözünürlüğü düşük. Logo ve küçük ürün detayları yumuşayabilir.', 'This photo has low resolution. Logos and small product details may appear soft.')}</Text>}
-        {quality && quality.issues.length > 0 && <View style={quality.grade === 'retake' ? s.qualityBad : s.qualityWarn}><Text style={s.qualityTitle}>{quality.grade === 'retake' ? l('Fotoğrafı yeniden çekmeniz önerilir', 'We recommend retaking the photo') : l('Fotoğraf kullanılabilir', 'Photo is usable')}</Text>{quality.issues.map((issue) => <Text key={issue.code} style={s.qualityText}>• {qualityIssueMessage(issue)}</Text>)}</View>}
-        {packageKind === 'complete_listing' ? <View style={s.completeSummary}><Text style={s.completeSummaryTitle}>{l('3 satış görseli', '3 sales images')}</Text><Text style={s.completeSummaryText}>✓ {l('Beyaz fon ana ilan görseli', 'Main listing image on white')}</Text><Text style={s.completeSummaryText}>✓ {l('AI destekli profesyonel lifestyle açı', 'AI-assisted professional lifestyle angle')}</Text><Text style={s.completeSummaryText}>✓ {l('Sıcak masa üstü ürün sahnesi', 'Warm tabletop product scene')}</Text><Text style={s.completeSummaryNote}>{l('Arka plan yalnızca bir kez temizlenir; böylece maliyet düşük kalır.', 'The background is removed only once to keep the cost low.')}</Text></View> : <>
-        <View style={s.renderModes}>
-          <Text style={s.renderModeHeading}>{l('ÜRÜNE NASIL DAVRANALIM?', 'HOW SHOULD WE HANDLE THE PRODUCT?')}</Text>
-          <Pressable onPress={() => setRenderMode('hybrid')} style={[s.renderModeCard, renderMode === 'hybrid' && s.renderModeSelected]}><View style={s.grow}><Text style={s.renderModeTitle}>{l('Kimliği Koru', 'Preserve Identity')}</Text><Text style={s.renderModeText}>{l('Gerçek ürün, logo ve dokular aynen kalır. Çoğu ürün için önerilir.', 'Keeps the real product, logo, and textures intact. Recommended for most products.')}</Text></View><Text style={s.renderModePrice}>1 {l('KREDİ', 'CREDIT')}</Text></Pressable>
-          <Pressable onPress={() => setRenderMode('perspective')} style={[s.renderModeCard, renderMode === 'perspective' && s.renderModeSelected]}><View style={s.grow}><Text style={s.renderModeTitle}>{l('Profesyonel Yeniden Çekim', 'Professional Reshoot')}</Text><Text style={s.renderModeText}>{l('Açı, perspektif, kadraj, ışık ve mekânı ürün fotoğrafçısı gibi yeniden kurar. Tek fotoğrafta görünmeyen ayrıntıları tahmin edebilir.', 'Rebuilds angle, perspective, framing, lighting, and setting like a product photographer. It may infer details not visible in one photo.')}</Text></View><Text style={s.renderModePrice}>3 {l('KREDİ', 'CREDITS')}</Text></Pressable>
-        </View>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.carousel}>
-          {scenes.map((item) => <SceneCard key={item.id} item={item} selected={scene.id === item.id} onPress={() => setScene(item)} />)}
-        </ScrollView>
-        </>}
+    <ScreenTransition key="scene" direction={transitionDirection}><Shell><View style={{ flex: 1 }}>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: layout.screenPadding, paddingBottom: space.xxl }}>
+        <ScreenHeader
+          title={packageKind === 'complete_listing' ? l('Tam Satış Paketi', 'Complete Sales Pack') : l('Kusursuz Sahneyi Seçin', 'Choose the Perfect Scene')}
+          subtitle={packageKind === 'complete_listing' ? l('Beyaz stüdyo, lifestyle ve sıcak ürün sahnesi birlikte üretilecek.', 'A white studio, lifestyle, and warm product scene will be created together.') : l('Ürününüzün hikayesini en iyi anlatan ortamı belirleyin.', 'Choose the setting that tells your product story best.')}
+          onBack={() => setScreen(scanReport ? 'package' : 'upload')}
+        />
+        {image && (
+          <Card style={{ marginBottom: space.md, flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+            <Image source={{ uri: image.uri }} style={{ width: 52, height: 52, borderRadius: radius.sm }} />
+            <View style={{ flex: 1 }}>
+              <T variant="caption" color={palette.inkMuted}>{l('SEÇİLEN ÜRÜN', 'SELECTED PRODUCT')}</T>
+              <T variant="footnote" style={{ marginTop: 2 }}>{image.fileName}</T>
+              <T variant="caption" color={palette.inkFaint}>{image.width} × {image.height} px</T>
+            </View>
+            <Pressable onPress={chooseImageSource}><T variant="footnote" color={palette.accent}>{l('Değiştir', 'Change')}</T></Pressable>
+          </Card>
+        )}
+        {image && (
+          <Card onPress={() => { setPerspectivePoints([]); setScreen('perspective'); }} style={{ marginBottom: space.md, flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+            <Feather name="crop" size={18} color={palette.accent} />
+            <View style={{ flex: 1 }}>
+              <T variant="headline">{l('Perspektifi Düzelt', 'Fix Perspective')}</T>
+              <T variant="footnote" color={palette.inkMuted} style={{ marginTop: 2 }}>{l('Kutu, kitap ve düz yüzeylerde ücretsiz geometrik düzeltme', 'Free geometric correction for boxes, books, and flat surfaces')}</T>
+            </View>
+            <Feather name="chevron-right" size={18} color={palette.inkFaint} />
+          </Card>
+        )}
+        {checkingCorrection && <T variant="footnote" color={palette.inkMuted} style={{ marginBottom: space.md }}>{l('Görsel hazırlanıyor…', 'Preparing image…')}</T>}
+        {freeCorrectionSuggested && (
+          <Card style={{ marginBottom: space.md, backgroundColor: palette.accentSoft, borderColor: palette.accent }}>
+            <T variant="headline" color={palette.accentInk}>{l('Ücretsiz düzeltme yeterli olabilir', 'Free correction may be enough')}</T>
+            <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.xs }}>{l('Bu görsel düz bir yüzey gibi görünüyor. 3 kredi harcamadan önce ücretsiz açı düzeltmeyi deneyin.', 'This looks like a flat surface. Try free angle correction before spending 3 credits.')}</T>
+            <Pressable onPress={() => { setPerspectivePoints([]); setScreen('perspective'); }} style={{ marginTop: space.sm }}><T variant="footnote" color={palette.accent}>{l('Ücretsiz Dene  →', 'Try Free  →')}</T></Pressable>
+          </Card>
+        )}
+        {image && Math.min(image.width, image.height) < 768 && !quality && (
+          <Card style={{ marginBottom: space.md, backgroundColor: palette.accentSoft, borderColor: palette.accent }}>
+            <T variant="footnote" color={palette.inkMuted}>{l('Bu fotoğrafın çözünürlüğü düşük. Logo ve küçük ürün detayları yumuşayabilir.', 'This photo has low resolution. Logos and small product details may appear soft.')}</T>
+          </Card>
+        )}
+        {quality && quality.issues.length > 0 && (
+          <Card style={{ marginBottom: space.md, borderColor: quality.grade === 'retake' ? palette.danger : palette.accent }}>
+            <T variant="headline" color={quality.grade === 'retake' ? palette.danger : palette.ink}>{quality.grade === 'retake' ? l('Fotoğrafı yeniden çekmeniz önerilir', 'We recommend retaking the photo') : l('Fotoğraf kullanılabilir', 'Photo is usable')}</T>
+            {quality.issues.map((issue) => <T key={issue.code} variant="footnote" color={palette.inkMuted} style={{ marginTop: space.xs }}>• {qualityIssueMessage(issue)}</T>)}
+          </Card>
+        )}
+        {packageKind === 'complete_listing' ? (
+          <Card style={{ marginBottom: space.md }}>
+            <T variant="headline">{l('3 satış görseli', '3 sales images')}</T>
+            <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.xs }}>✓ {l('Beyaz fon ana ilan görseli', 'Main listing image on white')}</T>
+            <T variant="footnote" color={palette.inkMuted}>✓ {l('AI destekli profesyonel lifestyle açı', 'AI-assisted professional lifestyle angle')}</T>
+            <T variant="footnote" color={palette.inkMuted}>✓ {l('Sıcak masa üstü ürün sahnesi', 'Warm tabletop product scene')}</T>
+            <T variant="caption" color={palette.inkFaint} style={{ marginTop: space.sm }}>{l('Arka plan yalnızca bir kez temizlenir; böylece maliyet düşük kalır.', 'The background is removed only once to keep the cost low.')}</T>
+          </Card>
+        ) : (
+          <>
+            <T variant="caption" color={palette.inkMuted} style={{ marginBottom: space.sm }}>{l('ÜRÜNE NASIL DAVRANALIM?', 'HOW SHOULD WE HANDLE THE PRODUCT?')}</T>
+            {([
+              { mode: 'hybrid' as ProductRenderMode, title: l('Kimliği Koru', 'Preserve Identity'), text: l('Gerçek ürün, logo ve dokular aynen kalır. Çoğu ürün için önerilir.', 'Keeps the real product, logo, and textures intact. Recommended for most products.'), price: l('1 KREDİ', '1 CREDIT') },
+              { mode: 'perspective' as ProductRenderMode, title: l('Profesyonel Yeniden Çekim', 'Professional Reshoot'), text: l('Açı, perspektif, kadraj, ışık ve mekânı ürün fotoğrafçısı gibi yeniden kurar. Tek fotoğrafta görünmeyen ayrıntıları tahmin edebilir.', 'Rebuilds angle, perspective, framing, lighting, and setting like a product photographer. It may infer details not visible in one photo.'), price: l('3 KREDİ', '3 CREDITS') },
+            ]).map((m) => {
+              const on = renderMode === m.mode;
+              return (
+                <Pressable key={m.mode} onPress={() => setRenderMode(m.mode)} style={{ borderRadius: radius.md, padding: space.lg, marginBottom: space.sm, backgroundColor: on ? palette.accentSoft : palette.fill, borderWidth: on ? 1.5 : 0, borderColor: palette.accent }}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: space.md }}>
+                    <T variant="headline" style={{ flex: 1 }}>{m.title}</T>
+                    <T variant="caption" color={palette.accent}>{m.price}</T>
+                  </View>
+                  <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.xs }}>{m.text}</T>
+                </Pressable>
+              );
+            })}
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.md, paddingVertical: space.md }}>
+              {scenes.map((item) => {
+                const on = scene.id === item.id;
+                return (
+                  <Pressable key={item.id} onPress={() => setScene(item)} style={{ width: 200 }}>
+                    <View style={{ borderRadius: radius.md, overflow: 'hidden', borderWidth: 2, borderColor: on ? palette.accent : palette.hairline }}>
+                      <Image source={item.image} style={{ width: '100%', height: 130 }} />
+                    </View>
+                    <T variant="callout" style={{ marginTop: space.sm }}>{item.title}</T>
+                    <T variant="footnote" color={palette.inkMuted}>{item.description}</T>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </>
+        )}
       </ScrollView>
-      <View style={s.sticky}><Primary title={!token ? l('Giriş Yap ve Üret  →', 'Sign In & Create  →') : packageKind === 'complete_listing' ? l('3 Görsellik Paketi Üret  →', 'Create 3-Image Pack  →') : l('Devam Et  →', 'Continue  →')} onPress={token ? processImage : () => openAuthentication('scene')} disabled={!canProcess} /><Text style={s.hint}>{token ? l(`${requiredCredits} kredi kullanılacak · ${credits} krediniz var`, `${requiredCredits} credits will be used · You have ${credits}`) : l('Kredileriniz, işlemleriniz ve görselleriniz hesabınıza güvenle bağlanır', 'Your credits, jobs, and images are securely linked to your account')}</Text></View>
+      <View style={{ paddingHorizontal: layout.screenPadding, paddingTop: space.md, paddingBottom: space.lg }}>
+        <Button
+          title={!token ? l('Giriş Yap ve Üret', 'Sign In & Create') : packageKind === 'complete_listing' ? l('3 Görsellik Paketi Üret', 'Create 3-Image Pack') : l('Devam Et', 'Continue')}
+          icon="arrow-right"
+          onPress={token ? processImage : () => openAuthentication('scene')}
+          disabled={!canProcess}
+        />
+        <T variant="footnote" color={palette.inkMuted} center style={{ marginTop: space.sm }}>{token ? l(`${requiredCredits} kredi kullanılacak · ${credits} krediniz var`, `${requiredCredits} credits will be used · You have ${credits}`) : l('Kredileriniz, işlemleriniz ve görselleriniz hesabınıza güvenle bağlanır', 'Your credits, jobs, and images are securely linked to your account')}</T>
+      </View>
     </View></Shell></ScreenTransition>
   );
   return (
