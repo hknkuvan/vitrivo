@@ -1,0 +1,90 @@
+import { Feather } from '@expo/vector-icons';
+import * as AppleAuthentication from 'expo-apple-authentication';
+import * as Crypto from 'expo-crypto';
+import { type ComponentProps } from 'react';
+import { Animated, Pressable, type ImageSourcePropType } from 'react-native';
+import { appLanguage, l } from './localization';
+
+export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'https://vitrivo-api.onrender.com';
+export const TOKEN_KEY = 'vitrivo.access-token';
+export const ACTIVE_JOB_KEY = 'vitrivo.active-job';
+export const API_HOST = API_URL.replace(/^https?:\/\//, '').split(':')[0];
+export const GOOGLE_SIGN_IN_ENABLED = Boolean(process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID && process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID);
+
+
+export type Screen = 'upload' | 'scan' | 'scan-review' | 'package' | 'scene' | 'perspective' | 'processing' | 'result' | 'account' | 'credits' | 'gallery';
+export const SCREEN_DEPTH: Record<Screen, number> = { upload: 0, scan: 1, 'scan-review': 2, package: 3, scene: 4, perspective: 5, processing: 6, result: 7, gallery: 1, account: 1, credits: 2 };
+export type AuthMode = 'login' | 'signup' | 'verify' | 'forgot' | 'reset';
+export type SocialProvider = 'apple' | 'google';
+export type AuthProfile = { id: string; email: string; has_password: boolean; providers: SocialProvider[] };
+export type PickedImage = { uri: string; fileName: string; mimeType: string; width: number; height: number };
+export type QualityIssue = { code: string; severity: 'warning' | 'critical'; message: string };
+export type QualityReport = { grade: 'good' | 'usable' | 'retake'; score: number; width: number; height: number; brightness: number; contrast: number; blurScore: number; enhanced: boolean; issues: QualityIssue[] };
+export type PerspectivePoint = { x: number; y: number };
+export type ProductRenderMode = 'hybrid' | 'perspective';
+export type AngleVariant = 'three_quarter_left' | 'high_angle' | 'close_up';
+export type Scene = { id: 'white_studio' | 'wood_table' | 'lifestyle_indoor' | 'outdoor'; title: string; description: string; image: ImageSourcePropType };
+export type JobStatus = { id: string; status: 'pending' | 'processing' | 'completed' | 'failed' | 'cancelled'; bg_removed_object_key?: string; final_url?: string; result_object_key?: string; free_correction_suggested?: boolean; processing_mode?: 'fal-birefnet' | 'photoroom' | 'local-basic' | 'hybrid' | 'openai' | 'local'; error?: string };
+export type ActiveJob = { stage: 'remove' | 'compose'; jobId: string; sceneId: Scene['id']; renderMode?: ProductRenderMode };
+export type ProductCategory = 'auto' | 'fashion' | 'cosmetics' | 'food' | 'jewelry' | 'home' | 'vehicle' | 'other';
+export type PackageKind = 'quick_listing' | 'pro_reshoot' | 'complete_listing';
+export type UploadedScanImage = PickedImage & { objectKey: string; quality: QualityReport };
+export type ScanReport = { readiness: 'ready' | 'limited' | 'retake'; coverage_score: number; quality_score: number; fidelity_score: number; recommendations: string[]; packages: { id: PackageKind; title: string; credits: number; outputs: string[]; fidelity_mode: string }[] };
+export type GalleryJob = { id: string; kind: string; status: string; scene_id?: string; final_url?: string; quality_notice?: string; error?: string; credit_cost: number; credit_refunded: boolean; created_at: string };
+export type CreditHistoryItem = { id: string; product_id: string; transaction_id: string; credits_added: number; created_at: string };
+export type FeatherIconName = ComponentProps<typeof Feather>['name'];
+export const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
+export function qualityIssueMessage(issue: QualityIssue) {
+  if (appLanguage === 'tr') return issue.message;
+  const messages: Record<QualityIssue['code'], string> = {
+    VERY_LOW_RESOLUTION: 'Photo resolution is very low. Move closer and use at least 768 px.',
+    LOW_RESOLUTION: 'Photo resolution is low; small text and product details may look soft.',
+    TOO_DARK: issue.severity === 'critical' ? 'The photo is too dark. Retake it with stronger front lighting.' : 'The photo is dark; product color and texture may not look accurate.',
+    TOO_BRIGHT: issue.severity === 'critical' ? 'The photo is overexposed and product details are lost. Reduce exposure and retake it.' : 'The photo is too bright; details in light-colored products may be lost.',
+    BLURRY: issue.severity === 'critical' ? 'The photo is noticeably blurry. Hold the phone steady, tap the product to focus, and retake it.' : 'The photo is slightly blurry; logos and fine details may be distorted.',
+    LOW_CONTRAST: 'The product does not stand out from the background. Try a simpler background with a contrasting color.',
+  };
+  return messages[issue.code] ?? issue.message;
+}
+
+export const angleLabels: Record<AngleVariant, string> = { three_quarter_left: l('Sol 3/4 Açı', 'Left 3/4 Angle'), high_angle: l('Üstten Açı', 'High Angle'), close_up: l('Yakın Çekim', 'Close-up') };
+export const scanRoles = [l('Ön görünüş', 'Front view'), l('45° açı', '45° angle'), l('Logo / detay', 'Logo / detail')];
+export const categories: { id: ProductCategory; label: string }[] = [{ id: 'auto', label: l('Otomatik', 'Auto') }, { id: 'fashion', label: l('Moda', 'Fashion') }, { id: 'cosmetics', label: l('Kozmetik', 'Cosmetics') }, { id: 'food', label: l('Gıda', 'Food') }, { id: 'jewelry', label: l('Takı', 'Jewelry') }, { id: 'home', label: l('Ev & Yaşam', 'Home & Living') }, { id: 'vehicle', label: l('Araç', 'Vehicle') }, { id: 'other', label: l('Diğer', 'Other') }];
+export const CREDIT_PRODUCT_IDS = ['com.hakankuvan.vitrivo.credits.10', 'com.hakankuvan.vitrivo.credits.30', 'com.hakankuvan.vitrivo.credits.100'] as const;
+export const CREDIT_AMOUNTS: Record<(typeof CREDIT_PRODUCT_IDS)[number], number> = {
+  'com.hakankuvan.vitrivo.credits.10': 10,
+  'com.hakankuvan.vitrivo.credits.30': 30,
+  'com.hakankuvan.vitrivo.credits.100': 100,
+};
+
+export const scenes: Scene[] = [
+  { id: 'white_studio', title: l('Beyaz Stüdyo', 'White Studio'), description: l('Ayakkabı ve aksesuarlar için ideal. Saf ve odaklanmış.', 'Ideal for shoes and accessories. Clean and focused.'), image: require('./assets/scenes/white-studio.jpg') },
+  { id: 'wood_table', title: l('Ahşap Masa', 'Wood Table'), description: l('Doğal dokular, sıcak ve organik hissiyat.', 'Natural textures with a warm, organic feel.'), image: require('./assets/scenes/wood-table.jpg') },
+  { id: 'lifestyle_indoor', title: l('Lifestyle İç Mekân', 'Indoor Lifestyle'), description: l('Günlük yaşam konsepti, rahat ve modern.', 'A relaxed, modern everyday setting.'), image: require('./assets/scenes/lifestyle-indoor.jpg') },
+  { id: 'outdoor', title: l('Açık Hava', 'Outdoor'), description: l('Doğal güneş ışığı, enerjik ve ferah.', 'Natural sunlight with a fresh, energetic feel.'), image: require('./assets/scenes/outdoor.jpg') },
+];
+
+export async function requestJSON<T>(path: string, options: RequestInit = {}, token?: string): Promise<T> {
+  const response = await fetch(`${API_URL}${path}`, { ...options, headers: { Accept: 'application/json', ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...options.headers } });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error ?? l(`Sunucu hatası (${response.status})`, `Server error (${response.status})`));
+  return data as T;
+}
+
+export async function requestSocialCredential(provider: SocialProvider) {
+  if (provider === 'apple') {
+    const nonce = Crypto.randomUUID();
+    const credential = await AppleAuthentication.signInAsync({ nonce, requestedScopes: [AppleAuthentication.AppleAuthenticationScope.EMAIL, AppleAuthentication.AppleAuthenticationScope.FULL_NAME] });
+    if (!credential.identityToken) throw new Error(l('Apple kimlik bilgisi alınamadı.', 'Could not retrieve Apple credentials.'));
+    return { identityToken: credential.identityToken, nonce };
+  }
+  const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID;
+  const iosClientId = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID;
+  if (!webClientId || !iosClientId) throw new Error(l('Google Cloud OAuth Client ID değerleri henüz eklenmedi.', 'Google Cloud OAuth Client IDs have not been configured yet.'));
+  const { GoogleSignin } = await import('@react-native-google-signin/google-signin');
+  GoogleSignin.configure({ webClientId, iosClientId, offlineAccess: false });
+  const response = await GoogleSignin.signIn();
+  if (response.type !== 'success' || !response.data.idToken) return undefined;
+  return { identityToken: response.data.idToken };
+}
