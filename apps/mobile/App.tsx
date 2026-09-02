@@ -524,63 +524,162 @@ function VitrivoApp() {
   if (token && screen === 'gallery') return <ScreenTransition key="gallery" direction={transitionDirection}><GalleryScreen token={token} credits={credits} onStudio={() => setScreen('upload')} onAccount={() => setScreen('account')} /></ScreenTransition>;
   if (token && screen === 'account') return <ScreenTransition key="account" direction={transitionDirection}><AccountScreen token={token} email={userEmail} credits={credits} busy={Boolean(busy)} hasPassword={authProfile.has_password} providers={authProfile.providers} onStudio={() => setScreen('upload')} onGallery={() => setScreen('gallery')} onBuyCredits={() => setScreen('credits')} onLogout={logout} onDelete={deleteAccount} onDeleteSocial={deleteSocialAccount} /></ScreenTransition>;
   if (screen === 'scan') return (
-    <ScreenTransition key="scan" direction={transitionDirection}><Shell><View style={s.flex}><TopBar title={l('Ürünü Tara', 'Scan Product')} onBack={() => setScreen('upload')} credits={credits} />
-      <ScrollView contentContainerStyle={s.scanPage}>
-        <Text style={s.headlineNoPad}>{l('Ürünü bir kez gösterin,\ntüm satış paketini hazırlayalım.', 'Show us the product once,\nget a complete sales pack.')}</Text>
-        <Text style={s.scanLead}>{l('Üç referans, yapay zekânın logo, renk, doku ve oranları uydurmasını engeller.', 'Three references help preserve the real logo, color, texture, and proportions.')}</Text>
-        <View style={s.scanSlots}>{scanRoles.map((role, index) => <Pressable key={role} onPress={index === scanImages.length ? takeScanPhoto : undefined} style={[s.scanSlot, scanImages[index] && s.scanSlotFilled]}>
-          {scanImages[index] ? <Image source={{ uri: scanImages[index].uri }} style={s.scanSlotImage} /> : <><Text style={s.scanSlotNumber}>{index + 1}</Text><Text style={s.scanSlotTitle}>{role}</Text><Text style={s.scanSlotHint}>{index === scanImages.length ? l('Çekmek için dokun', 'Tap to capture') : l('Sırayla ekleyin', 'Add in order')}</Text></>}
-          {scanImages[index] && <View style={s.scanRoleBadge}><Text style={s.scanRoleText}>{role}</Text></View>}
-        </Pressable>)}</View>
-        <View style={s.scanActions}><Outline title={l('Galeriden 1–3 Fotoğraf', 'Choose 1–3 Photos')} onPress={pickScanImages} disabled={Boolean(busy)} /><Outline title={l('Kamerayla Ekle', 'Add with Camera')} onPress={takeScanPhoto} disabled={scanImages.length >= 3 || Boolean(busy)} /></View>
-        {scanImages.length > 0 && <Pressable onPress={() => { setScanImages([]); setUploadedScanImages([]); setScanReport(undefined); }}><Text style={s.clearScan}>{l('Fotoğrafları temizle', 'Clear photos')}</Text></Pressable>}
-        <Text style={s.sectionLabel}>{l('ÜRÜN KATEGORİSİ', 'PRODUCT CATEGORY')}</Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.categoryRow}>{categories.map((item) => <Pressable key={item.id} onPress={() => setCategory(item.id)} style={[s.categoryChip, category === item.id && s.categoryChipActive]}><Text style={[s.categoryText, category === item.id && s.categoryTextActive]}>{item.label}</Text></Pressable>)}</ScrollView>
-        <View style={s.fidelityNote}><View style={s.fidelityIconWrap}><Feather name="shield" size={19} color={C.purple} /></View><View style={s.grow}><Text style={s.fidelityTitle}>{l('Ürün Kimliği Kilidi', 'Product Identity Lock')}</Text><Text style={s.fidelityText}>{l('Çıktılar kaynak fotoğraflarla karşılaştırılır. Renk, logo ve temel biçim korunmadan paket hazır sayılmaz.', 'Outputs are checked against your source photos. The pack is not considered ready unless color, logo, and core shape are preserved.')}</Text></View></View>
+    <ScreenTransition key="scan" direction={transitionDirection}><Shell><View style={{ flex: 1 }}>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: layout.screenPadding, paddingBottom: space.xxl }}>
+        <ScreenHeader
+          title={l('Ürünü Tara', 'Scan Product')}
+          subtitle={l('Üç referans, yapay zekânın logo, renk, doku ve oranları uydurmasını engeller.', 'Three references help preserve the real logo, color, texture, and proportions.')}
+          onBack={() => setScreen('upload')}
+          right={<View style={{ backgroundColor: palette.fill, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 6 }}><T variant="caption">{credits} {l('kredi', 'credits')}</T></View>}
+        />
+        <View style={{ flexDirection: 'row', gap: space.sm, marginBottom: space.md }}>
+          {scanRoles.map((role, index) => {
+            const img = scanImages[index];
+            const isNext = index === scanImages.length;
+            return (
+              <Pressable key={role} onPress={isNext ? takeScanPhoto : undefined} style={{ flex: 1, aspectRatio: 0.8, borderRadius: radius.md, overflow: 'hidden', backgroundColor: palette.fill, borderWidth: img ? 0 : 1, borderColor: palette.hairline, alignItems: 'center', justifyContent: 'center', padding: space.sm }}>
+                {img ? <Image source={{ uri: img.uri }} style={{ position: 'absolute', width: '100%', height: '100%' }} /> : (
+                  <>
+                    <T variant="title" color={palette.inkFaint}>{index + 1}</T>
+                    <T variant="caption" color={palette.inkMuted} center style={{ marginTop: space.xs }}>{role}</T>
+                    <T variant="caption" color={palette.inkFaint} center style={{ marginTop: 2 }}>{isNext ? l('Çekmek için dokun', 'Tap to capture') : l('Sırayla ekleyin', 'Add in order')}</T>
+                  </>
+                )}
+                {img && <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: 'rgba(10,10,10,0.6)', paddingVertical: 3 }}><T variant="caption" color="#FFF" center>{role}</T></View>}
+              </Pressable>
+            );
+          })}
+        </View>
+        <View style={{ flexDirection: 'row', gap: space.sm, marginBottom: space.md }}>
+          <Button title={l('Galeriden 1–3', 'Choose 1–3')} variant="secondary" onPress={pickScanImages} disabled={Boolean(busy)} style={{ flex: 1 }} />
+          <Button title={l('Kamera', 'Camera')} variant="secondary" onPress={takeScanPhoto} disabled={scanImages.length >= 3 || Boolean(busy)} style={{ flex: 1 }} />
+        </View>
+        {scanImages.length > 0 && <Pressable onPress={() => { setScanImages([]); setUploadedScanImages([]); setScanReport(undefined); }} style={{ marginBottom: space.md }}><T variant="footnote" color={palette.danger}>{l('Fotoğrafları temizle', 'Clear photos')}</T></Pressable>}
+        <T variant="caption" color={palette.inkMuted} style={{ marginBottom: space.sm }}>{l('ÜRÜN KATEGORİSİ', 'PRODUCT CATEGORY')}</T>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingBottom: space.md }}>
+          {categories.map((item) => {
+            const on = category === item.id;
+            return <Pressable key={item.id} onPress={() => setCategory(item.id)} style={{ borderRadius: radius.pill, paddingHorizontal: space.lg, paddingVertical: space.sm, backgroundColor: on ? palette.ink : palette.fill }}><T variant="footnote" color={on ? palette.onAccent : palette.inkMuted}>{item.label}</T></Pressable>;
+          })}
+        </ScrollView>
+        <Card style={{ flexDirection: 'row', gap: space.md, marginTop: space.sm }}>
+          <Feather name="shield" size={19} color={palette.accent} />
+          <View style={{ flex: 1 }}>
+            <T variant="headline">{l('Ürün Kimliği Kilidi', 'Product Identity Lock')}</T>
+            <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.xs }}>{l('Çıktılar kaynak fotoğraflarla karşılaştırılır. Renk, logo ve temel biçim korunmadan paket hazır sayılmaz.', 'Outputs are checked against your source photos. The pack is not considered ready unless color, logo, and core shape are preserved.')}</T>
+          </View>
+        </Card>
       </ScrollView>
-      <View style={s.sticky}><Primary title={busy ?? (!token ? l('Giriş Yap ve Analiz Et  →', 'Sign In & Analyze  →') : l(`Taramayı Analiz Et (${scanImages.length}/3)  →`, `Analyze Scan (${scanImages.length}/3)  →`))} onPress={token ? analyzeProductScan : () => openAuthentication('scan')} disabled={scanImages.length === 0 || Boolean(busy)} purple /><Text style={s.hint}>{token ? l('Analiz ücretsizdir · AI görsel kredisi harcanmaz', 'Analysis is free · No AI image credits used') : l('Fotoğraflarınızı seçin; analizden önce hesabınızı bağlayın', 'Choose your photos and sign in before analysis')}</Text></View>
+      <View style={{ paddingHorizontal: layout.screenPadding, paddingTop: space.md, paddingBottom: space.lg }}>
+        <Button
+          title={busy ?? (!token ? l('Giriş Yap ve Analiz Et', 'Sign In & Analyze') : l(`Taramayı Analiz Et (${scanImages.length}/3)`, `Analyze Scan (${scanImages.length}/3)`))}
+          icon="arrow-right"
+          onPress={token ? analyzeProductScan : () => openAuthentication('scan')}
+          disabled={scanImages.length === 0 || Boolean(busy)}
+        />
+        <T variant="footnote" color={palette.inkMuted} center style={{ marginTop: space.sm }}>{token ? l('Analiz ücretsizdir · AI görsel kredisi harcanmaz', 'Analysis is free · No AI image credits used') : l('Fotoğraflarınızı seçin; analizden önce hesabınızı bağlayın', 'Choose your photos and sign in before analysis')}</T>
+      </View>
     </View></Shell></ScreenTransition>
   );
   if (screen === 'scan-review' && scanReport) return (
-    <ScreenTransition key="scan-review" direction={transitionDirection}><Shell><View style={s.flex}><TopBar title={l('Tarama Raporu', 'Scan Report')} onBack={() => setScreen('scan')} credits={credits} />
-      <ScrollView contentContainerStyle={s.scanPage}>
-        <View style={[s.scoreHero, scanReport.readiness === 'retake' && s.scoreHeroBad]}><Text style={s.scoreEyebrow}>{l('ÜRÜN KİMLİĞİ GÜVENİ', 'PRODUCT IDENTITY CONFIDENCE')}</Text><Text style={s.scoreNumber}>%{scanReport.fidelity_score}</Text><Text style={s.scoreStatus}>{scanReport.readiness === 'ready' ? l('Üretime hazır', 'Ready to create') : scanReport.readiness === 'limited' ? l('Sınırlı referans', 'Limited references') : l('Yeniden çekim öneriliyor', 'Retake recommended')}</Text></View>
-        <View style={s.metricRow}><Metric label={l('Açı kapsamı', 'Angle coverage')} value={`%${scanReport.coverage_score}`} /><Metric label={l('Fotoğraf kalitesi', 'Photo quality')} value={`%${scanReport.quality_score}`} /></View>
-        <View style={s.reportCard}><Text style={s.reportTitle}>{l('Üretimden önce öneriler', 'Recommendations before creation')}</Text>{scanReport.recommendations.map((item) => <Text key={item} style={s.reportText}>• {item}</Text>)}</View>
-        <View style={s.scanThumbs}>{scanImages.map((item, index) => <View key={`${item.uri}-${index}`} style={s.scanThumbWrap}><Image source={{ uri: item.uri }} style={s.scanThumb} /><Text style={s.scanThumbLabel}>{scanRoles[index]}</Text><Text style={s.scanThumbScore}>%{uploadedScanImages[index]?.quality.score ?? 0}</Text></View>)}</View>
+    <ScreenTransition key="scan-review" direction={transitionDirection}><Shell><View style={{ flex: 1 }}>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: layout.screenPadding, paddingBottom: space.xxl }}>
+        <ScreenHeader title={l('Tarama Raporu', 'Scan Report')} onBack={() => setScreen('scan')} />
+        <Card style={{ alignItems: 'center', marginBottom: space.md, borderColor: scanReport.readiness === 'retake' ? palette.danger : palette.hairline }}>
+          <T variant="caption" color={palette.inkMuted}>{l('ÜRÜN KİMLİĞİ GÜVENİ', 'PRODUCT IDENTITY CONFIDENCE')}</T>
+          <T variant="display" style={{ marginVertical: space.xs }}>%{scanReport.fidelity_score}</T>
+          <T variant="footnote" color={scanReport.readiness === 'retake' ? palette.danger : palette.inkMuted}>{scanReport.readiness === 'ready' ? l('Üretime hazır', 'Ready to create') : scanReport.readiness === 'limited' ? l('Sınırlı referans', 'Limited references') : l('Yeniden çekim öneriliyor', 'Retake recommended')}</T>
+        </Card>
+        <View style={{ flexDirection: 'row', gap: space.md, marginBottom: space.md }}>
+          {[
+            { label: l('Açı kapsamı', 'Angle coverage'), value: `%${scanReport.coverage_score}` },
+            { label: l('Fotoğraf kalitesi', 'Photo quality'), value: `%${scanReport.quality_score}` },
+          ].map((m) => (
+            <Card key={m.label} style={{ flex: 1, alignItems: 'center' }}>
+              <T variant="title">{m.value}</T>
+              <T variant="caption" color={palette.inkMuted} center style={{ marginTop: space.xs }}>{m.label}</T>
+            </Card>
+          ))}
+        </View>
+        <Card style={{ marginBottom: space.md }}>
+          <T variant="headline">{l('Üretimden önce öneriler', 'Recommendations before creation')}</T>
+          {scanReport.recommendations.map((item) => <T key={item} variant="footnote" color={palette.inkMuted} style={{ marginTop: space.xs }}>• {item}</T>)}
+        </Card>
+        <View style={{ flexDirection: 'row', gap: space.sm }}>
+          {scanImages.map((item, index) => (
+            <View key={`${item.uri}-${index}`} style={{ flex: 1, alignItems: 'center' }}>
+              <Image source={{ uri: item.uri }} style={{ width: '100%', aspectRatio: 1, borderRadius: radius.sm }} />
+              <T variant="caption" color={palette.inkMuted} style={{ marginTop: space.xs }}>{scanRoles[index]}</T>
+              <T variant="caption" color={palette.inkFaint}>%{uploadedScanImages[index]?.quality.score ?? 0}</T>
+            </View>
+          ))}
+        </View>
       </ScrollView>
-      <View style={s.sticky}><Primary title={l('Satış Paketini Seç  →', 'Choose Sales Pack  →')} onPress={() => setScreen('package')} disabled={scanReport.readiness === 'retake'} purple /><Text style={s.hint}>{scanReport.readiness === 'retake' ? l('Önce sorunlu fotoğrafı değiştirin', 'Replace the problematic photo first') : l('Referanslar yalnızca sizin hesabınızdan erişilebilir', 'Only your account can access these references')}</Text></View>
+      <View style={{ paddingHorizontal: layout.screenPadding, paddingTop: space.md, paddingBottom: space.lg }}>
+        <Button title={l('Satış Paketini Seç', 'Choose Sales Pack')} icon="arrow-right" onPress={() => setScreen('package')} disabled={scanReport.readiness === 'retake'} />
+        <T variant="footnote" color={palette.inkMuted} center style={{ marginTop: space.sm }}>{scanReport.readiness === 'retake' ? l('Önce sorunlu fotoğrafı değiştirin', 'Replace the problematic photo first') : l('Referanslar yalnızca sizin hesabınızdan erişilebilir', 'Only your account can access these references')}</T>
+      </View>
     </View></Shell></ScreenTransition>
   );
   if (screen === 'package' && scanReport) return (
-    <ScreenTransition key="package" direction={transitionDirection}><Shell><View style={s.flex}><TopBar title={l('Satış Paketi', 'Sales Pack')} onBack={() => setScreen('scan-review')} credits={credits} />
-      <ScrollView contentContainerStyle={s.packagePage}>
-        <Text style={s.headlineNoPad}>{l('Tek görsel değil,\nsatışa hazır içerik seçin.', 'Choose sales-ready content,\nnot just one image.')}</Text><Text style={s.scanLead}>{l('İhtiyacınız kadar üretin; kullanılmayan AI çağrısına ödeme yapmayın.', 'Create only what you need and never pay for unused AI calls.')}</Text>
-        {scanReport.packages.map((item, index) => <StaggerItem key={item.id} index={index}><Pressable onPress={() => choosePackage(item.id)} style={[s.packageCard, index === 2 && s.packageFeatured]}>
-          <View style={s.packageHeader}><View><Text style={s.packageTitle}>{item.title}</Text><Text style={s.packageMode}>{item.fidelity_mode === 'pixel_locked' ? l('Piksel kilitli ürün', 'Pixel-locked product') : l('Çoklu referans koruması', 'Multi-reference protection')}</Text></View><View style={s.creditBubble}><Text style={s.creditBubbleText}>{item.credits} {l('KREDİ', 'CREDITS')}</Text></View></View>
-          {item.outputs.map((output) => <Text key={output} style={s.packageOutput}>✓ {output}</Text>)}
-          {item.id === 'complete_listing' && <Text style={s.packageSaving}>{l('3 ayrı satış görseli · tek arka plan temizleme', '3 sales images · one background removal')}</Text>}
-        </Pressable></StaggerItem>)}
+    <ScreenTransition key="package" direction={transitionDirection}><Shell><View style={{ flex: 1 }}>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: layout.screenPadding, paddingBottom: space.xxl }}>
+        <ScreenHeader
+          title={l('Satış Paketi', 'Sales Pack')}
+          subtitle={l('İhtiyacınız kadar üretin; kullanılmayan AI çağrısına ödeme yapmayın.', 'Create only what you need and never pay for unused AI calls.')}
+          onBack={() => setScreen('scan-review')}
+        />
+        {scanReport.packages.map((item, index) => (
+          <StaggerItem key={item.id} index={index}>
+            <Card onPress={() => choosePackage(item.id)} style={{ marginBottom: space.md, borderColor: index === 2 ? palette.accent : palette.hairline, borderWidth: index === 2 ? 1.5 : 1 }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: space.md }}>
+                <View style={{ flex: 1 }}>
+                  <T variant="headline">{item.title}</T>
+                  <T variant="footnote" color={palette.inkMuted} style={{ marginTop: 2 }}>{item.fidelity_mode === 'pixel_locked' ? l('Piksel kilitli ürün', 'Pixel-locked product') : l('Çoklu referans koruması', 'Multi-reference protection')}</T>
+                </View>
+                <View style={{ backgroundColor: palette.accentSoft, borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: 3 }}><T variant="caption" color={palette.accent}>{item.credits} {l('KREDİ', 'CREDITS')}</T></View>
+              </View>
+              {item.outputs.map((output) => <T key={output} variant="footnote" color={palette.inkMuted} style={{ marginTop: space.xs }}>✓ {output}</T>)}
+              {item.id === 'complete_listing' && <T variant="caption" color={palette.inkFaint} style={{ marginTop: space.sm }}>{l('3 ayrı satış görseli · tek arka plan temizleme', '3 sales images · one background removal')}</T>}
+            </Card>
+          </StaggerItem>
+        ))}
       </ScrollView>
     </View></Shell></ScreenTransition>
   );
   if (screen === 'perspective' && image) return (
-    <ScreenTransition key="perspective" direction={transitionDirection}><Shell><View style={s.flex}><TopBar title={l('Perspektif Düzelt', 'Fix Perspective')} onBack={() => { setPerspectivePoints([]); setScreen('scene'); }} />
-      <ScrollView contentContainerStyle={s.perspectivePage}>
-        <Text style={s.headlineNoPad}>{l('Ön yüzün 4 köşesine dokunun', 'Tap the 4 corners of the front face')}</Text>
-        <Text style={s.perspectiveHelp}>{l('Sırayla sol üst, sağ üst, sağ alt ve sol alt köşeyi seçin. Bu özellik kutu, kitap, tablo ve telefon gibi düz yüzeylerde çalışır.', 'Select top-left, top-right, bottom-right, then bottom-left. This works with flat surfaces such as boxes, books, frames, and phones.')}</Text>
+    <ScreenTransition key="perspective" direction={transitionDirection}><Shell><View style={{ flex: 1 }}>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: layout.screenPadding, paddingBottom: space.xxl }}>
+        <ScreenHeader
+          title={l('Ön yüzün 4 köşesine dokunun', 'Tap the 4 corners of the front face')}
+          subtitle={l('Sırayla sol üst, sağ üst, sağ alt ve sol alt köşeyi seçin. Bu özellik kutu, kitap, tablo ve telefon gibi düz yüzeylerde çalışır.', 'Select top-left, top-right, bottom-right, then bottom-left. This works with flat surfaces such as boxes, books, frames, and phones.')}
+          onBack={() => { setPerspectivePoints([]); setScreen('scene'); }}
+        />
         <Pressable
-          style={[s.perspectiveImageWrap, { aspectRatio: image.width / image.height }]}
+          style={{ width: '100%', aspectRatio: image.width / image.height, borderRadius: radius.md, overflow: 'hidden', backgroundColor: palette.fill }}
           onLayout={(event) => setPerspectiveLayout({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })}
           onPress={(event) => addPerspectivePoint(event.nativeEvent.locationX, event.nativeEvent.locationY)}
         >
-          <Image source={{ uri: image.uri }} style={s.perspectiveImage} resizeMode="stretch" />
-          {perspectivePoints.map((point, index) => <View key={`${point.x}-${point.y}`} pointerEvents="none" style={[s.cornerPoint, { left: `${point.x * 100}%`, top: `${point.y * 100}%` }]}><Text style={s.cornerPointText}>{index + 1}</Text></View>)}
+          <Image source={{ uri: image.uri }} style={{ width: '100%', height: '100%' }} resizeMode="stretch" />
+          {perspectivePoints.map((point, index) => (
+            <View key={`${point.x}-${point.y}`} pointerEvents="none" style={{ position: 'absolute', left: `${point.x * 100}%`, top: `${point.y * 100}%`, width: 26, height: 26, marginLeft: -13, marginTop: -13, borderRadius: radius.pill, backgroundColor: palette.accent, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#FFF' }}>
+              <T variant="caption" color="#FFF">{index + 1}</T>
+            </View>
+          ))}
         </Pressable>
-        <Text style={s.pointProgress}>{perspectivePoints.length}/4 {l('köşe seçildi', 'corners selected')}</Text>
-        <View style={s.perspectiveActions}><Outline title={l('Son Noktayı Geri Al', 'Undo Last Point')} onPress={() => setPerspectivePoints((points) => points.slice(0, -1))} disabled={perspectivePoints.length === 0 || Boolean(busy)} /><Outline title={l('Temizle', 'Clear')} onPress={() => setPerspectivePoints([])} disabled={perspectivePoints.length === 0 || Boolean(busy)} /></View>
-        <Primary title={busy ?? (!token ? l('Giriş Yap ve Ücretsiz Düzelt  →', 'Sign In & Fix Free  →') : l('Ücretsiz Düzelt  →', 'Fix for Free  →'))} onPress={token ? applyPerspectiveCorrection : () => openAuthentication('perspective')} disabled={perspectivePoints.length !== 4 || Boolean(busy)} purple />
-        <Text style={s.hint}>{token ? l('Kredi kullanılmaz · Görünmeyen ürün yüzleri yeniden oluşturulmaz', 'No credits used · Hidden product faces are not recreated') : l('Düzeltme ücretsizdir; sonucu hesabınıza bağlamak için giriş gerekir', 'Correction is free; sign in to save it to your account')}</Text>
+        <T variant="footnote" color={palette.inkMuted} center style={{ marginTop: space.sm }}>{perspectivePoints.length}/4 {l('köşe seçildi', 'corners selected')}</T>
+        <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.md }}>
+          <Button title={l('Geri Al', 'Undo')} variant="secondary" onPress={() => setPerspectivePoints((points) => points.slice(0, -1))} disabled={perspectivePoints.length === 0 || Boolean(busy)} style={{ flex: 1 }} />
+          <Button title={l('Temizle', 'Clear')} variant="secondary" onPress={() => setPerspectivePoints([])} disabled={perspectivePoints.length === 0 || Boolean(busy)} style={{ flex: 1 }} />
+        </View>
+        <Button
+          title={busy ?? (!token ? l('Giriş Yap ve Ücretsiz Düzelt', 'Sign In & Fix Free') : l('Ücretsiz Düzelt', 'Fix for Free'))}
+          icon="arrow-right"
+          onPress={token ? applyPerspectiveCorrection : () => openAuthentication('perspective')}
+          disabled={perspectivePoints.length !== 4 || Boolean(busy)}
+          style={{ marginTop: space.md }}
+        />
+        <T variant="footnote" color={palette.inkMuted} center style={{ marginTop: space.sm }}>{token ? l('Kredi kullanılmaz · Görünmeyen ürün yüzleri yeniden oluşturulmaz', 'No credits used · Hidden product faces are not recreated') : l('Düzeltme ücretsizdir; sonucu hesabınıza bağlamak için giriş gerekir', 'Correction is free; sign in to save it to your account')}</T>
       </ScrollView>
     </View></Shell></ScreenTransition>
   );
