@@ -50,12 +50,12 @@
 Sıradaki ekran işi: App.tsx'te ilgili `if (screen === ...)` bloğu + `ui.tsx` okumak yeterli; tüm dosyayı okuma.
 
 **KALAN ekranlar:**
-1. `scene` (sahne seçimi + renderMode kartları + SceneCard)
-2. `scan` / `scan-review` / `package` (Pro akışı)
-3. `perspective`
+1. ✅ `scene` — ui.tsx'e taşındı (Card/Button/T/ScreenHeader)
+2. ✅ `scan` / `scan-review` / `package` — ui.tsx'e taşındı
+3. ✅ `perspective` — ui.tsx'e taşındı (tap-target + köşe noktaları token'lı)
 4. ✅ `LaunchScreen` beyaz zemin — `legacyStyles.ts`
-5. `BottomNav`→`TabBar` (ui.tsx hazır)
-6. eski ekranlar taşınınca `legacyStyles.ts`/`legacyUi.tsx` ölü stil temizliği (EN SON)
+5. `BottomNav`→`TabBar`: ATLANDI — TabBar 4 sabit sekme (home/tools/gallery/account), app 3 sekme (studio/gallery/account). TabBar'ı esnetmeden temiz değil. `upload`/`result` hâlâ BottomNav kullanıyor, çalışıyor.
+6. eski ekranlar taşınınca `legacyStyles.ts`/`legacyUi.tsx` ölü stil temizliği (EN SON — artık yapılabilir: TopBar/Primary/Outline/Metric/SceneCard + ilgili `s` anahtarları ölü)
 - Not: bu ekranlar hâlâ eski stilde ÇALIŞIR — bozuk değil, sadece eski görünüm.
 - İş mantığı KORUNACAK — sadece sunum. Her ekrandan sonra `npm run typecheck`.
 - ui.tsx bileşenleri: `Screen, ScreenHeader, ProgressBar, Button, IconButton, Option, Field, Card, SectionGroup, ListRow, ToolTile, PlanCard, EmptyState, ScanLine, SegmentedControl, TabBar, T` — hepsi `theme.ts` token'larıyla.
