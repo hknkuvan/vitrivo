@@ -18,7 +18,7 @@ import type { Product, Purchase } from 'expo-iap';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { appLanguage, formatLocalDate, l } from './localization';
 import { palette, radius, space } from './theme';
-import { Button, Card, EmptyState, Field, ListRow, ScanLine, SectionGroup, T } from './ui';
+import { Button, Card, EmptyState, Field, ListRow, PlanCard, ScanLine, SectionGroup, T } from './ui';
 import {
   ActivityIndicator, Alert, Animated, Easing, Image, type ImageSourcePropType, KeyboardAvoidingView,
   Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
@@ -1005,6 +1005,7 @@ function CreditStoreScreen({ token, userId, credits, onBalance, onBack }: { toke
   const [purchasing, setPurchasing] = useState<string>();
   const [storeError, setStoreError] = useState<string>();
   const [iap, setIap] = useState<typeof import('expo-iap')>();
+  const [selectedProduct, setSelectedProduct] = useState<string>(CREDIT_PRODUCT_IDS[2]);
 
   async function verifyAndFinish(module: typeof import('expo-iap'), purchase: Purchase) {
     if (!purchase.purchaseToken) throw new Error(l('Apple satın alma imzası alınamadı.', 'Could not retrieve the Apple purchase signature.'));
@@ -1070,17 +1071,43 @@ function CreditStoreScreen({ token, userId, credits, onBalance, onBack }: { toke
     } catch (error) { showError(error); } finally { setPurchasing(undefined); }
   }
 
-  return <Shell><TopBar title={l('Kredi Mağazası', 'Credit Store')} onBack={onBack} credits={credits} /><ScrollView contentContainerStyle={s.storePage}>
-    <Text style={s.headlineNoPad}>{l('İhtiyacınız kadar kredi alın.', 'Buy only the credits you need.')}</Text><Text style={s.storeLead}>{l('Tek seferlik satın alımdır. Abonelik veya otomatik yenileme yoktur.', 'One-time purchase. No subscription or automatic renewal.')}</Text>
-    {loading && <ActivityIndicator color={C.purple} />}
-    {storeError && <View style={s.qualityWarn}><Text style={s.qualityTitle}>{l('App Store bağlantısı hazır değil', 'App Store connection is not ready')}</Text><Text style={s.qualityText}>{storeError}</Text><Text style={s.qualityText}>{l('Satın alma Expo Go’da çalışmaz; development build veya TestFlight gerekir.', 'Purchases do not work in Expo Go; use a development build or TestFlight.')}</Text></View>}
-    {CREDIT_PRODUCT_IDS.map((productId, index) => {
+  return <Shell><TopBar title={l('Krediler', 'Credits')} onBack={onBack} /><ScrollView contentContainerStyle={{ paddingHorizontal: space.xl, paddingTop: space.md, paddingBottom: 40 }}>
+    <T variant="display">{l('Kredi paketini seç', 'Choose a credit pack')}</T>
+    <T variant="body" color={palette.inkMuted} style={{ marginTop: space.sm, marginBottom: space.xl }}>{l('Tek seferlik satın alım. Abonelik yok, krediler süresizdir.', 'One-time purchase. No subscription, credits never expire.')}</T>
+    {loading && <ActivityIndicator color={palette.accent} />}
+    {storeError && <Card style={{ borderColor: palette.danger, marginBottom: space.lg }}>
+      <T variant="headline" color={palette.danger}>{l('App Store bağlantısı hazır değil', 'App Store connection is not ready')}</T>
+      <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.xs }}>{storeError}</T>
+    </Card>}
+    {CREDIT_PRODUCT_IDS.map((productId) => {
       const product = products.find((item) => item.id === productId);
       const amount = CREDIT_AMOUNTS[productId];
-      return <StaggerItem key={productId} index={index}><View style={[s.storeCard, amount === 100 && s.storeCardFeatured]}><View style={s.storeIcon}><Feather name={amount === 100 ? 'award' : 'zap'} size={19} color={C.purple} /></View><View style={s.grow}><View style={s.storeTitleRow}><Text style={s.storeCredits}>{amount} {l('Kredi', 'Credits')}</Text>{amount === 100 && <Text style={s.bestValue}>{l('EN AVANTAJLI', 'BEST VALUE')}</Text>}</View><Text style={s.storeDescription}>{amount === 10 ? l('Başlangıç paketi', 'Starter pack') : amount === 30 ? l('Düzenli satıcılar için', 'For regular sellers') : l('Yüksek hacimli mağazalar için', 'For high-volume stores')}</Text></View><Pressable disabled={!product || Boolean(purchasing)} onPress={() => void buy(productId)} style={[s.storeBuy, (!product || Boolean(purchasing)) && s.disabled]}><Text style={s.storeBuyText}>{purchasing === productId ? l('İşleniyor…', 'Processing…') : product?.displayPrice ?? l('Yakında', 'Coming soon')}</Text></Pressable></View></StaggerItem>;
+      const price = product?.displayPrice ?? l('Yakında', 'Coming soon');
+      return <PlanCard
+        key={productId}
+        title={l(`${amount} Kredi`, `${amount} Credits`)}
+        price={price}
+        unit={amount === 10 ? l('Başlangıç paketi', 'Starter pack') : amount === 30 ? l('Düzenli satıcılar için', 'For regular sellers') : l('Yüksek hacimli mağazalar için', 'For high-volume stores')}
+        badge={amount === 100 ? l('EN AVANTAJLI', 'BEST VALUE') : undefined}
+        selected={selectedProduct === productId}
+        onPress={() => setSelectedProduct(productId)}
+      />;
     })}
-    <Outline title={purchasing === 'restore' ? l('Kontrol ediliyor…', 'Checking…') : l('Satın Alımları Geri Yükle', 'Restore Purchases')} onPress={() => void restore()} disabled={!iap || Boolean(purchasing)} />
-    <Text style={s.storeFootnote}>{l('Fiyatlar Apple kimliğinizin App Store ülkesine göre yerel para biriminde gösterilir. Krediler tüketilebilir uygulama içi satın alımlardır; aynı işlem iki kez kredi vermez.', 'Prices are shown in the local currency of your Apple ID storefront. Credits are consumable in-app purchases; the same transaction never grants credits twice.')}</Text>
+    <Button
+      variant="primary"
+      title={purchasing === selectedProduct ? l('İşleniyor…', 'Processing…') : l('Satın Al', 'Purchase')}
+      onPress={() => void buy(selectedProduct)}
+      disabled={!products.find((p) => p.id === selectedProduct) || Boolean(purchasing)}
+      style={{ marginTop: space.md }}
+    />
+    <Button
+      variant="plain"
+      title={purchasing === 'restore' ? l('Kontrol ediliyor…', 'Checking…') : l('Satın Alımları Geri Yükle', 'Restore Purchases')}
+      onPress={() => void restore()}
+      disabled={!iap || Boolean(purchasing)}
+      style={{ marginTop: space.sm }}
+    />
+    <T variant="footnote" color={palette.inkFaint} center style={{ marginTop: space.lg }}>{l('Fiyatlar Apple kimliğinizin App Store ülkesine göre gösterilir. Krediler tüketilebilir uygulama içi satın alımlardır.', 'Prices are shown for your Apple ID storefront. Credits are consumable in-app purchases.')}</T>
   </ScrollView></Shell>;
 }
 
