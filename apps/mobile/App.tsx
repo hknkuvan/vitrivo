@@ -991,11 +991,25 @@ function GalleryScreen({ token, credits, onStudio, onAccount }: { token: string;
   const [error, setError] = useState<string>();
   useEffect(() => { void requestJSON<{ jobs: GalleryJob[] }>('/api/images', {}, token).then((data) => setJobs(data.jobs)).catch((reason) => setError(reason instanceof Error ? reason.message : l('Geçmiş alınamadı.', 'Could not load history.'))).finally(() => setLoading(false)); }, [token]);
   const completed = jobs.filter((job) => job.status === 'completed' && job.final_url);
-  return <Shell><View style={s.flex}><TopBar title={l('Galeri', 'Gallery')} credits={credits} /><ScrollView contentContainerStyle={s.galleryPage}>
-    <Text style={s.headlineNoPad}>{l('Ürün görselleriniz', 'Your product images')}</Text><Text style={s.storeLead}>{l('Sonuçlar yalnızca hesabınızla açılan süreli bağlantılar üzerinden gösterilir.', 'Results are shown through temporary links accessible only from your account.')}</Text>
-    {loading && <ActivityIndicator color={C.purple} />}{error && <Text style={s.warning}>{error}</Text>}
-    {!loading && completed.length === 0 && <View style={s.emptyGallery}><View style={s.emptyGalleryIcon}><Feather name="image" size={28} color={C.purple} /></View><Text style={s.emptyGalleryTitle}>{l('İlk ürününüzü hazırlayın', 'Create your first product image')}</Text><Text style={s.emptyGalleryText}>{l('Oluşturduğunuz profesyonel ürün görselleri burada güvenle saklanır.', 'Your professional product images are stored securely here.')}</Text><View style={s.emptyAction}><Primary title={l('Stüdyoya Git', 'Go to Studio')} onPress={onStudio} purple /></View></View>}
-    <View style={s.galleryGrid}>{completed.map((job, index) => <StaggerItem key={job.id} index={index % 6} style={s.galleryMotionItem}><View style={[s.galleryCard, s.galleryCardMotion]}><RevealImage uri={job.final_url!} style={s.galleryImage} /><View style={s.galleryCopy}><Text style={s.galleryTitle}>{job.scene_id ? scenes.find((item) => item.id === job.scene_id)?.title ?? l('Ürün Görseli', 'Product Image') : l('Ürün Görseli', 'Product Image')}</Text><Text style={s.galleryMeta}>{formatLocalDate(job.created_at)} · {job.credit_cost} {l('kredi', 'credits')}</Text></View></View></StaggerItem>)}</View>
+  return <Shell><View style={s.flex}><TopBar title={l('Galeri', 'Gallery')} /><ScrollView contentContainerStyle={{ paddingHorizontal: space.xl, paddingTop: space.md, paddingBottom: 120 }}>
+    <T variant="display">{l('Görselleriniz', 'Your images')}</T>
+    <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.sm, marginBottom: space.lg }}>{l('Oluşturduğunuz tüm ürün görselleri hesabınızda saklanır.', 'Every product image you create is stored on your account.')}</T>
+    {loading && <ActivityIndicator color={palette.accent} />}
+    {error && <T variant="footnote" color={palette.danger}>{error}</T>}
+    {!loading && completed.length === 0 && <EmptyState icon="image" title={l('İlk görselinizi oluşturun', 'Create your first image')} message={l('Profesyonel ürün görselleriniz burada görünecek.', 'Your professional product images will appear here.')} action={{ label: l('Stüdyoya Git', 'Go to Studio'), onPress: onStudio }} />}
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.md }}>
+      {completed.map((job, index) => (
+        <StaggerItem key={job.id} index={index % 6} style={{ width: '47.5%' }}>
+          <View style={{ borderRadius: radius.md, overflow: 'hidden', borderWidth: 1, borderColor: palette.hairline }}>
+            <RevealImage uri={job.final_url!} style={{ width: '100%', aspectRatio: 1, backgroundColor: palette.fill }} />
+            <View style={{ padding: space.sm }}>
+              <T variant="caption" color={palette.ink}>{scenes.find((item) => item.id === job.scene_id)?.title ?? l('Ürün Görseli', 'Product Image')}</T>
+              <T variant="caption" color={palette.inkFaint}>{formatLocalDate(job.created_at)}</T>
+            </View>
+          </View>
+        </StaggerItem>
+      ))}
+    </View>
   </ScrollView><BottomNav active="gallery" onStudio={onStudio} onGallery={() => undefined} onAccount={onAccount} credits={credits} /></View></Shell>;
 }
 
