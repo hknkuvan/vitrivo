@@ -2,7 +2,7 @@
 
 ## Proje
 - Repo: `C:\Users\Hakan KUVAN\Documents\ChatGPT\developer-ios` · GitHub `hknkuvan/vitrivo` / `main`
-- **Son commit: `ee985c6`** (mobil tasarım geçişi)
+- **Son commit: `43d19b0`** (Photoroom redesign: 5 ekran bitti, foundation + 5 ekran push'lu)
 - Canlı API: `https://vitrivo-api.onrender.com` · Render servis `srv-daal582d0e5s73de5f00`
 - Expo: `@hakankuvan1/vitrivo` · EAS project `e9ca5e8b-2822-4992-bff0-84a261e0ef1f`
 - Bundle: `com.hakankuvan.vitrivo` · ASC app id `6807395380` · Team `PGF7YFS63A` (Individual)
@@ -30,11 +30,27 @@
 - `apps/mobile/ui.tsx` — 18 bileşen (Screen, ScreenHeader, ProgressBar, Button, IconButton, Option, Field, Card, SectionGroup/ListRow, ToolTile, PlanCard, EmptyState, ScanLine, SegmentedControl, TabBar, T). Typecheck temiz, `App.tsx`'e HENÜZ bağlı değil.
 - `DESIGN_PLAN.md` (repo kökü) — 15 ekranın Vitrivo'ya birebir eşlenmesi + uygulama sırası.
 
-**Yapılacak (DESIGN_PLAN.md sırasıyla):** `App.tsx`'i ui.tsx bileşenlerine geçir, ekran ekran:
-1. AuthScreen (pilot) 2. Onboarding (yeni `onboarding` state) 3. account (grouped list) 4. result (editör) 5. processing (ScanLine) + yeni `cutout-ready` 6. credits→paywall (PlanCard) 7. upload/Ana sayfa + gallery + yeni Araçlar sekmesi 8. scene/scan/package/perspective 9. BottomNav→TabBar (3→4 sekme) 10. eski `const C` paletini kaldır.
-- İş mantığı (auth, job polling, IAP, state machine) KORUNACAK — sadece sunum.
-- Her ekrandan sonra `npm run typecheck`. Codex `App.tsx`'i epey cilaladı — sıfırdan değil, ui.tsx'e taşıma.
-- Sonra: yeni EAS build #3 → TestFlight → screenshot → App Store.
+**BİTEN ekranlar (push'lu, typecheck temiz, commit'ler `868317c`..`43d19b0`):**
+- ✅ AuthScreen — `868317c`
+- ✅ AccountScreen (grouped list) — `fed7023`
+- ✅ Processing (ScanLine, `imageUri` prop eklendi) — `ed9332f`
+- ✅ CreditStoreScreen (PlanCard + `selectedProduct` state + tek Satın Al CTA) — `77d6b5c`
+- ✅ GalleryScreen (EmptyState + temiz grid) — `43d19b0`
+
+**KALAN ekranlar (sabah devam — üretim akışı, en riskli):**
+1. `upload` / Ana sayfa (VitrivoApp içinde `screen === 'upload'`, ~satır 610)
+2. `scene` (sahne seçimi + renderMode kartları + SceneCard) — SceneCard'ı Card'a taşı
+3. `result` / editör — IconButton toolbar + `ToolTile` 2×3 grid + alt "Kaydet" CTA (Photoroom #10)
+4. yeni `cutout-ready` ara ekran (Photoroom #7) — opsiyonel
+5. `scan` / `scan-review` / `package` (Pro akışı)
+6. `perspective`
+7. `LaunchScreen` (mor→beyaz sadeleştir)
+8. `BottomNav`→`TabBar` (ui.tsx'te hazır; 3 sekme `studio/gallery/account` → `home/tools/gallery/account` map et; yeni `tools` sekmesi = Photoroom #12 "Araçlar", opsiyonel)
+9. eski `const C` paletini App.tsx'ten kaldır, `s = StyleSheet.create` bloğundaki ölü stilleri temizle
+- İş mantığı KORUNACAK — sadece sunum. Her ekrandan sonra `npm run typecheck`.
+- ui.tsx bileşenleri: `Screen, ScreenHeader, ProgressBar, Button, IconButton, Option, Field, Card, SectionGroup, ListRow, ToolTile, PlanCard, EmptyState, ScanLine, SegmentedControl, TabBar, T` — hepsi `theme.ts` token'larıyla.
+- Kullanılmayan importlar var (`EmptyState` bazı yerlerde, `GoogleSigninButton`) — sorun değil, temizlik en sona.
+- Sonra: yeni EAS build #3 → `eas submit` → TestFlight → screenshot → App Store 1.0.
 
 ## Ertelenen (1.0 sonrası)
 - TR/EN i18n eksik string'ler, custom scene prompt, push notification, Sentry.
