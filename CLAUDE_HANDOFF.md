@@ -37,16 +37,18 @@
 - ✅ CreditStoreScreen (PlanCard + `selectedProduct` state + tek Satın Al CTA) — `77d6b5c`
 - ✅ GalleryScreen (EmptyState + temiz grid) — `43d19b0`
 
-**KALAN ekranlar (sabah devam — üretim akışı, en riskli):**
-1. `upload` / Ana sayfa (VitrivoApp içinde `screen === 'upload'`, ~satır 610)
-2. `scene` (sahne seçimi + renderMode kartları + SceneCard) — SceneCard'ı Card'a taşı
-3. `result` / editör — IconButton toolbar + `ToolTile` 2×3 grid + alt "Kaydet" CTA (Photoroom #10)
-4. yeni `cutout-ready` ara ekran (Photoroom #7) — opsiyonel
-5. `scan` / `scan-review` / `package` (Pro akışı)
-6. `perspective`
-7. `LaunchScreen` (mor→beyaz sadeleştir)
-8. `BottomNav`→`TabBar` (ui.tsx'te hazır; 3 sekme `studio/gallery/account` → `home/tools/gallery/account` map et; yeni `tools` sekmesi = Photoroom #12 "Araçlar", opsiyonel)
-9. eski `const C` paletini App.tsx'ten kaldır, `s = StyleSheet.create` bloğundaki ölü stilleri temizle
+**BİTEN (devam):**
+- ✅ upload / Ana sayfa (2 Card aksiyon + kredi chip) — `bd25e75`
+- ✅ result / editör (IconButton toolbar + ToolTile grid + before/after segmented) — `bd25e75`
+
+**KALAN ekranlar:**
+1. `scene` (sahne seçimi + renderMode kartları + SceneCard)
+2. `scan` / `scan-review` / `package` (Pro akışı)
+3. `perspective`
+4. `LaunchScreen` (mor→beyaz sadeleştir, ~satır 733)
+5. `BottomNav`→`TabBar` (ui.tsx hazır)
+6. eski `const C` (App.tsx satır 33) + ölü `s` stilleri temizliği (EN SON)
+- Not: bu ekranlar hâlâ eski stilde ÇALIŞIR — bozuk değil, sadece eski görünüm.
 - İş mantığı KORUNACAK — sadece sunum. Her ekrandan sonra `npm run typecheck`.
 - ui.tsx bileşenleri: `Screen, ScreenHeader, ProgressBar, Button, IconButton, Option, Field, Card, SectionGroup, ListRow, ToolTile, PlanCard, EmptyState, ScanLine, SegmentedControl, TabBar, T` — hepsi `theme.ts` token'larıyla.
 - Kullanılmayan importlar var (`EmptyState` bazı yerlerde, `GoogleSigninButton`) — sorun değil, temizlik en sona.
