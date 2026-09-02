@@ -15,7 +15,7 @@ import { Alert, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Te
 import { appLanguage, l } from './localization';
 import { layout, palette, radius, space } from './theme';
 import { C, s } from './legacyStyles';
-import { Shell, TopBar, SceneCard, Primary, Outline, Metric, BottomNav, showError } from './legacyUi';
+import { Shell, BottomNav, showError } from './legacyUi';
 import { Button, Card, Field, IconButton, ScreenHeader, T, ToolTile } from './ui';
 import {
   API_URL, API_HOST, TOKEN_KEY, ACTIVE_JOB_KEY, GOOGLE_SIGN_IN_ENABLED, SCREEN_DEPTH,
