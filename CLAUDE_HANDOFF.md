@@ -41,13 +41,15 @@
 - ✅ upload / Ana sayfa (2 Card aksiyon + kredi chip) — `bd25e75`
 - ✅ result / editör (IconButton toolbar + ToolTile grid + before/after segmented) — `bd25e75`
 
+**Token düzeltmesi (2026-09-02):** App.tsx 137KB→100KB. `s` StyleSheet + `C` palet → `apps/mobile/legacyStyles.ts`; eski sunum bileşenleri (Shell, TopBar, SceneCard, Primary, Outline, Metric, BottomNav, showError) → `apps/mobile/legacyUi.tsx`. Saf taşıma, typecheck yeşil, commit'li.
+
 **KALAN ekranlar:**
 1. `scene` (sahne seçimi + renderMode kartları + SceneCard)
 2. `scan` / `scan-review` / `package` (Pro akışı)
 3. `perspective`
-4. `LaunchScreen` (mor→beyaz sadeleştir, ~satır 733)
+4. ✅ `LaunchScreen` beyaz zemin — `legacyStyles.ts`
 5. `BottomNav`→`TabBar` (ui.tsx hazır)
-6. eski `const C` (App.tsx satır 33) + ölü `s` stilleri temizliği (EN SON)
+6. eski ekranlar taşınınca `legacyStyles.ts`/`legacyUi.tsx` ölü stil temizliği (EN SON)
 - Not: bu ekranlar hâlâ eski stilde ÇALIŞIR — bozuk değil, sadece eski görünüm.
 - İş mantığı KORUNACAK — sadece sunum. Her ekrandan sonra `npm run typecheck`.
 - ui.tsx bileşenleri: `Screen, ScreenHeader, ProgressBar, Button, IconButton, Option, Field, Card, SectionGroup, ListRow, ToolTile, PlanCard, EmptyState, ScanLine, SegmentedControl, TabBar, T` — hepsi `theme.ts` token'larıyla.
