@@ -17,6 +17,8 @@ import { useEffect, useMemo, useRef, useState, type ComponentProps, type PropsWi
 import type { Product, Purchase } from 'expo-iap';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { appLanguage, formatLocalDate, l } from './localization';
+import { palette, radius, space } from './theme';
+import { Button, Field, T } from './ui';
 import {
   ActivityIndicator, Alert, Animated, Easing, Image, type ImageSourcePropType, KeyboardAvoidingView,
   Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
@@ -848,24 +850,63 @@ function AuthScreen({ busy, onClose, onAuthenticate, onSocialAuthenticate, onVer
 
   const title = mode === 'signup' ? l('Hesap oluştur', 'Create account') : mode === 'verify' ? l('E-postanızı doğrulayın', 'Verify your email') : mode === 'forgot' ? l('Şifremi unuttum', 'Forgot password') : mode === 'reset' ? l('Yeni şifre belirle', 'Set a new password') : l('Tekrar hoş geldiniz', 'Welcome back');
   const passwordStrong = password.length >= 10 && /\p{L}/u.test(password) && /\d/.test(password);
-  return <SafeAreaView style={s.safe}><StatusBar style="dark" /><Animated.View style={[s.flex, { opacity: panel, transform: [{ translateY: panel.interpolate({ inputRange: [0, 1], outputRange: [28, 0] }) }] }]}><KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView contentContainerStyle={s.authPage} keyboardShouldPersistTaps="handled">
-    <View style={s.authBrandRow}><View style={[s.brand, s.authBrand]}><Text style={s.brandText}>VITRIVO</Text></View>{(mode === 'login' || mode === 'signup') && <Pressable accessibilityRole="button" accessibilityLabel={l('Giriş ekranını kapat', 'Close sign-in screen')} onPress={onClose} style={s.authClose}><Feather name="x" size={20} color={C.muted} /></Pressable>}</View>
-    <Image source={require('./assets/scenes/white-studio.jpg')} style={s.authHero} />
-    <Text style={s.authTitle}>{title}</Text>
-    <Text style={s.welcomeBody}>{mode === 'verify' ? l(`${email || 'E-posta adresinize'} gönderdiğimiz bağlantıyı açın.`, `Open the link we sent to ${email || 'your email address'}.`) : mode === 'forgot' ? l('Şifre yenileme bağlantısını gönderebilmemiz için e-posta adresinizi yazın.', 'Enter your email address to receive a password reset link.') : mode === 'reset' ? l('En az 10 karakter, bir harf ve bir rakam içeren yeni şifrenizi belirleyin.', 'Choose a password with at least 10 characters, one letter, and one number.') : l('Ürün fotoğraflarınızı profesyonel sahnelere dönüştürün.', 'Turn product photos into professional scenes.')}</Text>
-    {(mode === 'login' || mode === 'signup') && <View style={s.socialStack}>
-      {appleAvailable && <AppleAuthentication.AppleAuthenticationButton buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE} buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.BLACK} cornerRadius={14} style={s.appleButton} onPress={() => void signInWithProvider('apple')} />}
-      {GOOGLE_SIGN_IN_ENABLED && Platform.OS !== 'web' && <GoogleSigninButton accessibilityLabel={l('Google ile devam et', 'Continue with Google')} color={GoogleSigninButton.Color.Light} disabled={busy} onPress={() => void signInWithProvider('google')} size={GoogleSigninButton.Size.Wide} style={s.googleButton} />}
-      <View style={s.authDivider}><View style={s.dividerLine} /><Text style={s.dividerText}>{l('VEYA', 'OR')}</Text><View style={s.dividerLine} /></View>
+  const isEntry = mode === 'login' || mode === 'signup';
+  const subtitle = mode === 'verify' ? l(`${email || 'E-posta adresinize'} gönderdiğimiz bağlantıyı açın.`, `Open the link we sent to ${email || 'your email address'}.`) : mode === 'forgot' ? l('Şifre yenileme bağlantısı için e-posta adresinizi yazın.', 'Enter your email address to receive a password reset link.') : mode === 'reset' ? l('En az 10 karakter, bir harf ve bir rakam içeren yeni şifrenizi belirleyin.', 'Choose a password with at least 10 characters, one letter, and one number.') : l('Ürün fotoğraflarınızı profesyonel sahnelere dönüştürün.', 'Turn product photos into professional scenes.');
+  const submitTitle = busy ? l('Lütfen bekleyin…', 'Please wait…') : mode === 'signup' ? l('Hesap Oluştur', 'Create Account') : mode === 'verify' ? l('Doğrulamayı Tamamla', 'Complete Verification') : mode === 'forgot' ? l('Bağlantı Gönder', 'Send Link') : mode === 'reset' ? l('Şifreyi Yenile', 'Reset Password') : l('Giriş Yap', 'Sign In');
+  const submitDisabled = busy || ((mode === 'login' || mode === 'signup' || mode === 'forgot') && !email.trim()) || ((mode === 'signup' || mode === 'reset') && !passwordStrong) || (mode === 'login' && !password) || (mode === 'signup' && (!termsAccepted || password !== passwordAgain));
+  const showPasswordToggle = (
+    <Pressable onPress={() => setShowPassword((v) => !v)} hitSlop={8}><T variant="footnote" color={palette.accent}>{showPassword ? l('Gizle', 'Hide') : l('Göster', 'Show')}</T></Pressable>
+  );
+  return <SafeAreaView style={{ flex: 1, backgroundColor: palette.bg }}><StatusBar style="dark" /><Animated.View style={[{ flex: 1 }, { opacity: panel, transform: [{ translateY: panel.interpolate({ inputRange: [0, 1], outputRange: [28, 0] }) }] }]}><KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView contentContainerStyle={{ flexGrow: 1, paddingHorizontal: space.xl, paddingTop: space.lg, paddingBottom: space.xxxl, justifyContent: 'center' }} keyboardShouldPersistTaps="handled">
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.xxl }}>
+      <View style={{ width: 44, height: 44, borderRadius: radius.md, backgroundColor: palette.accent, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: '#FFF', fontWeight: '800', fontSize: 20 }}>V</Text></View>
+      {isEntry && <Pressable accessibilityRole="button" accessibilityLabel={l('Kapat', 'Close')} onPress={onClose} hitSlop={10}><Feather name="x" size={22} color={palette.inkMuted} /></Pressable>}
+    </View>
+    <T variant="display">{title}</T>
+    <T variant="body" color={palette.inkMuted} style={{ marginTop: space.sm, marginBottom: space.xl }}>{subtitle}</T>
+
+    {isEntry && <View style={{ gap: space.md, marginBottom: space.lg }}>
+      {GOOGLE_SIGN_IN_ENABLED && Platform.OS !== 'web' && (
+        <Button variant="black" icon="chrome" title={l('Google ile Devam Et', 'Continue with Google')} onPress={() => void signInWithProvider('google')} disabled={busy} />
+      )}
+      {appleAvailable && <AppleAuthentication.AppleAuthenticationButton buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE} buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.BLACK} cornerRadius={radius.lg} style={{ width: '100%', height: 54 }} onPress={() => void signInWithProvider('apple')} />}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, marginVertical: space.xs }}>
+        <View style={{ flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: palette.hairline }} />
+        <T variant="caption" color={palette.inkFaint}>{l('VEYA', 'OR')}</T>
+        <View style={{ flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: palette.hairline }} />
+      </View>
     </View>}
-    {mode !== 'reset' && mode !== 'verify' && <><Text style={s.meta}>{l('E-POSTA', 'EMAIL')}</Text><TextInput autoCapitalize="none" autoComplete="email" keyboardType="email-address" value={email} onChangeText={setEmail} placeholder={l('ornek@eposta.com', 'name@example.com')} placeholderTextColor="#929398" style={s.authInput} /></>}
-    {mode !== 'forgot' && mode !== 'verify' && <><View style={s.passwordLabel}><Text style={s.meta}>{l('ŞİFRE', 'PASSWORD')}</Text><Pressable onPress={() => setShowPassword((value) => !value)}><Text style={s.showPassword}>{showPassword ? l('Gizle', 'Hide') : l('Göster', 'Show')}</Text></Pressable></View><TextInput secureTextEntry={!showPassword} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={password} onChangeText={setPassword} placeholder={l('En az 10 karakter', 'At least 10 characters')} placeholderTextColor="#929398" style={s.authInput} /></>}
-    {mode === 'signup' && <><Text style={s.meta}>{l('ŞİFREYİ TEKRAR YAZIN', 'CONFIRM PASSWORD')}</Text><TextInput secureTextEntry={!showPassword} autoComplete="new-password" value={passwordAgain} onChangeText={setPasswordAgain} placeholder={l('Şifrenizi tekrar yazın', 'Enter your password again')} placeholderTextColor="#929398" style={s.authInput} /><Text style={[s.passwordRule, passwordStrong && s.passwordRuleGood]}>{passwordStrong ? l('✓ Güçlü parola koşulları tamam', '✓ Strong password requirements met') : l('10+ karakter · en az 1 harf · en az 1 rakam', '10+ characters · at least 1 letter · at least 1 number')}</Text><View style={s.termsRow}><Pressable accessibilityRole="checkbox" accessibilityState={{ checked: termsAccepted }} onPress={() => setTermsAccepted((value) => !value)}><View style={[s.checkbox, termsAccepted && s.checkboxActive]}><Text style={s.checkboxText}>{termsAccepted ? '✓' : ''}</Text></View></Pressable><Text style={s.termsText}>{l('', 'I agree to the ')}<Text onPress={() => void Linking.openURL(`${API_URL}/terms`)} style={s.termsLink}>{l('Kullanım Koşulları', 'Terms of Use')}</Text>{l(' ve ', ' and ')}<Text onPress={() => void Linking.openURL(`${API_URL}/privacy`)} style={s.termsLink}>{l('Gizlilik Politikası', 'Privacy Policy')}</Text>{l('’nı kabul ediyorum.', '.')}</Text></View></>}
-    <Primary title={busy ? l('Lütfen bekleyin…', 'Please wait…') : mode === 'signup' ? l('Hesap Oluştur', 'Create Account') : mode === 'verify' ? l('Doğrulamayı Tamamla', 'Complete Verification') : mode === 'forgot' ? l('Bağlantı Gönder', 'Send Link') : mode === 'reset' ? l('Şifreyi Yenile', 'Reset Password') : l('Giriş Yap', 'Sign In')} onPress={submit} disabled={busy || ((mode === 'login' || mode === 'signup' || mode === 'forgot') && !email.trim()) || ((mode === 'signup' || mode === 'reset') && !passwordStrong) || (mode === 'login' && !password) || (mode === 'signup' && (!termsAccepted || password !== passwordAgain))} />
-    {mode === 'verify' && <Pressable onPress={resendVerification}><Text style={s.authLink}>{l('Doğrulama bağlantısını tekrar gönder', 'Resend verification link')}</Text></Pressable>}
-    {mode === 'login' && <Pressable onPress={() => setMode('forgot')}><Text style={s.authLink}>{l('Şifremi unuttum', 'Forgot password')}</Text></Pressable>}
-    {(mode === 'login' || mode === 'signup') && <Pressable onPress={() => setMode(mode === 'login' ? 'signup' : 'login')}><Text style={s.authLink}>{mode === 'login' ? l('Hesabınız yok mu? Kayıt olun', "Don't have an account? Sign up") : l('Zaten hesabınız var mı? Giriş yapın', 'Already have an account? Sign in')}</Text></Pressable>}
-    {(mode === 'forgot' || mode === 'reset' || mode === 'verify') && <Pressable onPress={() => setMode('login')}><Text style={s.authLink}>{l('Giriş ekranına dön', 'Back to sign in')}</Text></Pressable>}
+
+    {mode !== 'reset' && mode !== 'verify' && (
+      <Field label={l('E-posta', 'Email')} autoCapitalize="none" autoComplete="email" keyboardType="email-address" value={email} onChangeText={setEmail} placeholder={l('ornek@eposta.com', 'name@example.com')} />
+    )}
+    {mode !== 'forgot' && mode !== 'verify' && (
+      <Field label={l('Şifre', 'Password')} secureTextEntry={!showPassword} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={password} onChangeText={setPassword} placeholder={l('En az 10 karakter', 'At least 10 characters')} right={showPasswordToggle} />
+    )}
+    {mode === 'signup' && <>
+      <Field label={l('Şifreyi tekrar yazın', 'Confirm password')} secureTextEntry={!showPassword} autoComplete="new-password" value={passwordAgain} onChangeText={setPasswordAgain} placeholder={l('Şifrenizi tekrar yazın', 'Enter your password again')} />
+      <T variant="footnote" color={passwordStrong ? palette.success : palette.inkMuted} style={{ marginTop: -space.xs, marginBottom: space.md }}>{passwordStrong ? l('Güçlü parola koşulları tamam', 'Strong password requirements met') : l('10+ karakter · en az 1 harf · en az 1 rakam', '10+ characters · at least 1 letter · at least 1 number')}</T>
+      <Pressable onPress={() => setTermsAccepted((v) => !v)} style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.lg }}>
+        <View style={{ width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, borderColor: termsAccepted ? palette.accent : palette.hairline, backgroundColor: termsAccepted ? palette.accent : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
+          {termsAccepted && <Feather name="check" size={14} color="#FFF" />}
+        </View>
+        <Text style={[{ flex: 1 }, { color: palette.inkMuted, fontSize: 13, lineHeight: 18 }]}>
+          <Text onPress={() => void Linking.openURL(`${API_URL}/terms`)} style={{ color: palette.accent, fontWeight: '700' }}>{l('Kullanım Koşulları', 'Terms of Use')}</Text>
+          {l(' ve ', ' and ')}
+          <Text onPress={() => void Linking.openURL(`${API_URL}/privacy`)} style={{ color: palette.accent, fontWeight: '700' }}>{l('Gizlilik Politikası', 'Privacy Policy')}</Text>
+          {l('’nı kabul ediyorum.', '.')}
+        </Text>
+      </Pressable>
+    </>}
+
+    <Button variant="primary" title={submitTitle} onPress={submit} disabled={submitDisabled} loading={busy && !isEntry} />
+
+    <View style={{ marginTop: space.lg, gap: space.sm, alignItems: 'center' }}>
+      {mode === 'verify' && <Pressable onPress={resendVerification}><T variant="footnote" color={palette.accent}>{l('Doğrulama bağlantısını tekrar gönder', 'Resend verification link')}</T></Pressable>}
+      {mode === 'login' && <Pressable onPress={() => setMode('forgot')}><T variant="footnote" color={palette.accent}>{l('Şifremi unuttum', 'Forgot password')}</T></Pressable>}
+      {isEntry && <Pressable onPress={() => setMode(mode === 'login' ? 'signup' : 'login')}><T variant="footnote" color={palette.accent}>{mode === 'login' ? l('Hesabınız yok mu? Kayıt olun', "Don't have an account? Sign up") : l('Zaten hesabınız var mı? Giriş yapın', 'Already have an account? Sign in')}</T></Pressable>}
+      {(mode === 'forgot' || mode === 'reset' || mode === 'verify') && <Pressable onPress={() => setMode('login')}><T variant="footnote" color={palette.accent}>{l('Giriş ekranına dön', 'Back to sign in')}</T></Pressable>}
+    </View>
   </ScrollView></KeyboardAvoidingView></Animated.View></SafeAreaView>;
 }
 
