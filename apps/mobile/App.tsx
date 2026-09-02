@@ -18,7 +18,7 @@ import type { Product, Purchase } from 'expo-iap';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { appLanguage, formatLocalDate, l } from './localization';
 import { palette, radius, space } from './theme';
-import { Button, Field, T } from './ui';
+import { Button, Card, EmptyState, Field, ListRow, SectionGroup, T } from './ui';
 import {
   ActivityIndicator, Alert, Animated, Easing, Image, type ImageSourcePropType, KeyboardAvoidingView,
   Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
@@ -941,25 +941,47 @@ function AccountScreen({ token, email, credits, busy, hasPassword, providers, on
       { text: l(`${providerName} ile Doğrula ve Sil`, `Verify with ${providerName} & Delete`), style: 'destructive', onPress: () => onDeleteSocial(provider) },
     ]);
   }
-  return <Shell><View style={s.flex}><TopBar title={l('Hesabım', 'My Account')} /><ScrollView contentContainerStyle={s.accountPage} keyboardShouldPersistTaps="handled">
-    <View style={s.accountHero}>
-      <View style={s.accountHeroTop}><View style={s.accountAvatar}><Feather name="user" size={21} color={C.purple} /></View><View style={s.grow}><Text style={s.accountEyebrow}>{l('VITRIVO HESABI', 'VITRIVO ACCOUNT')}</Text><Text numberOfLines={1} style={s.accountHeroEmail}>{email}</Text></View></View>
-      <View style={s.accountBalanceRow}><View><Text style={s.accountBalanceLabel}>{l('KULLANILABİLİR BAKİYE', 'AVAILABLE BALANCE')}</Text><View style={s.accountBalanceValue}><Text style={s.accountCredits}>{credits}</Text><Text style={s.accountCreditUnit}>{l('kredi', 'credits')}</Text></View></View><Pressable accessibilityRole="button" onPress={onBuyCredits} style={({ pressed }) => [s.accountBuyButton, pressed && s.pressed]}><Feather name="plus" size={17} color={C.purple} /><Text style={s.accountBuyText}>{l('Kredi Al', 'Buy Credits')}</Text></Pressable></View>
-    </View>
+  return <Shell><View style={s.flex}><TopBar title={l('Hesabım', 'My Account')} /><ScrollView contentContainerStyle={{ paddingHorizontal: space.xl, paddingTop: space.lg, paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
+    <SectionGroup header={l('Hesap', 'Account')}>
+      <ListRow icon="mail" label={l('E-posta', 'Email')} value={email} />
+      <ListRow icon="credit-card" label={l('Kredi bakiyesi', 'Credit balance')} value={`${credits}`} onPress={onBuyCredits} last />
+    </SectionGroup>
 
-    <View><Text style={s.accountSectionLabel}>{l('KREDİLER', 'CREDITS')}</Text><View style={s.historyCard}><View style={s.historyHeader}><Text style={s.historyTitle}>{l('Kredi hareketleri', 'Credit activity')}</Text><Feather name="activity" size={17} color={C.muted} /></View>{creditHistory.length === 0 ? <View style={s.historyEmptyRow}><View style={s.emptySmallIcon}><Feather name="credit-card" size={18} color={C.muted} /></View><View style={s.grow}><Text style={s.historyEmptyTitle}>{l('Henüz hareket yok', 'No activity yet')}</Text><Text style={s.historyEmpty}>{l('Satın aldığınız krediler burada görünecek.', 'Credits you purchase will appear here.')}</Text></View></View> : creditHistory.slice(0, 10).map((item) => <View key={item.id} style={s.historyRow}><View><Text style={s.historyProduct}>{l(`${item.credits_added} kredi satın alındı`, `${item.credits_added} credits purchased`)}</Text><Text style={s.historyDate}>{formatLocalDate(item.created_at)}</Text></View><View style={s.historyAmountPill}><Text style={s.historyAmount}>+{item.credits_added}</Text></View></View>)}</View></View>
+    <Button variant="primary" icon="plus" title={l('Kredi Al', 'Buy Credits')} onPress={onBuyCredits} style={{ marginBottom: space.xl }} />
 
-    <View><Text style={s.accountSectionLabel}>{l('HESAP VE DESTEK', 'ACCOUNT & SUPPORT')}</Text><View style={s.accountMenu}>
-      <AccountMenuRow icon="shield" title={l('Gizlilik Politikası', 'Privacy Policy')} onPress={() => void Linking.openURL(`${API_URL}/privacy`)} />
-      <AccountMenuRow icon="file-text" title={l('Kullanım Koşulları', 'Terms of Use')} onPress={() => void Linking.openURL(`${API_URL}/terms`)} />
-      <AccountMenuRow icon="help-circle" title={l('Yardım ve Destek', 'Help & Support')} onPress={() => void Linking.openURL(`${API_URL}/support`)} />
-      <AccountMenuRow icon="log-out" title={l('Çıkış Yap', 'Sign Out')} onPress={onLogout} disabled={busy} />
-      <AccountMenuRow icon="trash-2" title={l('Hesabı ve verileri sil', 'Delete account and data')} onPress={() => setDeleteOpen((open) => !open)} destructive last />
-    </View></View>
+    <SectionGroup header={l('Kredi hareketleri', 'Credit activity')}>
+      {creditHistory.length === 0 ? (
+        <ListRow icon="clock" label={l('Henüz hareket yok', 'No activity yet')} last />
+      ) : creditHistory.slice(0, 10).map((item, i, arr) => (
+        <ListRow key={item.id} icon="plus-circle" label={l(`${item.credits_added} kredi satın alındı`, `${item.credits_added} credits purchased`)} value={formatLocalDate(item.created_at)} last={i === arr.length - 1} />
+      ))}
+    </SectionGroup>
 
-    {deleteOpen && <View style={s.dangerCard}><View style={s.dangerHeading}><View style={s.dangerIcon}><Feather name="alert-triangle" size={17} color="#A12626" /></View><View style={s.grow}><Text style={s.dangerTitle}>{l('Kalıcı hesap silme', 'Permanent account deletion')}</Text><Text style={s.dangerText}>{l('Bu işlem geri alınamaz ve tüm verilerinizi siler.', 'This cannot be undone and removes all your data.')}</Text></View></View>
-      {hasPassword ? <><TextInput secureTextEntry value={password} onChangeText={setPassword} placeholder={l('Mevcut şifreniz', 'Current password')} placeholderTextColor="#929398" style={s.deleteInput} /><Pressable disabled={password.length < 10 || busy} onPress={confirmPasswordDelete} style={[s.deleteButton, (password.length < 10 || busy) && s.disabled]}><Text style={s.deleteText}>{l('Hesabı Kalıcı Olarak Sil', 'Permanently Delete Account')}</Text></Pressable></> : <><Text style={s.dangerProviderText}>{l('Hesabınızı oluşturduğunuz sağlayıcıyla tekrar doğrulayın.', 'Verify again with the provider used to create your account.')}</Text>{providers.map((provider) => <Pressable key={provider} disabled={busy} onPress={() => confirmSocialDelete(provider)} style={[s.deleteButton, busy && s.disabled]}><Text style={s.deleteText}>{l(`${provider === 'apple' ? 'Apple' : 'Google'} ile Doğrula ve Sil`, `Verify with ${provider === 'apple' ? 'Apple' : 'Google'} & Delete`)}</Text></Pressable>)}</>}
-    </View>}
+    <SectionGroup header={l('Destek', 'Support')}>
+      <ListRow icon="shield" label={l('Gizlilik Politikası', 'Privacy Policy')} onPress={() => void Linking.openURL(`${API_URL}/privacy`)} />
+      <ListRow icon="file-text" label={l('Kullanım Koşulları', 'Terms of Use')} onPress={() => void Linking.openURL(`${API_URL}/terms`)} />
+      <ListRow icon="help-circle" label={l('Yardım ve Destek', 'Help & Support')} onPress={() => void Linking.openURL(`${API_URL}/support`)} last />
+    </SectionGroup>
+
+    <SectionGroup>
+      <ListRow icon="log-out" label={l('Çıkış Yap', 'Sign Out')} onPress={busy ? undefined : onLogout} last />
+    </SectionGroup>
+
+    <SectionGroup>
+      <ListRow icon="trash-2" label={l('Hesabı ve verileri sil', 'Delete account and data')} danger onPress={() => setDeleteOpen((open) => !open)} last />
+    </SectionGroup>
+
+    {deleteOpen && <Card style={{ borderColor: palette.danger }}>
+      <T variant="headline" color={palette.danger}>{l('Kalıcı hesap silme', 'Permanent account deletion')}</T>
+      <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.xs, marginBottom: space.md }}>{l('Bu işlem geri alınamaz ve tüm verilerinizi siler.', 'This cannot be undone and removes all your data.')}</T>
+      {hasPassword ? <>
+        <Field secureTextEntry value={password} onChangeText={setPassword} placeholder={l('Mevcut şifreniz', 'Current password')} />
+        <Button variant="danger" title={l('Hesabı Kalıcı Olarak Sil', 'Permanently Delete Account')} onPress={confirmPasswordDelete} disabled={password.length < 10 || busy} />
+      </> : <>
+        <T variant="footnote" color={palette.inkMuted} style={{ marginBottom: space.sm }}>{l('Hesabınızı oluşturduğunuz sağlayıcıyla tekrar doğrulayın.', 'Verify again with the provider used to create your account.')}</T>
+        {providers.map((provider) => <Button key={provider} variant="danger" title={l(`${provider === 'apple' ? 'Apple' : 'Google'} ile Doğrula ve Sil`, `Verify with ${provider === 'apple' ? 'Apple' : 'Google'} & Delete`)} onPress={() => confirmSocialDelete(provider)} disabled={busy} style={{ marginBottom: space.sm }} />)}
+      </>}
+    </Card>}
   </ScrollView><BottomNav active="account" onStudio={onStudio} onGallery={onGallery} onAccount={() => undefined} credits={credits} /></View></Shell>;
 }
 
