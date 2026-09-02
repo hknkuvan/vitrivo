@@ -18,7 +18,7 @@ import type { Product, Purchase } from 'expo-iap';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { appLanguage, formatLocalDate, l } from './localization';
 import { palette, radius, space } from './theme';
-import { Button, Card, EmptyState, Field, ListRow, PlanCard, ScanLine, SectionGroup, T } from './ui';
+import { Button, Card, EmptyState, Field, IconButton, ListRow, PlanCard, ScanLine, SectionGroup, T, ToolTile } from './ui';
 import {
   ActivityIndicator, Alert, Animated, Easing, Image, type ImageSourcePropType, KeyboardAvoidingView,
   Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
@@ -661,16 +661,36 @@ function VitrivoApp() {
     </View></Shell></ScreenTransition>
   );
   if (screen === 'upload') return (
-    <ScreenTransition key="upload" direction={transitionDirection}><Shell><TopBar credits={token ? credits : undefined} onCredits={token ? () => setScreen('credits') : undefined} right={!token ? l('GİRİŞ', 'SIGN IN') : undefined} onRight={!token ? () => openAuthentication('upload') : undefined} />
-      <ScrollView contentContainerStyle={s.page}>
-        <StaggerItem><Text style={s.display}>{l('Fotoğraf değil,\nsatış paketi üretin.', 'Create a sales pack,\nnot just a photo.')}</Text><Text style={s.lead}>{l('Ürününüzü 3 açıdan gösterin; kimliğini koruyarak stüdyo çekimi, lifestyle görseli ve ilan içeriği hazırlayalım.', 'Show your product from 3 angles and create studio shots, lifestyle images, and listing copy while preserving its identity.')}</Text></StaggerItem>
-        <StaggerItem index={1}><Pressable style={({ pressed }) => [s.scanHero, pressed && s.pressed]} onPress={() => { setScanImages([]); setUploadedScanImages([]); setScanReport(undefined); setScreen('scan'); }}>
-          <View style={s.scanHeroTop}><View style={s.heroIcon}><Feather name="camera" size={22} color="#FFFFFF" /></View><View style={s.newBadge}><Text style={s.newBadgeText}>{l('ÖNERİLEN', 'RECOMMENDED')}</Text></View></View>
-          <View><Text style={s.scanHeroEyebrow}>{l('ÇOKLU REFERANS', 'MULTI-REFERENCE')}</Text><Text style={s.scanHeroTitle}>{l('Ürünü Tara', 'Scan Product')}</Text>
-          <Text style={s.scanHeroText}>{l('Ön, açı ve detay fotoğraflarıyla ürünün gerçek kimliğini koruyan bir satış seti oluşturun.', 'Use front, angle, and detail photos to create a sales set that preserves the real product identity.')}</Text></View>
-          <View style={s.scanHeroFooter}><View style={s.heroStepRow}><HeroStep number="01" label={l('Ön', 'Front')} /><HeroStep number="02" label={l('Açı', 'Angle')} /><HeroStep number="03" label={l('Detay', 'Detail')} /></View><View style={s.heroArrowButton}><Feather name="arrow-up-right" size={19} color="#FFFFFF" /></View></View>
-        </Pressable></StaggerItem>
-        <StaggerItem index={2}><Pressable style={s.singlePhoto} onPress={chooseImageSource}><View style={s.singlePhotoIcon}><Feather name="image" size={18} color={C.purple} /></View><View style={s.grow}><Text style={s.singlePhotoTitle}>{l('Tek fotoğrafla hızlı düzenle', 'Quick Edit with One Photo')}</Text><Text style={s.singlePhotoText}>{l('Arka plan silme veya tek sahne için', 'For background removal or a single scene')}</Text></View><Feather name="chevron-right" size={20} color={C.muted} /></Pressable></StaggerItem>
+    <ScreenTransition key="upload" direction={transitionDirection}><Shell>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.xl, paddingTop: space.md, paddingBottom: space.sm }}>
+        <Text style={{ fontWeight: '800', fontSize: 15, letterSpacing: 1, color: palette.ink }}>VITRIVO</Text>
+        {token
+          ? <Pressable onPress={() => setScreen('credits')} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: palette.fill, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 6 }}><Feather name="plus-circle" size={14} color={palette.accent} /><Text style={{ fontSize: 13, fontWeight: '700', color: palette.ink }}>{credits} {l('kredi', 'credits')}</Text></Pressable>
+          : <Pressable onPress={() => openAuthentication('upload')}><T variant="footnote" color={palette.accent}>{l('Giriş Yap', 'Sign In')}</T></Pressable>}
+      </View>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: space.xl, paddingTop: space.md, paddingBottom: 120 }}>
+        <T variant="display">{l('Ne oluşturmak istersin?', 'What do you want to create?')}</T>
+        <T variant="body" color={palette.inkMuted} style={{ marginTop: space.sm, marginBottom: space.xl }}>{l('Ürün fotoğrafından profesyonel satış görseli.', 'Professional listing images from a product photo.')}</T>
+
+        <Card onPress={() => { setScanImages([]); setUploadedScanImages([]); setScanReport(undefined); setScreen('scan'); }} style={{ marginBottom: space.md, backgroundColor: palette.ink, borderColor: palette.ink }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.md }}>
+            <View style={{ width: 40, height: 40, borderRadius: radius.sm, backgroundColor: 'rgba(255,255,255,0.14)', alignItems: 'center', justifyContent: 'center' }}><Feather name="camera" size={20} color="#FFF" /></View>
+            <View style={{ backgroundColor: palette.accent, borderRadius: radius.pill, paddingHorizontal: space.sm, paddingVertical: 3 }}><Text style={{ color: '#FFF', fontSize: 10, fontWeight: '700', letterSpacing: 0.5 }}>{l('ÖNERİLEN', 'RECOMMENDED')}</Text></View>
+          </View>
+          <T variant="title" color="#FFF">{l('Ürünü Tara', 'Scan Product')}</T>
+          <T variant="footnote" color="rgba(255,255,255,0.7)" style={{ marginTop: space.xs }}>{l('Ön + açı + detay fotoğrafıyla kimliği korunan tam satış seti.', 'Front + angle + detail photos for a full identity-preserving set.')}</T>
+        </Card>
+
+        <Card onPress={chooseImageSource}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+            <View style={{ width: 40, height: 40, borderRadius: radius.sm, backgroundColor: palette.fill, alignItems: 'center', justifyContent: 'center' }}><Feather name="image" size={18} color={palette.accent} /></View>
+            <View style={{ flex: 1 }}>
+              <T variant="headline">{l('Tek fotoğrafla düzenle', 'Edit with one photo')}</T>
+              <T variant="footnote" color={palette.inkMuted}>{l('Arka plan silme veya tek sahne', 'Background removal or a single scene')}</T>
+            </View>
+            <Feather name="chevron-right" size={20} color={palette.inkFaint} />
+          </View>
+        </Card>
       </ScrollView><BottomNav active="studio" onStudio={() => setScreen('upload')} onGallery={() => token ? setScreen('gallery') : openAuthentication('upload')} onAccount={() => token ? setScreen('account') : openAuthentication('upload')} credits={credits} guest={!token} />
     </Shell></ScreenTransition>
   );
@@ -700,33 +720,58 @@ function VitrivoApp() {
   );
   return (
     <ScreenTransition key="result" direction={transitionDirection}><Shell><KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <TopBar title={l('Sonuç', 'Result')} onBack={() => setScreen('scene')} right={`${credits} ${l('KREDİ', 'CREDITS')}`} />
-      <ScrollView contentContainerStyle={s.resultScroll} keyboardShouldPersistTaps="handled">
-        <View style={s.resultFrame}>{(showAfter ? resultURL : image?.uri) && <RevealImage uri={(showAfter ? resultURL : image?.uri)!} style={s.resultImage} />}
-          <View style={s.toggle}><Toggle label={l('Önce', 'Before')} active={!showAfter} onPress={() => setShowAfter(false)} /><Toggle label={l('Sonra', 'After')} active={showAfter} onPress={() => setShowAfter(true)} /></View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.xl, paddingTop: space.sm, paddingBottom: space.sm }}>
+        <IconButton icon="x" onPress={() => setScreen('upload')} />
+        <View style={{ flexDirection: 'row', gap: space.sm }}>
+          <IconButton icon="download" onPress={downloadResult} />
+          <IconButton icon="share-2" onPress={shareResult} />
         </View>
-        {resultURLs.length > 1 && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.resultGallery}>{resultURLs.map((url, index) => <Pressable key={url} onPress={() => { setResultURL(url); setShowAfter(true); }} style={[s.resultGalleryItem, resultURL === url && s.resultGallerySelected]}><Image source={{ uri: url }} style={s.resultGalleryImage} /><Text style={s.resultGalleryLabel}>{resultLabels[index] ?? ''}</Text></Pressable>)}</ScrollView>}
-        <StaggerItem index={1}><View style={s.resultPanel}><View style={s.resultHeading}><View><Text style={s.headlineNoPad}>{resultURLs.length > 1 ? l('Satış Paketiniz Hazır', 'Your Sales Pack Is Ready') : l('Görseliniz Hazır', 'Your Image Is Ready')}</Text><Text style={s.resultMeta}>{resultURLs.length > 1 ? l('3 satış görseli · kimlik kontrollü · 5 kredi', '3 sales images · identity checked · 5 credits') : `${scene.title} · ${compositionMode === 'openai' ? l('Profesyonel yeniden çekim', 'Professional reshoot') : compositionMode === 'hybrid' ? l('Kimliği koruyan hibrit', 'Identity-preserving hybrid') : l('Hızlı sahne', 'Quick scene')} · ${compositionMode === 'openai' ? 3 : 1} ${l('kredi', 'credits')}`}</Text></View><View style={s.ready}><Text style={s.readyText}>{l('HAZIR ✓', 'READY ✓')}</Text></View></View>
-          {basicMode && <Text style={s.warning}>{l('Temel silme modu kullanıldı. Düz ve tek renkli fonlarda en iyi sonucu verir.', 'Basic removal mode was used. It works best with flat, solid-color backgrounds.')}</Text>}
-          {quality && quality.issues.length > 0 && <Text style={s.warning}>{quality.issues.map(qualityIssueMessage).join(' ')}</Text>}
-          <View style={s.actions}><Outline title={l('İndir', 'Download')} icon="download" onPress={downloadResult} disabled={Boolean(busy)} /><Outline title={l('Paylaş', 'Share')} icon="share-2" onPress={shareResult} disabled={Boolean(busy)} /></View>
-          {packageKind !== 'complete_listing' && compositionMode === 'openai' && resultObjectKey && (
-            <View style={s.angleCard}>
-              <Text style={s.angleTitle}>{l('Farklı Açı Ekle', 'Add Another Angle')}</Text>
-              <Text style={s.angleText}>{l('Aynı ürün, aynı sahne — yalnızca kamera açısı değişir. Görünmeyen taraflar icat edilmez.', 'Same product, same scene — only the camera angle changes. Hidden sides are not invented.')}</Text>
-              <View style={s.angleRow}>
-                {(['three_quarter_left', 'high_angle', 'close_up'] as AngleVariant[]).map((angle) => (
-                  <Pressable key={angle} onPress={() => requestAngleVariant(angle)} disabled={Boolean(busy) || credits < 1} style={[s.angleChip, (Boolean(busy) || credits < 1) && s.disabled]}>
-                    <Text style={s.angleChipText}>{angleLabels[angle]}</Text>
-                    <Text style={s.angleChipPrice}>1 {l('KREDİ', 'CREDIT')}</Text>
-                  </Pressable>
-                ))}
-              </View>
+      </View>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: space.xl, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
+        <View style={{ borderRadius: radius.lg, overflow: 'hidden', borderWidth: 1, borderColor: palette.hairline, backgroundColor: palette.fill, aspectRatio: 1 }}>
+          {(showAfter ? resultURL : image?.uri) && <RevealImage uri={(showAfter ? resultURL : image?.uri)!} style={{ width: '100%', height: '100%' }} />}
+        </View>
+        <View style={{ flexDirection: 'row', backgroundColor: palette.fill, borderRadius: radius.md, padding: 3, marginTop: space.md, alignSelf: 'center' }}>
+          {(['before', 'after'] as const).map((k) => {
+            const on = (k === 'after') === showAfter;
+            return <Pressable key={k} onPress={() => setShowAfter(k === 'after')} style={{ paddingHorizontal: space.xl, paddingVertical: space.sm, borderRadius: radius.sm, backgroundColor: on ? palette.surface : 'transparent' }}><Text style={{ fontSize: 13, fontWeight: '700', color: on ? palette.ink : palette.inkMuted }}>{k === 'before' ? l('Önce', 'Before') : l('Sonra', 'After')}</Text></Pressable>;
+          })}
+        </View>
+
+        {resultURLs.length > 1 && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingVertical: space.md }}>{resultURLs.map((url, index) => <Pressable key={url} onPress={() => { setResultURL(url); setShowAfter(true); }} style={{ borderRadius: radius.sm, borderWidth: 2, borderColor: resultURL === url ? palette.accent : palette.hairline, overflow: 'hidden' }}><Image source={{ uri: url }} style={{ width: 72, height: 72 }} /></Pressable>)}</ScrollView>}
+
+        <T variant="title" style={{ marginTop: space.lg }}>{resultURLs.length > 1 ? l('Satış paketiniz hazır', 'Your sales pack is ready') : l('Görseliniz hazır', 'Your image is ready')}</T>
+        <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.xs, marginBottom: space.lg }}>{resultURLs.length > 1 ? l('3 satış görseli · kimlik kontrollü', '3 sales images · identity checked') : scene.title}</T>
+
+        {basicMode && <T variant="footnote" color={palette.inkMuted} style={{ marginBottom: space.md }}>{l('Temel silme modu kullanıldı. Düz fonlarda en iyi sonucu verir.', 'Basic removal mode was used. It works best with flat backgrounds.')}</T>}
+
+        <View style={{ flexDirection: 'row', gap: space.md, marginBottom: space.md }}>
+          <ToolTile icon="download" label={l('Kaydet', 'Save')} onPress={downloadResult} disabled={Boolean(busy)} />
+          <ToolTile icon="share-2" label={l('Paylaş', 'Share')} onPress={shareResult} disabled={Boolean(busy)} />
+          <ToolTile icon="file-text" label={l('Açıklama', 'Copy')} onPress={() => setCopyOpen((x) => !x)} />
+        </View>
+
+        {packageKind !== 'complete_listing' && compositionMode === 'openai' && resultObjectKey && (
+          <Card style={{ marginBottom: space.md }}>
+            <T variant="headline">{l('Farklı açı ekle', 'Add another angle')}</T>
+            <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.xs, marginBottom: space.md }}>{l('Aynı ürün, aynı sahne — yalnızca kamera açısı değişir.', 'Same product, same scene — only the camera angle changes.')}</T>
+            <View style={{ flexDirection: 'row', gap: space.sm }}>
+              {(['three_quarter_left', 'high_angle', 'close_up'] as AngleVariant[]).map((angle) => (
+                <Pressable key={angle} onPress={() => requestAngleVariant(angle)} disabled={Boolean(busy) || credits < 1} style={{ flex: 1, borderRadius: radius.sm, backgroundColor: palette.fill, paddingVertical: space.md, alignItems: 'center', gap: 2, opacity: (Boolean(busy) || credits < 1) ? 0.4 : 1 }}>
+                  <Text style={{ fontSize: 11, fontWeight: '600', color: palette.ink, textAlign: 'center' }}>{angleLabels[angle]}</Text>
+                  <Text style={{ fontSize: 10, color: palette.inkMuted }}>1 {l('kredi', 'credit')}</Text>
+                </Pressable>
+              ))}
             </View>
-          )}
-          <Pressable style={s.aiButton} onPress={() => setCopyOpen((x) => !x)}><Text style={s.aiText}>{l('Satış Açıklaması Oluştur', 'Create Sales Description')}</Text></Pressable>
-          {copyOpen && <StaggerItem><View style={s.copyForm}><Text style={s.meta}>{l('ÜRÜN ADI', 'PRODUCT NAME')}</Text><TextInput value={productName} onChangeText={setProductName} placeholder={l('Örn. El Yapımı Keten Çanta', 'e.g. Handmade Linen Bag')} placeholderTextColor="#929398" style={s.input} /><Text style={s.meta}>{l('ÖZELLİKLER', 'FEATURES')}</Text><TextInput value={features} onChangeText={setFeatures} placeholder={l('keten, fermuarlı, el yapımı', 'linen, zippered, handmade')} placeholderTextColor="#929398" style={s.input} /><Primary title={busy ?? l('Türkçe Metin Üret', 'Generate English Copy')} onPress={generateCopy} disabled={!productName.trim() || Boolean(busy)} purple />{copy ? <Text selectable style={s.copy}>{copy}</Text> : null}</View></StaggerItem>}
-        </View></StaggerItem>
+          </Card>
+        )}
+
+        {copyOpen && <Card>
+          <Field label={l('Ürün adı', 'Product name')} value={productName} onChangeText={setProductName} placeholder={l('Örn. El Yapımı Keten Çanta', 'e.g. Handmade Linen Bag')} />
+          <Field label={l('Özellikler', 'Features')} value={features} onChangeText={setFeatures} placeholder={l('keten, fermuarlı, el yapımı', 'linen, zippered, handmade')} />
+          <Button variant="primary" title={busy ?? l('Metin Üret', 'Generate Copy')} onPress={generateCopy} disabled={!productName.trim() || Boolean(busy)} />
+          {copy ? <T variant="body" style={{ marginTop: space.md }}>{copy}</T> : null}
+        </Card>}
       </ScrollView><BottomNav active="studio" onStudio={() => setScreen('upload')} onGallery={() => setScreen('gallery')} onAccount={() => setScreen('account')} credits={credits} />
     </KeyboardAvoidingView></Shell></ScreenTransition>
   );
