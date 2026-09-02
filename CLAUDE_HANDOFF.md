@@ -41,7 +41,13 @@
 - ✅ upload / Ana sayfa (2 Card aksiyon + kredi chip) — `bd25e75`
 - ✅ result / editör (IconButton toolbar + ToolTile grid + before/after segmented) — `bd25e75`
 
-**Token düzeltmesi (2026-09-02):** App.tsx 137KB→100KB. `s` StyleSheet + `C` palet → `apps/mobile/legacyStyles.ts`; eski sunum bileşenleri (Shell, TopBar, SceneCard, Primary, Outline, Metric, BottomNav, showError) → `apps/mobile/legacyUi.tsx`. Saf taşıma, typecheck yeşil, commit'li.
+**Token düzeltmesi (2026-09-02) — BİTTİ:** App.tsx **137KB→60KB (-%56)**. Dosya bölümü tamam, typecheck + expo-doctor yeşil, commit'li:
+- `legacyStyles.ts` — `s` StyleSheet + `C` palet
+- `legacyUi.tsx` — eski sunum bileşenleri (Shell, TopBar, SceneCard, Primary, Outline, Metric, BottomNav, showError)
+- `lib.tsx` — paylaşılan tipler, sabitler (API_URL, CREDIT_*, SCREEN_DEPTH), `requestJSON`, `requestSocialCredential`, `scenes`, etiket haritaları
+- `screens.tsx` — yaprak ekranlar (Auth/Account/Gallery/CreditStore/Processing/Launch + ScreenTransition/StaggerItem/RevealImage)
+- `App.tsx` — sadece `VitrivoApp` container + henüz yeniden tasarlanmamış üretim akışı ekranları (scan/scan-review/package/scene/perspective/upload/result)
+Sıradaki ekran işi: App.tsx'te ilgili `if (screen === ...)` bloğu + `ui.tsx` okumak yeterli; tüm dosyayı okuma.
 
 **KALAN ekranlar:**
 1. `scene` (sahne seçimi + renderMode kartları + SceneCard)
