@@ -18,7 +18,7 @@ import type { Product, Purchase } from 'expo-iap';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { appLanguage, formatLocalDate, l } from './localization';
 import { palette, radius, space } from './theme';
-import { Button, Card, EmptyState, Field, ListRow, SectionGroup, T } from './ui';
+import { Button, Card, EmptyState, Field, ListRow, ScanLine, SectionGroup, T } from './ui';
 import {
   ActivityIndicator, Alert, Animated, Easing, Image, type ImageSourcePropType, KeyboardAvoidingView,
   Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
@@ -595,7 +595,7 @@ function VitrivoApp() {
   }
 
   if (!token && showAuth) return <ScreenTransition key="auth" direction={1}><AuthScreen busy={Boolean(busy)} onClose={() => setShowAuth(false)} onAuthenticate={authenticate} onSocialAuthenticate={authenticateSocial} onVerifyEmail={verifyEmail} /></ScreenTransition>;
-  if (screen === 'processing') return <ScreenTransition key="processing" direction={1}><Processing step={step} message={busy} onCancel={activeJobId ? cancelActiveJob : undefined} /></ScreenTransition>;
+  if (screen === 'processing') return <ScreenTransition key="processing" direction={1}><Processing step={step} message={busy} onCancel={activeJobId ? cancelActiveJob : undefined} imageUri={image?.uri} /></ScreenTransition>;
   if (token && screen === 'credits') return <ScreenTransition key="credits" direction={transitionDirection}><CreditStoreScreen token={token} userId={authProfile.id} credits={credits} onBalance={setCredits} onBack={() => setScreen('account')} /></ScreenTransition>;
   if (token && screen === 'gallery') return <ScreenTransition key="gallery" direction={transitionDirection}><GalleryScreen token={token} credits={credits} onStudio={() => setScreen('upload')} onAccount={() => setScreen('account')} /></ScreenTransition>;
   if (token && screen === 'account') return <ScreenTransition key="account" direction={transitionDirection}><AccountScreen token={token} email={userEmail} credits={credits} busy={Boolean(busy)} hasPassword={authProfile.has_password} providers={authProfile.providers} onStudio={() => setScreen('upload')} onGallery={() => setScreen('gallery')} onBuyCredits={() => setScreen('credits')} onLogout={logout} onDelete={deleteAccount} onDeleteSocial={deleteSocialAccount} /></ScreenTransition>;
@@ -1084,23 +1084,20 @@ function CreditStoreScreen({ token, userId, credits, onBalance, onBack }: { toke
   </ScrollView></Shell>;
 }
 
-function Processing({ step, message, onCancel }: { step: number; message?: string; onCancel?: () => void }) {
-  const steps = [l('Fotoğraf yükleniyor', 'Uploading photo'), l('Arka plan temizleniyor', 'Removing background'), l('Ürün sahneye yerleştiriliyor', 'Placing product in scene'), l('Gölge ve ışık ayarlanıyor', 'Adjusting shadows and lighting')];
-  const pulse = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    const loop = Animated.loop(Animated.sequence([
-      Animated.timing(pulse, { toValue: 1, duration: 900, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-      Animated.timing(pulse, { toValue: 0, duration: 900, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-    ]));
-    loop.start(); return () => loop.stop();
-  }, [pulse]);
-  return <SafeAreaView style={s.processing}><StatusBar style="dark" /><Animated.View style={[s.orb, { transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.055] }) }] }]}><ActivityIndicator size="large" color={C.purple} /></Animated.View><Text style={s.processingTitle}>{l('Görsel işleniyor', 'Processing image')}</Text><View style={s.steps}>{steps.map((x, i) => <ProcessingStep key={x} label={i === step ? message ?? x : x} state={i < step ? 'done' : i === step ? 'active' : 'waiting'} />)}</View><Text style={s.processingNote}>{l('Uygulamayı kapatsanız bile işlem sunucuda devam eder.', 'The job continues on the server even if you close the app.')}</Text>{onCancel && <Pressable onPress={onCancel} style={s.cancelJob}><Text style={s.cancelJobText}>{l('İşlemi İptal Et', 'Cancel Job')}</Text></Pressable>}</SafeAreaView>;
-}
-
-function ProcessingStep({ label, state }: { label: string; state: 'done' | 'active' | 'waiting' }) {
-  const progress = useRef(new Animated.Value(state === 'waiting' ? 0 : 1)).current;
-  useEffect(() => { Animated.spring(progress, { toValue: state === 'waiting' ? 0 : 1, damping: 16, stiffness: 150, useNativeDriver: true }).start(); }, [progress, state]);
-  return <Animated.View style={[s.step, state === 'waiting' && s.faded, { transform: [{ translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [0, 5] }) }] }]}><View style={[s.dot, state === 'done' && s.done, state === 'active' && s.activeDot]}><Text style={[s.dotText, state !== 'waiting' && s.whiteText]}>{state === 'done' ? '✓' : state === 'active' ? '•' : '·'}</Text></View><Text style={[s.stepText, state === 'active' && s.bold]}>{label}</Text></Animated.View>;
+function Processing({ step, message, onCancel, imageUri }: { step: number; message?: string; onCancel?: () => void; imageUri?: string }) {
+  const steps = [l('Fotoğraf yükleniyor…', 'Uploading photo…'), l('Arka plan temizleniyor…', 'Removing background…'), l('Ürün sahneye yerleştiriliyor…', 'Placing product in scene…'), l('Gölge ve ışık ayarlanıyor…', 'Adjusting shadows and lighting…')];
+  const label = message ?? steps[Math.min(step, steps.length - 1)];
+  return <SafeAreaView style={{ flex: 1, backgroundColor: palette.bg }}><StatusBar style="dark" />
+    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.xl, gap: space.xl }}>
+      <View style={{ width: 240, height: 240, borderRadius: radius.lg, backgroundColor: palette.fill, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
+        {imageUri ? <Image source={{ uri: imageUri }} style={{ width: '100%', height: '100%' }} resizeMode="cover" /> : <ActivityIndicator size="large" color={palette.accent} />}
+        <ScanLine height={240} />
+      </View>
+      <T variant="callout" color={palette.inkMuted} center>{label}</T>
+      <T variant="footnote" color={palette.inkFaint} center style={{ maxWidth: 280 }}>{l('Uygulamayı kapatsanız bile işlem sunucuda devam eder.', 'The job continues on the server even if you close the app.')}</T>
+      {onCancel && <Pressable onPress={onCancel} hitSlop={8}><T variant="footnote" color={palette.danger}>{l('İşlemi İptal Et', 'Cancel Job')}</T></Pressable>}
+    </View>
+  </SafeAreaView>;
 }
 
 function Shell({ children }: PropsWithChildren) { return <SafeAreaView edges={['top', 'left', 'right']} style={s.safe}><StatusBar style="dark" />{children}</SafeAreaView>; }
