@@ -1,7 +1,4 @@
-import { Manrope_400Regular, Manrope_600SemiBold, Manrope_700Bold } from '@expo-google-fonts/manrope';
-import { PlusJakartaSans_600SemiBold, PlusJakartaSans_700Bold } from '@expo-google-fonts/plus-jakarta-sans';
 import { Feather } from '@expo/vector-icons';
-import { useFonts } from 'expo-font';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as ImagePicker from 'expo-image-picker';
 import * as Linking from 'expo-linking';
@@ -40,7 +37,6 @@ export default function App() {
 }
 
 function VitrivoApp() {
-  const [fontsLoaded] = useFonts({ Manrope_400Regular, Manrope_600SemiBold, Manrope_700Bold, PlusJakartaSans_600SemiBold, PlusJakartaSans_700Bold });
   const incomingAppUrl = Linking.useURL();
   const [screen, setScreen] = useState<Screen>('upload');
   const [launchVisible, setLaunchVisible] = useState(true);
@@ -124,10 +120,10 @@ function VitrivoApp() {
   const transitionDirection = SCREEN_DEPTH[screen] >= SCREEN_DEPTH[previousScreen.current] ? 1 : -1;
   useEffect(() => { previousScreen.current = screen; }, [screen]);
   useEffect(() => {
-    if (fontsLoaded && sessionReady) void SplashScreen.hideAsync().catch(() => undefined);
-  }, [fontsLoaded, sessionReady]);
+    if (sessionReady) void SplashScreen.hideAsync().catch(() => undefined);
+  }, [sessionReady]);
 
-  if (!fontsLoaded || !sessionReady) return null;
+  if (!sessionReady) return null;
   if (launchVisible) return <LaunchScreen onFinished={() => setLaunchVisible(false)} />;
 
   async function completeAuthentication(accessToken: string, fallbackEmail?: string) {
