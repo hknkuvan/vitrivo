@@ -142,7 +142,12 @@ Review notes hazır. Ürünler "Ready to Submit" olunca sürümle birlikte revie
 
 ## 6. Sürüm bilgileri (App Review)
 - **Sign-in gerekli** → App Review Information > Sign-In Required işaretle, doğrulanmış test hesabı ver.
-  - Not: "Krediler test hesabına manuel yüklendi; IAP sandbox ile test edilebilir."
+  - Demo hesabı: uygulamadan bir e-posta ile kayıt ol (örn. `review@vitrivo.app`), sonra krediyi yükle:
+    ```
+    cd apps/api
+    DATABASE_URL="<Render'daki DATABASE_URL>" npx tsx scripts/grant-credits.ts review@vitrivo.app 50
+    ```
+  - Not: "Credits were granted to the review account manually; in-app purchases can also be tested via the sandbox."
 - **Review Notes'a ekle (AI açıklaması için):**
   > "On first launch the app shows a consent screen naming the third-party AI providers (OpenAI, Microsoft Azure OpenAI, fal.ai, Photoroom) that process uploaded product photos for background removal and scene generation. Photos are only sent after the user taps 'I Agree'. No personal identifiers (name, email, payment) are sent to these providers. See Privacy Policy → 'Third-party AI processing'."
 - **Content Rights:** "No"
