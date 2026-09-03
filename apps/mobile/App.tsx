@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Alert, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { appLanguage, l } from './localization';
-import { layout, palette, radius, space } from './theme';
+import { layout, palette, radius, shadow, space } from './theme';
 import { C, s } from './legacyStyles';
 import { Shell, BottomNav, showError } from './legacyUi';
 import { Button, Card, Field, IconButton, ScreenHeader, T, ToolTile } from './ui';
@@ -758,35 +758,66 @@ function VitrivoApp() {
   );
   if (screen === 'upload') return (
     <ScreenTransition key="upload" direction={transitionDirection}><Shell>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.xl, paddingTop: space.md, paddingBottom: space.sm }}>
-        <Text style={{ fontWeight: '800', fontSize: 15, letterSpacing: 1, color: palette.ink }}>VITRIVO</Text>
-        {token
-          ? <Pressable onPress={() => setScreen('credits')} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: palette.fill, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 6 }}><Feather name="plus-circle" size={14} color={palette.accent} /><Text style={{ fontSize: 13, fontWeight: '700', color: palette.ink }}>{credits} {l('kredi', 'credits')}</Text></Pressable>
-          : <Pressable onPress={() => openAuthentication('upload')}><T variant="footnote" color={palette.accent}>{l('Giriş Yap', 'Sign In')}</T></Pressable>}
+      <View style={{ backgroundColor: palette.warmTop, paddingHorizontal: space.xl, paddingTop: space.md, paddingBottom: space.lg }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <Pressable
+            onPress={() => token ? setScreen('account') : openAuthentication('upload')}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, backgroundColor: palette.surface, borderRadius: radius.pill, paddingLeft: 4, paddingRight: space.md, paddingVertical: 4, ...shadow.card }}
+          >
+            <View style={{ width: 30, height: 30, borderRadius: radius.pill, backgroundColor: palette.accent, alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ color: '#FFF', fontWeight: '800', fontSize: 13 }}>{(userEmail.trim()[0] ?? 'V').toUpperCase()}</Text>
+            </View>
+            <Text style={{ fontSize: 13, fontWeight: '700', color: palette.ink }} numberOfLines={1}>
+              {token ? (userEmail.split('@')[0] || l('Hesabım', 'Account')) : l('Giriş Yap', 'Sign In')}
+            </Text>
+          </Pressable>
+          {token
+            ? <Pressable onPress={() => setScreen('credits')} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: palette.surface, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 8, ...shadow.card }}><Feather name="plus-circle" size={14} color={palette.accent} /><Text style={{ fontSize: 13, fontWeight: '700', color: palette.ink }}>{credits}</Text></Pressable>
+            : null}
+        </View>
       </View>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: space.xl, paddingTop: space.md, paddingBottom: 120 }}>
-        <T variant="display">{l('Ne oluşturmak istersin?', 'What do you want to create?')}</T>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: space.xl, paddingTop: space.lg, paddingBottom: 120 }}>
+        <T variant="display">{l('Ne oluşturalım?', 'What are we making?')}</T>
         <T variant="body" color={palette.inkMuted} style={{ marginTop: space.sm, marginBottom: space.xl }}>{l('Ürün fotoğrafından profesyonel satış görseli.', 'Professional listing images from a product photo.')}</T>
 
-        <Card onPress={() => withAiConsent(() => { setScanImages([]); setUploadedScanImages([]); setScanReport(undefined); setScreen('scan'); })} style={{ marginBottom: space.md, backgroundColor: palette.ink, borderColor: palette.ink }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.md }}>
-            <View style={{ width: 40, height: 40, borderRadius: radius.sm, backgroundColor: 'rgba(255,255,255,0.14)', alignItems: 'center', justifyContent: 'center' }}><Feather name="camera" size={20} color="#FFF" /></View>
-            <View style={{ backgroundColor: palette.accent, borderRadius: radius.pill, paddingHorizontal: space.sm, paddingVertical: 3 }}><Text style={{ color: '#FFF', fontSize: 10, fontWeight: '700', letterSpacing: 0.5 }}>{l('ÖNERİLEN', 'RECOMMENDED')}</Text></View>
-          </View>
-          <T variant="title" color="#FFF">{l('Ürünü Tara', 'Scan Product')}</T>
-          <T variant="footnote" color="rgba(255,255,255,0.7)" style={{ marginTop: space.xs }}>{l('Ön + açı + detay fotoğrafıyla kimliği korunan tam satış seti.', 'Front + angle + detail photos for a full identity-preserving set.')}</T>
-        </Card>
-
-        <Card onPress={() => withAiConsent(chooseImageSource)}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
-            <View style={{ width: 40, height: 40, borderRadius: radius.sm, backgroundColor: palette.fill, alignItems: 'center', justifyContent: 'center' }}><Feather name="image" size={18} color={palette.accent} /></View>
-            <View style={{ flex: 1 }}>
-              <T variant="headline">{l('Tek fotoğrafla düzenle', 'Edit with one photo')}</T>
-              <T variant="footnote" color={palette.inkMuted}>{l('Arka plan silme veya tek sahne', 'Background removal or a single scene')}</T>
+        <Pressable
+          onPress={() => withAiConsent(() => { setScanImages([]); setUploadedScanImages([]); setScanReport(undefined); setScreen('scan'); })}
+          style={({ pressed }) => ({ borderRadius: radius.lg, overflow: 'hidden', marginBottom: space.md, opacity: pressed ? 0.92 : 1, ...shadow.card })}
+        >
+          <Image source={scenes[0].image} style={{ position: 'absolute', width: '100%', height: '100%' }} />
+          <View style={{ backgroundColor: 'rgba(10,10,10,0.62)', padding: space.lg, minHeight: 168, justifyContent: 'space-between' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <View style={{ width: 40, height: 40, borderRadius: radius.sm, backgroundColor: 'rgba(255,255,255,0.16)', alignItems: 'center', justifyContent: 'center' }}><Feather name="camera" size={20} color="#FFF" /></View>
+              <View style={{ backgroundColor: palette.accent, borderRadius: radius.pill, paddingHorizontal: space.sm, paddingVertical: 3 }}><Text style={{ color: '#FFF', fontSize: 10, fontWeight: '700', letterSpacing: 0.5 }}>{l('ÖNERİLEN', 'RECOMMENDED')}</Text></View>
             </View>
-            <Feather name="chevron-right" size={20} color={palette.inkFaint} />
+            <View>
+              <T variant="title" color="#FFF">{l('Ürünü Tara', 'Scan Product')}</T>
+              <T variant="footnote" color="rgba(255,255,255,0.82)" style={{ marginTop: space.xs }}>{l('Ön + açı + detay fotoğrafıyla kimliği korunan tam satış seti.', 'Front + angle + detail photos for a full identity-preserving set.')}</T>
+            </View>
           </View>
-        </Card>
+        </Pressable>
+
+        <Pressable
+          onPress={() => withAiConsent(chooseImageSource)}
+          style={({ pressed }) => ({ borderRadius: radius.lg, overflow: 'hidden', marginBottom: space.xl, opacity: pressed ? 0.92 : 1, ...shadow.card })}
+        >
+          <Image source={scenes[1].image} style={{ position: 'absolute', width: '100%', height: '100%' }} />
+          <View style={{ backgroundColor: 'rgba(10,10,10,0.55)', padding: space.lg, minHeight: 132, justifyContent: 'flex-end' }}>
+            <View style={{ width: 40, height: 40, borderRadius: radius.sm, backgroundColor: 'rgba(255,255,255,0.16)', alignItems: 'center', justifyContent: 'center', marginBottom: space.sm }}><Feather name="image" size={18} color="#FFF" /></View>
+            <T variant="headline" color="#FFF">{l('Tek fotoğrafla düzenle', 'Edit with one photo')}</T>
+            <T variant="footnote" color="rgba(255,255,255,0.82)" style={{ marginTop: 2 }}>{l('Arka plan silme veya tek sahne', 'Background removal or a single scene')}</T>
+          </View>
+        </Pressable>
+
+        <T variant="caption" color={palette.inkMuted} style={{ marginBottom: space.sm }}>{l('SAHNELER', 'SCENES')}</T>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.md, paddingBottom: space.sm }}>
+          {scenes.map((item) => (
+            <Pressable key={item.id} onPress={() => { setScene(item); withAiConsent(chooseImageSource); }} style={({ pressed }) => ({ width: 128, opacity: pressed ? 0.9 : 1 })}>
+              <Image source={item.image} style={{ width: 128, height: 96, borderRadius: radius.md, backgroundColor: palette.fill }} />
+              <T variant="footnote" style={{ marginTop: space.xs }}>{item.title}</T>
+            </Pressable>
+          ))}
+        </ScrollView>
       </ScrollView><BottomNav active="studio" onStudio={() => setScreen('upload')} onGallery={() => token ? setScreen('gallery') : openAuthentication('upload')} onAccount={() => token ? setScreen('account') : openAuthentication('upload')} credits={credits} guest={!token} />
     </Shell></ScreenTransition>
   );
