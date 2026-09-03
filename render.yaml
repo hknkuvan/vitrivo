@@ -56,6 +56,8 @@ services:
         value: hybrid
       - key: BACKGROUND_REMOVAL_MODE
         value: auto
+      - key: LOCAL_BG_MODEL_PATH
+        value: models/u2netp.onnx
       - key: DATA_RETENTION_DAYS
         value: 30
       - key: AI_JOB_LIMIT_PER_DAY

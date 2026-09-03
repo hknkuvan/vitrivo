@@ -1,9 +1,12 @@
 import sharp from "sharp";
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { readConfig } from "../src/config.js";
 import { BackgroundRemovalService } from "../src/services/background-removal-service.js";
 
 describe("BackgroundRemovalService", () => {
+  const localModelPath = path.resolve(process.cwd(), "..", "..", "models", "u2netp.onnx");
   it("düz beyaz fonu gerçekten şeffaflaştırır", async () => {
     const input = await sharp({ create: { width: 420, height: 420, channels: 4, background: "white" } })
       .composite([{ input: Buffer.from('<svg width="220" height="280"><rect width="220" height="280" rx="24" fill="#1565c0"/></svg>'), left: 100, top: 70 }])
@@ -75,5 +78,22 @@ describe("BackgroundRemovalService", () => {
 
     expect(result.mode).toBe("local-basic");
     expect(externalCallCount).toBe(0);
+  });
+
+  it.runIf(existsSync(localModelPath))("karmaşık fonda yerel AI modeliyle gerçek alfa maskesi üretir", async () => {
+    const input = await sharp({ create: { width: 480, height: 360, channels: 3, background: "#7eb5d6" } })
+      .composite([
+        { input: Buffer.from('<svg width="480" height="360"><rect y="230" width="480" height="130" fill="#6f9654"/><circle cx="360" cy="75" r="70" fill="#d7e8a6"/><rect x="170" y="65" width="145" height="240" rx="45" fill="#be3f50"/></svg>') }
+      ])
+      .jpeg()
+      .toBuffer();
+    const service = new BackgroundRemovalService(readConfig({ NODE_ENV: "test", BACKGROUND_REMOVAL_MODE: "local-ai", LOCAL_BG_MODEL_PATH: localModelPath }));
+    const result = await service.remove(input, "complex.jpg");
+    const { data, info } = await sharp(result.buffer).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    const cornerAlpha = data[3];
+    const centerAlpha = data[((Math.floor(info.height / 2) * info.width + Math.floor(info.width / 2)) * 4) + 3];
+    expect(result.mode).toBe("local-ai");
+    expect(cornerAlpha).toBeLessThan(100);
+    expect(centerAlpha).toBeGreaterThan(120);
   });
 });

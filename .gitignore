@@ -5,6 +5,7 @@ dist/
 storage/
 coverage/
 qa-output/
+models/
 *.xcuserstate
 xcuserdata/
 .claude/

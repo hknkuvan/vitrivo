@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import { readConfig } from "../src/config.js";
@@ -19,8 +19,11 @@ const product = Buffer.from(`
   </svg>
 `);
 
-const source = await sharp(product).png().toBuffer();
-const service = new BackgroundRemovalService(readConfig({ BACKGROUND_REMOVAL_MODE: "local-basic" }));
+const inputPath = process.argv[2];
+const source = inputPath ? await readFile(path.resolve(inputPath)) : await sharp(product).png().toBuffer();
+const requestedMode = process.argv[3] === "local-ai" ? "local-ai" : "local-basic";
+const modelPath = path.resolve(process.cwd(), "..", "..", "models", "u2netp.onnx");
+const service = new BackgroundRemovalService(readConfig({ BACKGROUND_REMOVAL_MODE: requestedMode, LOCAL_BG_MODEL_PATH: modelPath }));
 const result = await service.remove(source, "qa-product.png");
 const previewBackground = Buffer.from(`
   <svg width="900" height="900" xmlns="http://www.w3.org/2000/svg">
@@ -32,7 +35,9 @@ const previewBackground = Buffer.from(`
     <rect width="900" height="900" fill="url(#grid)"/>
   </svg>
 `);
+const resultMetadata = await sharp(result.buffer).metadata();
 const preview = await sharp(previewBackground)
+  .resize(resultMetadata.width, resultMetadata.height)
   .composite([{ input: result.buffer, blend: "over" }])
   .png()
   .toBuffer();

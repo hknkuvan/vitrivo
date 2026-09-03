@@ -1,7 +1,9 @@
+import { existsSync } from "node:fs";
 import sharp from "sharp";
+import * as ort from "onnxruntime-node";
 import type { AppConfig } from "../config.js";
 
-export type BackgroundRemovalMode = "fal-birefnet" | "photoroom" | "local-basic";
+export type BackgroundRemovalMode = "fal-birefnet" | "photoroom" | "local-ai" | "local-basic";
 
 export type BackgroundRemovalResult = {
   buffer: Buffer;
@@ -20,6 +22,8 @@ export class BackgroundRemovalError extends Error {
 }
 
 export class BackgroundRemovalService {
+  private localAiSession?: Promise<ort.InferenceSession>;
+
   constructor(
     private readonly config: AppConfig,
     private readonly fetchImpl: typeof fetch = fetch
@@ -29,19 +33,126 @@ export class BackgroundRemovalService {
     if (this.config.BACKGROUND_REMOVAL_MODE === "local-basic") return "local-basic";
     if (this.config.BACKGROUND_REMOVAL_MODE === "photoroom") return "photoroom";
     if (this.config.BACKGROUND_REMOVAL_MODE === "fal-birefnet") return "fal-birefnet";
-    return this.config.FAL_KEY ? "fal-birefnet" : "local-basic";
+    if (this.config.BACKGROUND_REMOVAL_MODE === "local-ai") return "local-ai";
+    if (this.config.FAL_KEY) return "fal-birefnet";
+    return existsSync(this.config.LOCAL_BG_MODEL_PATH) ? "local-ai" : "local-basic";
   }
 
   async remove(input: Buffer, filename: string): Promise<BackgroundRemovalResult> {
     if (this.config.BACKGROUND_REMOVAL_MODE === "auto") {
       if (await this.hasSimpleBackground(input)) return this.removeLocally(input);
       if (this.config.FAL_KEY) return this.removeWithFal(input);
+      if (existsSync(this.config.LOCAL_BG_MODEL_PATH)) return this.removeWithLocalAi(input);
       return this.removeLocally(input);
     }
     const mode = this.activeMode();
     if (mode === "photoroom") return this.removeWithPhotoRoom(input, filename);
     if (mode === "fal-birefnet") return this.removeWithFal(input);
+    if (mode === "local-ai") return this.removeWithLocalAi(input);
     return this.removeLocally(input);
+  }
+
+  private async removeWithLocalAi(input: Buffer): Promise<BackgroundRemovalResult> {
+    if (!existsSync(this.config.LOCAL_BG_MODEL_PATH)) {
+      throw new BackgroundRemovalError(
+        "Yerel arka plan AI modeli sunucuda bulunamadı.",
+        503,
+        "BACKGROUND_PROVIDER_NOT_CONFIGURED"
+      );
+    }
+
+    const prepared = await sharp(input)
+      .rotate()
+      .flatten({ background: "white" })
+      .resize(320, 320, { fit: "fill" })
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const tensorData = new Float32Array(3 * 320 * 320);
+    const mean = [0.485, 0.456, 0.406];
+    const std = [0.229, 0.224, 0.225];
+    for (let y = 0; y < 320; y += 1) {
+      for (let x = 0; x < 320; x += 1) {
+        const pixel = (y * 320 + x) * prepared.info.channels;
+        const plane = y * 320 + x;
+        for (let channel = 0; channel < 3; channel += 1) {
+          tensorData[channel * 320 * 320 + plane] = ((prepared.data[pixel + channel]! / 255) - mean[channel]!) / std[channel]!;
+        }
+      }
+    }
+
+    let session: ort.InferenceSession;
+    try {
+      this.localAiSession ??= ort.InferenceSession.create(this.config.LOCAL_BG_MODEL_PATH, {
+        executionProviders: ["cpu"],
+        graphOptimizationLevel: "all",
+        intraOpNumThreads: 2,
+        interOpNumThreads: 1
+      });
+      session = await this.localAiSession;
+    } catch (error) {
+      this.localAiSession = undefined;
+      throw new BackgroundRemovalError(
+        `Yerel arka plan AI modeli başlatılamadı${error instanceof Error ? `: ${error.message}` : "."}`,
+        503,
+        "BACKGROUND_PROVIDER_UNAVAILABLE"
+      );
+    }
+
+    const inputName = session.inputNames[0];
+    const outputName = session.outputNames[0];
+    if (!inputName || !outputName) throw new BackgroundRemovalError("Yerel AI modeli geçersiz.", 503, "INVALID_PROVIDER_OUTPUT");
+    let prediction: ort.Tensor;
+    try {
+      const outputs = await session.run({ [inputName]: new ort.Tensor("float32", tensorData, [1, 3, 320, 320]) });
+      prediction = outputs[outputName] as ort.Tensor;
+    } catch (error) {
+      throw new BackgroundRemovalError(
+        `Yerel arka plan AI işlemi tamamlanamadı${error instanceof Error ? `: ${error.message}` : "."}`,
+        502,
+        "BACKGROUND_REMOVAL_FAILED"
+      );
+    }
+
+    const values = prediction.data as Float32Array;
+    if (values.length < 320 * 320) throw new BackgroundRemovalError("Yerel AI maskesi geçersiz.", 502, "INVALID_PROVIDER_OUTPUT");
+    let minimum = Number.POSITIVE_INFINITY;
+    let maximum = Number.NEGATIVE_INFINITY;
+    for (let index = 0; index < 320 * 320; index += 1) {
+      minimum = Math.min(minimum, values[index]!);
+      maximum = Math.max(maximum, values[index]!);
+    }
+    const range = Math.max(maximum - minimum, 1e-6);
+    const mask = Buffer.alloc(320 * 320);
+    for (let index = 0; index < mask.length; index += 1) {
+      const raw = (values[index]! - minimum) / range;
+      const normalized = Math.max(0, Math.min(1, (raw - 0.035) / 0.93));
+      // Soft edges remain natural while weak background noise is suppressed.
+      const refined = normalized * normalized * (3 - (2 * normalized));
+      mask[index] = Math.round(refined * 255);
+    }
+    retainPrimaryForeground(mask, 320, 320);
+
+    const original = await sharp(input)
+      .rotate()
+      .resize({ width: 2048, height: 2048, fit: "inside", withoutEnlargement: true })
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const resizedMask = await sharp(mask, { raw: { width: 320, height: 320, channels: 1 } })
+      .resize(original.info.width, original.info.height, { kernel: sharp.kernel.lanczos3 })
+      .blur(0.35)
+      .extractChannel(0)
+      .raw()
+      .toBuffer();
+    for (let index = 0; index < original.info.width * original.info.height; index += 1) {
+      const alphaOffset = index * original.info.channels + 3;
+      original.data[alphaOffset] = Math.min(original.data[alphaOffset]!, resizedMask[index]!);
+    }
+    return {
+      buffer: await sharp(original.data, { raw: original.info }).png({ compressionLevel: 9 }).toBuffer(),
+      mode: "local-ai"
+    };
   }
 
   private async removeWithFal(input: Buffer): Promise<BackgroundRemovalResult> {
@@ -255,7 +366,7 @@ export class BackgroundRemovalService {
     const removedRatio = tail / pixelCount;
     if (removedRatio < 0.03) {
       throw new BackgroundRemovalError(
-        "Bu fotoğrafın arka planı karmaşık görünüyor. Temel mod için ürünü düz, tek renkli bir fon önünde çekin veya PhotoRoom API anahtarı ekleyin.",
+        "Bu fotoğrafın arka planı karmaşık görünüyor. Yüksek kaliteli arka plan AI modeli şu anda kullanılamıyor.",
         422,
         "COMPLEX_BACKGROUND_REQUIRES_PROVIDER"
       );
@@ -289,6 +400,50 @@ export class BackgroundRemovalService {
       mode: "local-basic",
       qualityNotice: "Temel silme modu düz ve tek renkli arka planlar için optimize edilmiştir."
     };
+  }
+}
+
+function retainPrimaryForeground(mask: Buffer, width: number, height: number) {
+  const labels = new Int32Array(width * height);
+  labels.fill(-1);
+  const queue = new Int32Array(width * height);
+  const componentSizes: number[] = [];
+  const threshold = 18;
+  let component = 0;
+
+  for (let start = 0; start < mask.length; start += 1) {
+    if (labels[start] !== -1 || mask[start]! < threshold) continue;
+    let head = 0;
+    let tail = 0;
+    labels[start] = component;
+    queue[tail++] = start;
+    while (head < tail) {
+      const current = queue[head++]!;
+      const x = current % width;
+      const y = Math.floor(current / width);
+      for (let dy = -1; dy <= 1; dy += 1) {
+        for (let dx = -1; dx <= 1; dx += 1) {
+          if (dx === 0 && dy === 0) continue;
+          const nextX = x + dx;
+          const nextY = y + dy;
+          if (nextX < 0 || nextX >= width || nextY < 0 || nextY >= height) continue;
+          const next = nextY * width + nextX;
+          if (labels[next] !== -1 || mask[next]! < threshold) continue;
+          labels[next] = component;
+          queue[tail++] = next;
+        }
+      }
+    }
+    componentSizes.push(tail);
+    component += 1;
+  }
+
+  if (componentSizes.length <= 1) return;
+  const largest = Math.max(...componentSizes);
+  const minimumKeptSize = Math.max(48, Math.floor(largest * 0.18));
+  for (let index = 0; index < mask.length; index += 1) {
+    const label = labels[index]!;
+    if (label < 0 || componentSizes[label]! < minimumKeptSize) mask[index] = 0;
   }
 }
 
