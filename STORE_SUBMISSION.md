@@ -12,7 +12,19 @@ Apple app id: `6807395380` · Bundle: `com.hakankuvan.vitrivo` · Team: `PGF7YFS
 - **Hesap silme** (5.1.1(v)): depolama silme hatası artık hesap silmeyi bloke etmiyor (`Promise.allSettled`).
 - **Tasarım:** kalıcı çerçeve (TopBar/BottomNav/Launch) beyaz + `#5B4BFF` tasarım sistemine taşındı; özel font yüklemesi kaldırıldı (daha hızlı açılış).
 
-Yapılacak: `cd apps/api` deploy (Render otomatik) → `cd apps/mobile && eas build --platform ios --profile production` → yeni build'i App Store Connect'e gönder.
+**YENİ BUILD HAZIR (2026-09-03, Claude aldı):**
+- Build ID `30d2525a-d35b-4c7d-8fba-6f01a9e16ce4` · version 1.0.0 · **build number 10** · commit `167b599` · status **finished**
+- IPA: https://expo.dev/artifacts/eas/kEnIn9fXqlxyiaGZNa3_8lc8t6x0tOR2fKSZSbJAMPw.ipa
+- Konsol: https://expo.dev/accounts/hakankuvan1/projects/vitrivo/builds/30d2525a-d35b-4c7d-8fba-6f01a9e16ce4
+
+**Sıradaki adım — App Store Connect'e gönder (bu komut Claude'da izin engeline takıldı, sen çalıştır):**
+```
+cd apps/mobile
+npx eas-cli submit --platform ios --id 30d2525a-d35b-4c7d-8fba-6f01a9e16ce4 --non-interactive
+```
+ASC API key EAS'te kayıtlı, ekstra giriş istemez. TestFlight'a düşünce §1'den devam et.
+
+**Backend deploy (Render):** `render.yaml`'da `autoDeploy: false` → Render panelinden `vitrivo-api` servisinde "Manual Deploy → Deploy latest commit" (`72ea07f`). Bu, `/privacy` sayfasındaki yeni AI sağlayıcı listesini canlıya alır. Apple review'dan ÖNCE yapılmalı.
 
 ---
 
