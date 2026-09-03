@@ -18,13 +18,13 @@ import { C, s } from './legacyStyles';
 import { Shell, BottomNav, showError } from './legacyUi';
 import { Button, Card, Field, IconButton, ScreenHeader, T, ToolTile } from './ui';
 import {
-  API_URL, API_HOST, TOKEN_KEY, ACTIVE_JOB_KEY, GOOGLE_SIGN_IN_ENABLED, SCREEN_DEPTH,
+  API_URL, API_HOST, TOKEN_KEY, ACTIVE_JOB_KEY, AI_CONSENT_KEY, GOOGLE_SIGN_IN_ENABLED, SCREEN_DEPTH,
   qualityIssueMessage, angleLabels, scanRoles, categories, CREDIT_PRODUCT_IDS, CREDIT_AMOUNTS, scenes,
   requestJSON, requestSocialCredential,
 } from './lib';
 import {
   LaunchScreen, ScreenTransition, StaggerItem, RevealImage,
-  AuthScreen, AccountScreen, GalleryScreen, CreditStoreScreen, Processing,
+  AuthScreen, AccountScreen, GalleryScreen, CreditStoreScreen, Processing, AiDisclosureScreen,
 } from './screens';
 import type {
   Screen, SocialProvider, AuthProfile, PickedImage, QualityReport,
@@ -49,6 +49,9 @@ function VitrivoApp() {
   const [showAuth, setShowAuth] = useState(false);
   const [authReturnScreen, setAuthReturnScreen] = useState<Screen>('upload');
   const [sessionReady, setSessionReady] = useState(false);
+  const [aiConsent, setAiConsent] = useState(false);
+  const [aiConsentPrompt, setAiConsentPrompt] = useState(false);
+  const pendingAiAction = useRef<(() => void) | null>(null);
   const [userEmail, setUserEmail] = useState('');
   const [authProfile, setAuthProfile] = useState<AuthProfile>({ id: '', email: '', has_password: true, providers: [] });
   const [credits, setCredits] = useState(0);
@@ -101,6 +104,10 @@ function VitrivoApp() {
         setSessionReady(true);
       }
     })();
+  }, []);
+
+  useEffect(() => {
+    void SecureStore.getItemAsync(AI_CONSENT_KEY).then((value) => setAiConsent(value === '1')).catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -195,6 +202,27 @@ function VitrivoApp() {
       setToken(null); setUserEmail(''); setAuthProfile({ id: '', email: '', has_password: true, providers: [] }); setCredits(0); setScreen('upload');
       Alert.alert(l('Hesap silindi', 'Account deleted'), l('Hesabınız ve ilişkili verileriniz silindi.', 'Your account and related data have been deleted.'));
     } catch (error) { showError(error); } finally { setBusy(undefined); }
+  }
+
+  /** İlk kez üçüncü taraf AI'ya görsel gönderecek her akış bundan geçer (App Store 5.1.2(i)). */
+  function withAiConsent(action: () => void) {
+    if (aiConsent) return void action();
+    pendingAiAction.current = action;
+    setAiConsentPrompt(true);
+  }
+
+  async function acceptAiConsent() {
+    try { await SecureStore.setItemAsync(AI_CONSENT_KEY, '1'); } catch { /* Yerel olarak yine de devam et. */ }
+    setAiConsent(true);
+    setAiConsentPrompt(false);
+    const action = pendingAiAction.current;
+    pendingAiAction.current = null;
+    action?.();
+  }
+
+  function declineAiConsent() {
+    pendingAiAction.current = null;
+    setAiConsentPrompt(false);
   }
 
   async function pickImage() {
@@ -518,6 +546,7 @@ function VitrivoApp() {
     } catch (error) { showError(error); } finally { setBusy(undefined); }
   }
 
+  if (aiConsentPrompt) return <ScreenTransition key="ai-consent" direction={1}><AiDisclosureScreen onAccept={acceptAiConsent} onDecline={declineAiConsent} /></ScreenTransition>;
   if (!token && showAuth) return <ScreenTransition key="auth" direction={1}><AuthScreen busy={Boolean(busy)} onClose={() => setShowAuth(false)} onAuthenticate={authenticate} onSocialAuthenticate={authenticateSocial} onVerifyEmail={verifyEmail} /></ScreenTransition>;
   if (screen === 'processing') return <ScreenTransition key="processing" direction={1}><Processing step={step} message={busy} onCancel={activeJobId ? cancelActiveJob : undefined} imageUri={image?.uri} /></ScreenTransition>;
   if (token && screen === 'credits') return <ScreenTransition key="credits" direction={transitionDirection}><CreditStoreScreen token={token} userId={authProfile.id} credits={credits} onBalance={setCredits} onBack={() => setScreen('account')} /></ScreenTransition>;
@@ -695,7 +724,7 @@ function VitrivoApp() {
         <T variant="display">{l('Ne oluşturmak istersin?', 'What do you want to create?')}</T>
         <T variant="body" color={palette.inkMuted} style={{ marginTop: space.sm, marginBottom: space.xl }}>{l('Ürün fotoğrafından profesyonel satış görseli.', 'Professional listing images from a product photo.')}</T>
 
-        <Card onPress={() => { setScanImages([]); setUploadedScanImages([]); setScanReport(undefined); setScreen('scan'); }} style={{ marginBottom: space.md, backgroundColor: palette.ink, borderColor: palette.ink }}>
+        <Card onPress={() => withAiConsent(() => { setScanImages([]); setUploadedScanImages([]); setScanReport(undefined); setScreen('scan'); })} style={{ marginBottom: space.md, backgroundColor: palette.ink, borderColor: palette.ink }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.md }}>
             <View style={{ width: 40, height: 40, borderRadius: radius.sm, backgroundColor: 'rgba(255,255,255,0.14)', alignItems: 'center', justifyContent: 'center' }}><Feather name="camera" size={20} color="#FFF" /></View>
             <View style={{ backgroundColor: palette.accent, borderRadius: radius.pill, paddingHorizontal: space.sm, paddingVertical: 3 }}><Text style={{ color: '#FFF', fontSize: 10, fontWeight: '700', letterSpacing: 0.5 }}>{l('ÖNERİLEN', 'RECOMMENDED')}</Text></View>
@@ -704,7 +733,7 @@ function VitrivoApp() {
           <T variant="footnote" color="rgba(255,255,255,0.7)" style={{ marginTop: space.xs }}>{l('Ön + açı + detay fotoğrafıyla kimliği korunan tam satış seti.', 'Front + angle + detail photos for a full identity-preserving set.')}</T>
         </Card>
 
-        <Card onPress={chooseImageSource}>
+        <Card onPress={() => withAiConsent(chooseImageSource)}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
             <View style={{ width: 40, height: 40, borderRadius: radius.sm, backgroundColor: palette.fill, alignItems: 'center', justifyContent: 'center' }}><Feather name="image" size={18} color={palette.accent} /></View>
             <View style={{ flex: 1 }}>

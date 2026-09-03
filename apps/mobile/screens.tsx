@@ -15,7 +15,7 @@ import { s } from './legacyStyles';
 import { Shell, TopBar, BottomNav, showError } from './legacyUi';
 import { Button, Card, EmptyState, Field, ListRow, PlanCard, ScanLine, SectionGroup, T } from './ui';
 import {
-  API_URL, GOOGLE_SIGN_IN_ENABLED, CREDIT_PRODUCT_IDS, CREDIT_AMOUNTS, scenes,
+  API_URL, AI_PROVIDERS, GOOGLE_SIGN_IN_ENABLED, CREDIT_PRODUCT_IDS, CREDIT_AMOUNTS, scenes,
   requestJSON, requestSocialCredential,
 } from './lib';
 import type {
@@ -59,6 +59,48 @@ export function RevealImage({ uri, style }: { uri: string; style: ComponentProps
   const opacity = useRef(new Animated.Value(0)).current;
   useEffect(() => { opacity.setValue(0); }, [opacity, uri]);
   return <Animated.Image source={{ uri }} style={[style, { opacity }]} onLoad={() => Animated.timing(opacity, { toValue: 1, duration: 380, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start()} />;
+}
+
+/**
+ * Üçüncü taraf yapay zekâ veri paylaşımı açıklaması — App Store Review Guideline 5.1.2(i).
+ * İlk fotoğraf yüklemesinden önce gösterilir; sağlayıcıları adıyla belirtir ve açık onay ister.
+ */
+export function AiDisclosureScreen({ onAccept, onDecline }: { onAccept: () => void; onDecline: () => void }) {
+  return <SafeAreaView style={{ flex: 1, backgroundColor: palette.bg }}><StatusBar style="dark" />
+    <ScrollView contentContainerStyle={{ paddingHorizontal: space.xl, paddingTop: space.xl, paddingBottom: space.xxl }}>
+      <View style={{ width: 52, height: 52, borderRadius: radius.md, backgroundColor: palette.accentSoft, alignItems: 'center', justifyContent: 'center', marginBottom: space.lg }}>
+        <Feather name="shield" size={24} color={palette.accent} />
+      </View>
+      <T variant="display">{l('Görselleriniz nasıl işlenir', 'How your images are processed')}</T>
+      <T variant="body" color={palette.inkMuted} style={{ marginTop: space.sm }}>
+        {l(
+          'Yüklediğiniz ürün fotoğrafları; arka plan temizleme, sahne oluşturma ve açıklama üretimi için sunucularımız üzerinden aşağıdaki üçüncü taraf yapay zekâ servislerine gönderilir:',
+          'The product photos you upload are sent through our servers to the following third-party AI services for background removal, scene generation, and copy writing:',
+        )}
+      </T>
+      <View style={{ marginTop: space.md, marginBottom: space.lg, gap: space.sm }}>
+        {AI_PROVIDERS.map((provider) => (
+          <View key={provider} style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+            <Feather name="check-circle" size={16} color={palette.accent} />
+            <T variant="callout">{provider}</T>
+          </View>
+        ))}
+      </View>
+      <T variant="footnote" color={palette.inkMuted}>
+        {l(
+          'Yalnızca seçtiğiniz fotoğraflar ve ürün bilgileri paylaşılır. Adınız, e-postanız veya ödeme bilgileriniz bu servislere gönderilmez. Fotoğraflar bu sağlayıcılar tarafından model eğitimi için kullanılmaz.',
+          'Only the photos and product details you provide are shared. Your name, email, or payment details are never sent to these services. Photos are not used by these providers to train models.',
+        )}
+      </T>
+      <Text onPress={() => void Linking.openURL(`${API_URL}/privacy`)} style={{ color: palette.accent, fontWeight: '700', marginTop: space.md, fontSize: 14 }}>
+        {l('Gizlilik Politikası', 'Privacy Policy')}
+      </Text>
+    </ScrollView>
+    <View style={{ paddingHorizontal: space.xl, paddingTop: space.md, paddingBottom: space.lg, gap: space.sm }}>
+      <Button variant="primary" title={l('Kabul Ediyorum ve Devam Et', 'I Agree & Continue')} onPress={onAccept} />
+      <Button variant="plain" title={l('Vazgeç', 'Not Now')} onPress={onDecline} />
+    </View>
+  </SafeAreaView>;
 }
 
 export function AuthScreen({ busy, onClose, onAuthenticate, onSocialAuthenticate, onVerifyEmail }: {

@@ -8,6 +8,9 @@ import { appLanguage, l } from './localization';
 export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'https://vitrivo-api.onrender.com';
 export const TOKEN_KEY = 'vitrivo.access-token';
 export const ACTIVE_JOB_KEY = 'vitrivo.active-job';
+export const AI_CONSENT_KEY = 'vitrivo.ai-consent-v1';
+/** Görsellerin işlenmek üzere paylaşıldığı üçüncü taraf servisler (App Store 5.1.2(i) açıklaması). */
+export const AI_PROVIDERS = ['OpenAI', 'fal.ai', 'Photoroom'] as const;
 export const API_HOST = API_URL.replace(/^https?:\/\//, '').split(':')[0];
 export const GOOGLE_SIGN_IN_ENABLED = Boolean(process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID && process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID);
 
