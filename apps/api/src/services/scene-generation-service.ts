@@ -81,19 +81,27 @@ export class SceneGenerationService {
     return this.readImage(response, provider, "generateBackground");
   }
 
-  async generate(product: Buffer, sceneId: SceneId) {
+  async generate(products: Buffer | Buffer[], sceneId: SceneId) {
     this.assertConfigured();
     const provider = this.activeProvider();
 
-    const normalizedProduct = await sharp(product)
+    const sourceProducts = (Array.isArray(products) ? products : [products]).slice(0, provider === "openai" ? 3 : 1);
+    const normalizedProducts = await Promise.all(sourceProducts.map((product) => sharp(product)
       .rotate()
-      .resize(1024, 1024, { fit: "contain", background: { r: 255, g: 255, b: 255, alpha: 0 } })
-      .png()
-      .toBuffer();
+      .resize(1024, 1024, { fit: "inside", withoutEnlargement: true })
+      // JPEG greatly reduces upload time versus PNG while 4:4:4 keeps logos and
+      // fine product edges intact. Transparent legacy cutouts are flattened white.
+      .flatten({ background: "#ffffff" })
+      .jpeg({ quality: 94, chromaSubsampling: "4:4:4" })
+      .toBuffer()));
+    const multipleReferences = normalizedProducts.length > 1;
     const prompt = [
-      "Re-photograph the exact physical product from the reference as a premium commercial ecommerce photograph; do not merely paste it onto a new background.",
+      `Re-photograph the exact physical product from ${multipleReferences ? "all supplied reference views" : "the supplied reference"} as a premium commercial ecommerce photograph; do not merely paste it onto a new background.`,
+      multipleReferences
+        ? "All images show the same product. Use the first image as the main composition reference and the remaining views only to verify geometry, branding, materials, texture, and details that may be hidden in the first view. Resolve conflicts in favor of details visible most clearly; never combine or duplicate products."
+        : "Only one product view is available, so keep any camera-angle change restrained and do not invent hidden geometry.",
       "Infer the product category from the reference and use the professional camera height, focal length, viewpoint, composition, and scale normally chosen by a specialist product photographer for that category.",
-      "Correct an amateur tilted camera, keystone distortion, awkward framing, and weak perspective to a believable front or restrained three-quarter hero view. Keep viewpoint changes conservative when only one reference view is available.",
+      `Correct an amateur tilted camera, keystone distortion, awkward framing, and weak perspective to a believable front or restrained three-quarter hero view. ${multipleReferences ? "Use the additional views to support an accurate, modest perspective change." : "Keep viewpoint changes conservative."}`,
       "The reference product is immutable: preserve its identity, silhouette, proportions, color, material, texture, seams, stitching, pattern, logo, label, readable text, buttons, pockets, hardware, wheels, lights, and every other visible design detail.",
       "For garments preserve the exact cut, length, sleeves, neckline, fabric, print and construction. For vehicles preserve the exact body style, model-defining geometry, paint, trim, wheels and lights. For packaged goods preserve all typography and packaging geometry.",
       "Never redesign the product, change its model, remove or add parts, mirror asymmetric details, invent branding, or replace visible text. Do not expose a substantially new side whose details cannot be supported by the reference.",
@@ -104,7 +112,9 @@ export class SceneGenerationService {
 
     const form = new FormData();
     form.append("model", provider === "azure-mai" ? this.config.AZURE_MAI_DEPLOYMENT! : this.config.OPENAI_IMAGE_MODEL);
-    form.append(provider === "azure-mai" ? "image" : "image[]", new Blob([new Uint8Array(normalizedProduct)], { type: "image/png" }), "product.png");
+    for (const [index, product] of normalizedProducts.entries()) {
+      form.append(provider === "azure-mai" ? "image" : "image[]", new Blob([new Uint8Array(product)], { type: "image/jpeg" }), `product-view-${index + 1}.jpg`);
+    }
     form.append("prompt", prompt);
     if (provider === "openai") {
       form.append("quality", this.config.OPENAI_IMAGE_QUALITY);

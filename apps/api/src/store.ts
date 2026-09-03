@@ -252,6 +252,7 @@ type JobRow = {
   id: string;
   user_id: string;
   object_key: string;
+  reference_object_keys: string[] | null;
   bg_removed_object_key: string | null;
   result_object_key: string | null;
   final_url: string | null;
@@ -482,17 +483,18 @@ export class PostgresStore implements Store {
   async saveJob(job: ImageJob) {
     await this.sql`
       insert into image_jobs (
-        id, user_id, object_key, bg_removed_object_key, result_object_key, final_url, scene_id, kind, status,
+        id, user_id, object_key, reference_object_keys, bg_removed_object_key, result_object_key, final_url, scene_id, kind, status,
         attempts, max_attempts, next_attempt_at, cancellation_requested, credit_cost, credit_refunded,
         processing_mode, quality_notice, error, created_at, updated_at
       ) values (
-        ${job.id}, ${job.userId}, ${job.objectKey}, ${job.bgRemovedObjectKey ?? null},
+        ${job.id}, ${job.userId}, ${job.objectKey}, ${this.sql.json(job.referenceObjectKeys ?? [])}, ${job.bgRemovedObjectKey ?? null},
         ${job.resultObjectKey ?? null}, ${job.finalUrl ?? null}, ${job.sceneId ?? null}, ${job.kind}, ${job.status},
         ${job.attempts}, ${job.maxAttempts}, ${job.nextAttemptAt ?? null}, ${job.cancellationRequested}, ${job.creditCost}, ${job.creditRefunded},
         ${job.processingMode ?? null}, ${job.qualityNotice ?? null}, ${job.error ?? null}, ${job.createdAt}, ${job.updatedAt}
       )
       on conflict (id) do update set
         bg_removed_object_key = excluded.bg_removed_object_key,
+        reference_object_keys = excluded.reference_object_keys,
         result_object_key = excluded.result_object_key,
         final_url = excluded.final_url,
         scene_id = excluded.scene_id,
@@ -513,7 +515,7 @@ export class PostgresStore implements Store {
 
   async getJob(jobId: string) {
     const rows = await this.sql<JobRow[]>`
-      select id, user_id, object_key, bg_removed_object_key, result_object_key, final_url, scene_id, kind, status,
+      select id, user_id, object_key, reference_object_keys, bg_removed_object_key, result_object_key, final_url, scene_id, kind, status,
         attempts, max_attempts, next_attempt_at, cancellation_requested, credit_cost, credit_refunded,
         processing_mode, quality_notice, error, created_at, updated_at
       from image_jobs where id = ${jobId} limit 1
@@ -523,7 +525,7 @@ export class PostgresStore implements Store {
 
   async listJobsForUser(userId: string) {
     const rows = await this.sql<JobRow[]>`
-      select id, user_id, object_key, bg_removed_object_key, result_object_key, final_url, scene_id, kind, status,
+      select id, user_id, object_key, reference_object_keys, bg_removed_object_key, result_object_key, final_url, scene_id, kind, status,
         attempts, max_attempts, next_attempt_at, cancellation_requested, credit_cost, credit_refunded,
         processing_mode, quality_notice, error, created_at, updated_at
       from image_jobs where user_id = ${userId} order by created_at desc limit 100
@@ -544,7 +546,7 @@ export class PostgresStore implements Store {
       update image_jobs j set status = 'processing', attempts = attempts + 1,
         worker_id = ${workerId}, started_at = now(), updated_at = now()
       from candidate where j.id = candidate.id
-      returning j.id, j.user_id, j.object_key, j.bg_removed_object_key, j.result_object_key, j.final_url,
+      returning j.id, j.user_id, j.object_key, j.reference_object_keys, j.bg_removed_object_key, j.result_object_key, j.final_url,
         j.scene_id, j.kind, j.status, j.attempts, j.max_attempts, j.next_attempt_at,
         j.cancellation_requested, j.credit_cost, j.credit_refunded, j.processing_mode,
         j.quality_notice, j.error, j.created_at, j.updated_at
@@ -558,7 +560,7 @@ export class PostgresStore implements Store {
         status = case when status = 'pending' then 'cancelled' else status end,
         updated_at = now()
       where id = ${jobId} and user_id = ${userId}
-      returning id, user_id, object_key, bg_removed_object_key, result_object_key, final_url,
+      returning id, user_id, object_key, reference_object_keys, bg_removed_object_key, result_object_key, final_url,
         scene_id, kind, status, attempts, max_attempts, next_attempt_at, cancellation_requested,
         credit_cost, credit_refunded, processing_mode, quality_notice, error, created_at, updated_at
     `;
@@ -602,6 +604,7 @@ function mapJob(row: JobRow): ImageJob {
     id: row.id,
     userId: row.user_id,
     objectKey: row.object_key,
+    referenceObjectKeys: row.reference_object_keys ?? [],
     bgRemovedObjectKey: row.bg_removed_object_key ?? undefined,
     resultObjectKey: row.result_object_key ?? undefined,
     finalUrl: row.final_url ?? undefined,

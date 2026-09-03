@@ -60,6 +60,32 @@ describe("SceneGenerationService", () => {
     expect((await sharp(result).metadata()).width).toBe(1024);
   });
 
+  it("profesyonel çekimde üç ürün açısını tek istekte yüksek sadakatli referans olarak yollar", async () => {
+    const generated = await sharp({ create: { width: 1024, height: 1024, channels: 3, background: "white" } }).png().toBuffer();
+    let capturedForm: FormData | undefined;
+    const fakeFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      capturedForm = init?.body as FormData;
+      return new Response(JSON.stringify({ data: [{ b64_json: generated.toString("base64") }] }), { status: 200 });
+    }) as typeof fetch;
+    const config = readConfig({
+      NODE_ENV: "test",
+      OPENAI_API_KEY: "test-key",
+      OPENAI_IMAGE_MODEL: "gpt-image-2",
+      OPENAI_IMAGE_QUALITY: "medium",
+      IMAGE_COMPOSITION_MODE: "openai"
+    });
+    const references = await Promise.all(["#d22f4f", "#2f5fd2", "#2fa265"].map((background) =>
+      sharp({ create: { width: 700, height: 900, channels: 3, background } }).jpeg().toBuffer()
+    ));
+
+    await new SceneGenerationService(config, fakeFetch).generate(references, "lifestyle_indoor");
+
+    expect(capturedForm?.getAll("image[]")).toHaveLength(3);
+    expect(capturedForm?.get("input_fidelity")).toBeNull();
+    expect(String(capturedForm?.get("prompt"))).toContain("All images show the same product");
+    expect(String(capturedForm?.get("prompt"))).toContain("additional views");
+  });
+
   it("açı varyasyonunda hero görseli referans alır ve sahne/ışığı sabit tutmasını ister", async () => {
     const generated = await sharp({ create: { width: 1024, height: 1024, channels: 3, background: "white" } }).png().toBuffer();
     let capturedForm: FormData | undefined;

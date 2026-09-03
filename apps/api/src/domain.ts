@@ -36,6 +36,7 @@ export type ImageJob = {
   id: string;
   userId: string;
   objectKey: string;
+  referenceObjectKeys?: string[];
   bgRemovedObjectKey?: string;
   resultObjectKey?: string;
   finalUrl?: string;

@@ -12,7 +12,9 @@ try {
     "202608310002_auth_sessions.sql",
     "202608310003_r2_storage.sql",
     "202609010004_durable_image_jobs.sql",
-    "202609010005_social_and_verified_auth.sql"
+    "202609010005_social_and_verified_auth.sql",
+    "202609010006_allow_angle_variant_jobs.sql",
+    "202609040007_multi_reference_jobs.sql"
   ];
   for (const migration of migrations) {
     await sql.file(path.resolve(process.cwd(), `../../supabase/migrations/${migration}`));

@@ -77,6 +77,7 @@ function VitrivoApp() {
   const [copy, setCopy] = useState('');
   const [scanImages, setScanImages] = useState<PickedImage[]>([]);
   const [uploadedScanImages, setUploadedScanImages] = useState<UploadedScanImage[]>([]);
+  const [professionalReferenceKeys, setProfessionalReferenceKeys] = useState<string[]>([]);
   const [scanReport, setScanReport] = useState<ScanReport>();
   const [category, setCategory] = useState<ProductCategory>('auto');
   const [packageKind, setPackageKind] = useState<PackageKind>('quick_listing');
@@ -114,8 +115,8 @@ function VitrivoApp() {
   }, [incomingAppUrl, token]);
 
   useEffect(() => {
-    if (screen === 'scene' && image && token && !preparedCutoutKey && !checkingCorrection) void prepareCutout();
-  }, [screen, image, token]);
+    if (screen === 'scene' && image && token && packageKind !== 'pro_reshoot' && !preparedCutoutKey && !checkingCorrection) void prepareCutout();
+  }, [screen, image, token, packageKind]);
 
   const transitionDirection = SCREEN_DEPTH[screen] >= SCREEN_DEPTH[previousScreen.current] ? 1 : -1;
   useEffect(() => { previousScreen.current = screen; }, [screen]);
@@ -287,6 +288,7 @@ function VitrivoApp() {
     if (!scanImages[0]) return;
     const chosen = scanImages[0];
     const uploaded = uploadedScanImages[0];
+    setProfessionalReferenceKeys(uploadedScanImages.map((item) => item.objectKey).slice(0, 3));
     setImage(chosen); setUploadedObjectKey(uploaded?.objectKey); setQuality(uploaded?.quality); setPreparedCutoutKey(undefined);
     setFreeCorrectionSuggested(false); setPackageKind(kind);
     if (kind === 'quick_listing') { setRenderMode('hybrid'); setScene(scenes[0]); }
@@ -298,6 +300,7 @@ function VitrivoApp() {
   function acceptImage(asset: ImagePicker.ImagePickerAsset) {
     setImage(toPickedImage(asset));
     setPackageKind('quick_listing');
+    setProfessionalReferenceKeys([]);
     setUploadedObjectKey(undefined); setPreparedCutoutKey(undefined); setFreeCorrectionSuggested(false); setQuality(undefined); setPerspectivePoints([]);
     setResultURL(undefined); setResultURLs([]); setResultLabels([]); setResultObjectKey(undefined); setCopy(''); setScreen('scene');
   }
@@ -338,15 +341,20 @@ function VitrivoApp() {
     try {
       const upload = await ensureUploaded();
       const objectKey = upload.objectKey;
+      const referenceObjectKeys = renderMode === 'perspective' ? professionalReferenceKeys.slice(0, 3) : [];
       const uploadQuality = upload.quality;
       if (uploadQuality?.grade === 'retake' && !(await confirmLowQuality(uploadQuality))) {
         setScreen('scene'); return;
       }
       let cutoutKey = preparedCutoutKey;
-      if (!cutoutKey) {
+      // A professional reshoot can use the original multi-angle references directly;
+      // skipping segmentation makes this path faster and preserves fine product detail.
+      if (!cutoutKey && packageKind === 'pro_reshoot' && referenceObjectKeys.length > 0) {
+        cutoutKey = objectKey;
+      } else if (!cutoutKey) {
         setStep(1); setBusy(l('Arka plan temizleniyor', 'Removing background'));
         const removal = await requestJSON<{ job_id: string }>('/api/images/remove-bg', { method: 'POST', body: JSON.stringify({ object_key: objectKey }) }, token);
-        await saveActiveJob({ stage: 'remove', jobId: removal.job_id, sceneId: scene.id, renderMode });
+        await saveActiveJob({ stage: 'remove', jobId: removal.job_id, sceneId: scene.id, renderMode, referenceObjectKeys });
         const removed = await waitForJob(removal.job_id, token);
         if (!removed.bg_removed_object_key) throw new Error(l('Arka plan sonucu alınamadı.', 'Could not retrieve the background removal result.'));
         cutoutKey = removed.bg_removed_object_key;
@@ -363,8 +371,9 @@ function VitrivoApp() {
         for (let index = 0; index < outputs.length; index += 1) {
           const output = outputs[index];
           setBusy(l(`Satış paketi hazırlanıyor (${index + 1}/${outputs.length})`, `Preparing sales pack (${index + 1}/${outputs.length})`));
-          const composition = await requestJSON<{ job_id: string }>('/api/images/compose', { method: 'POST', body: JSON.stringify({ bg_removed_object_key: cutoutKey, scene_id: output.scene.id, mode: output.mode }) }, token);
-          await saveActiveJob({ stage: 'compose', jobId: composition.job_id, sceneId: output.scene.id, renderMode: output.mode });
+          const outputReferences = output.mode === 'perspective' ? professionalReferenceKeys.slice(0, 3) : [];
+          const composition = await requestJSON<{ job_id: string }>('/api/images/compose', { method: 'POST', body: JSON.stringify({ bg_removed_object_key: cutoutKey, scene_id: output.scene.id, mode: output.mode, reference_object_keys: outputReferences }) }, token);
+          await saveActiveJob({ stage: 'compose', jobId: composition.job_id, sceneId: output.scene.id, renderMode: output.mode, referenceObjectKeys: outputReferences });
           const composed = await waitForJob(composition.job_id, token);
           if (!composed.final_url) throw new Error(l('Satış paketindeki bir görsel alınamadı. Başarısız işlemin kredisi iade edildi.', 'One image in the sales pack could not be created. The credit for the failed job was refunded.'));
           completedURLs.push(composed.final_url.replace('localhost', API_HOST));
@@ -378,8 +387,8 @@ function VitrivoApp() {
         await SecureStore.deleteItemAsync(ACTIVE_JOB_KEY);
         return;
       }
-      const composition = await requestJSON<{ job_id: string }>('/api/images/compose', { method: 'POST', body: JSON.stringify({ bg_removed_object_key: cutoutKey, scene_id: scene.id, mode: renderMode }) }, token);
-      await saveActiveJob({ stage: 'compose', jobId: composition.job_id, sceneId: scene.id, renderMode });
+      const composition = await requestJSON<{ job_id: string }>('/api/images/compose', { method: 'POST', body: JSON.stringify({ bg_removed_object_key: cutoutKey, scene_id: scene.id, mode: renderMode, reference_object_keys: referenceObjectKeys }) }, token);
+      await saveActiveJob({ stage: 'compose', jobId: composition.job_id, sceneId: scene.id, renderMode, referenceObjectKeys });
       const composed = await waitForJob(composition.job_id, token);
       await showCompletedJob(composed, token);
     } catch (error) {
@@ -435,8 +444,8 @@ function VitrivoApp() {
       if (active.stage === 'compose') return void await showCompletedJob(current, authToken);
       if (!current.bg_removed_object_key) throw new Error(l('Arka plan sonucu alınamadı.', 'Could not retrieve the background removal result.'));
       setBasicMode(current.processing_mode === 'local-basic'); setStep(2); setBusy(l('Ürün sahneye yerleştiriliyor', 'Placing product in scene'));
-      const composition = await requestJSON<{ job_id: string }>('/api/images/compose', { method: 'POST', body: JSON.stringify({ bg_removed_object_key: current.bg_removed_object_key, scene_id: active.sceneId, mode: resumedRenderMode }) }, authToken);
-      await saveActiveJob({ stage: 'compose', jobId: composition.job_id, sceneId: active.sceneId, renderMode: resumedRenderMode });
+      const composition = await requestJSON<{ job_id: string }>('/api/images/compose', { method: 'POST', body: JSON.stringify({ bg_removed_object_key: current.bg_removed_object_key, scene_id: active.sceneId, mode: resumedRenderMode, reference_object_keys: active.referenceObjectKeys ?? [] }) }, authToken);
+      await saveActiveJob({ stage: 'compose', jobId: composition.job_id, sceneId: active.sceneId, renderMode: resumedRenderMode, referenceObjectKeys: active.referenceObjectKeys });
       await showCompletedJob(await waitForJob(composition.job_id, authToken), authToken);
     } catch (error) {
       await SecureStore.deleteItemAsync(ACTIVE_JOB_KEY); setActiveJobId(undefined); setScreen('scene'); showError(error);
@@ -902,4 +911,3 @@ function VitrivoApp() {
     </KeyboardAvoidingView></Shell></ScreenTransition>
   );
 }
-

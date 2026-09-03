@@ -89,7 +89,7 @@ export class ImageJobWorker {
       }
 
       const strategy: CompositionStrategy = job.processingMode === "perspective" ? "perspective" : "hybrid";
-      const result = await this.images.compose(job.objectKey, job.sceneId, job.userId, strategy);
+      const result = await this.images.compose(job.objectKey, job.sceneId, job.userId, strategy, job.referenceObjectKeys ?? []);
       if ((await this.store.getJob(job.id))?.cancellationRequested) {
         await this.images.delete(result.objectKey);
         return void await this.cancel(job);

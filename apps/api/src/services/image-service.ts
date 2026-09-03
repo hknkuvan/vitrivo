@@ -91,11 +91,16 @@ export class ImageService {
     return this.imageQuality.analyze(await this.storage.get(objectKey));
   }
 
-  async compose(objectKey: string, sceneId: SceneId, userId = "anonymous", strategy: CompositionStrategy = "hybrid") {
+  async compose(objectKey: string, sceneId: SceneId, userId = "anonymous", strategy: CompositionStrategy = "hybrid", referenceObjectKeys: string[] = []) {
     const input = await this.storage.get(objectKey);
     const activeMode = this.sceneGeneration.activeMode();
     if (activeMode !== "local" && (strategy === "perspective" || activeMode === "openai")) {
-      const generated = await this.sceneGeneration.generate(input, sceneId);
+      // Professional mode uses the original multi-angle photos. The cutout is only
+      // a fallback for older clients and must not replace richer identity references.
+      const references = referenceObjectKeys.length > 0
+        ? await Promise.all(referenceObjectKeys.slice(0, 3).map((key) => this.storage.get(key)))
+        : [input];
+      const generated = await this.sceneGeneration.generate(references, sceneId);
       const outputKey = this.objectKey(userId, `${randomUUID()}-${sceneId}-ai.png`);
       await this.storage.put(outputKey, generated, "image/png");
       return { objectKey: outputKey, mode: "openai" as const };

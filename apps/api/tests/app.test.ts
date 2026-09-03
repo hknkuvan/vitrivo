@@ -170,6 +170,26 @@ describe("MVP API", () => {
     expect(response.status).toBe(402);
   });
 
+  it("başka kullanıcıya ait profesyonel çekim referansını kredi harcamadan reddeder", async () => {
+    const isolated = createApp({ config: readConfig({ ...config, IMAGE_COMPOSITION_MODE: "openai", OPENAI_API_KEY: "test-key" }), startWorker: false });
+    const owner = await signupAndVerify(isolated.app, "reference-owner@example.com");
+    const attacker = await signupAndVerify(isolated.app, "reference-attacker@example.com");
+    await request(isolated.app).post("/api/dev/credits").set("Authorization", `Bearer ${attacker.accessToken}`).send({ amount: 3 }).expect(200);
+    const image = await sharp({ create: { width: 64, height: 64, channels: 3, background: "#7b52cc" } }).png().toBuffer();
+    const ownerUpload = await request(isolated.app).post("/api/images/upload").set("Authorization", `Bearer ${owner.accessToken}`).attach("image", image, "owner.png");
+    const attackerUpload = await request(isolated.app).post("/api/images/upload").set("Authorization", `Bearer ${attacker.accessToken}`).attach("image", image, "attacker.png");
+
+    await request(isolated.app).post("/api/images/compose").set("Authorization", `Bearer ${attacker.accessToken}`).send({
+      bg_removed_object_key: attackerUpload.body.object_key,
+      scene_id: "lifestyle_indoor",
+      mode: "perspective",
+      reference_object_keys: [attackerUpload.body.object_key, ownerUpload.body.object_key]
+    }).expect(404);
+
+    const credits = await request(isolated.app).get("/api/credits").set("Authorization", `Bearer ${attacker.accessToken}`).expect(200);
+    expect(credits.body.balance).toBe(3);
+  });
+
   it("görseli yükler, arka plan adımından geçirir ve yerel sahne üretir", async () => {
     await request(app).post("/api/dev/credits").set("Authorization", `Bearer ${token}`).send({ amount: 2 }).expect(200);
     const image = await sharp({ create: { width: 1000, height: 1000, channels: 4, background: "#ffffff" } })

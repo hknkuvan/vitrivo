@@ -37,7 +37,8 @@ const copySchema = z.object({ product_name: z.string().min(2).max(120), features
 const composeSchema = z.object({
   bg_removed_object_key: z.string().min(1),
   scene_id: z.enum(sceneIds),
-  mode: z.enum(["hybrid", "perspective"]).default("hybrid")
+  mode: z.enum(["hybrid", "perspective"]).default("hybrid"),
+  reference_object_keys: z.array(z.string().min(1)).max(3).default([])
 });
 const removeBgSchema = z.object({ object_key: z.string().min(1) });
 const angleVariantSchema = z.object({
@@ -354,17 +355,20 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     const input = composeSchema.parse(request.body);
     const userId = (request as AuthenticatedRequest).userId;
     const creditCost = input.mode === "perspective" ? 3 : 1;
+    const referenceObjectKeys = input.mode === "perspective" ? [...new Set(input.reference_object_keys)] : [];
     if (input.mode === "perspective" && imageService.compositionMode() === "local") {
       return response.status(503).json({ error: "AI açı kurtarma için görsel sağlayıcısı yapılandırılmamış.", code: "IMAGE_PROVIDER_NOT_CONFIGURED" });
     }
     if (await dailyLimitReached(store, userId, config.AI_JOB_LIMIT_PER_DAY)) return response.status(429).json({ error: "Günlük yapay zekâ işlem sınırına ulaştınız.", code: "DAILY_AI_LIMIT" });
     if ((await store.creditBalance(userId)) < creditCost) return response.status(402).json({ error: `Bu işlem için en az ${creditCost} kredi gerekiyor.`, code: "INSUFFICIENT_CREDITS" });
     if (!(await store.ownsObject(input.bg_removed_object_key, userId))) return response.status(404).json({ error: "Görsel bulunamadı." });
+    const referenceOwnership = await Promise.all(referenceObjectKeys.map((key) => store.ownsObject(key, userId)));
+    if (referenceOwnership.some((owned) => !owned)) return response.status(404).json({ error: "Referans görsellerden biri bulunamadı." });
     if (!(await store.consumeCredits(userId, creditCost))) return response.status(402).json({ error: `Bu işlem için en az ${creditCost} kredi gerekiyor.`, code: "INSUFFICIENT_CREDITS" });
     const jobId = randomUUID();
     const now = new Date().toISOString();
     await store.saveJob({
-      id: jobId, userId, objectKey: input.bg_removed_object_key, sceneId: input.scene_id,
+      id: jobId, userId, objectKey: input.bg_removed_object_key, referenceObjectKeys, sceneId: input.scene_id,
       kind: "compose", status: "pending", attempts: 0, maxAttempts: 3,
       cancellationRequested: false, creditCost, creditRefunded: false, processingMode: input.mode,
       createdAt: now, updatedAt: now
@@ -407,6 +411,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
       id: job.id, kind: job.kind, status: job.status, attempts: job.attempts, max_attempts: job.maxAttempts,
       scene_id: job.sceneId, angle: job.angleVariant, bg_removed_object_key: job.bgRemovedObjectKey, bg_removed_url: bgRemovedUrl,
       final_url: finalUrl, result_object_key: job.resultObjectKey, processing_mode: job.processingMode, quality_notice: job.qualityNotice,
+      reference_count: job.referenceObjectKeys?.length ?? 0,
       free_correction_suggested: job.freeCorrectionSuggested,
       cancellation_requested: job.cancellationRequested, credit_refunded: job.creditRefunded,
       error: job.error, created_at: job.createdAt, updated_at: job.updatedAt
