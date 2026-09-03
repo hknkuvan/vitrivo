@@ -38,7 +38,10 @@ export class BackgroundRemovalService {
     return existsSync(this.config.LOCAL_BG_MODEL_PATH) ? "local-ai" : "local-basic";
   }
 
-  async remove(input: Buffer, filename: string): Promise<BackgroundRemovalResult> {
+  async remove(input: Buffer, filename: string, preferredMode?: "local-basic"): Promise<BackgroundRemovalResult> {
+    // AI ile ürettiğimiz tek renk beyaz stüdyo çıktısında pahalı/kararsız
+    // segmentasyon yerine deterministik renk tabanlı kesim kullanılır.
+    if (preferredMode === "local-basic") return this.removeLocally(input);
     if (this.config.BACKGROUND_REMOVAL_MODE === "auto") {
       if (await this.hasSimpleBackground(input)) return this.removeLocally(input);
       if (this.config.FAL_KEY) return this.removeWithFal(input);
@@ -253,7 +256,33 @@ export class BackgroundRemovalService {
       }
     }
     const deviations = samples.map((values) => standardDeviation(values));
-    return Math.max(...deviations) <= 18;
+
+    // Yalnızca gerçekten tekdüze fonları basit kesime gönder. Bir mağaza,
+    // masa veya oda fotoğrafının bir kenarı tesadüfen düz olsa bile dört
+    // köşenin birbirinden farklı olması güvenli biçimde AI yolunu seçtirir.
+    const cornerSize = 10;
+    const corners = [
+      [0, 0],
+      [info.width - cornerSize, 0],
+      [0, info.height - cornerSize],
+      [info.width - cornerSize, info.height - cornerSize]
+    ].map(([startX, startY]) => {
+      const totals = [0, 0, 0];
+      let count = 0;
+      for (let y = startY!; y < startY! + cornerSize; y += 2) {
+        for (let x = startX!; x < startX! + cornerSize; x += 2) {
+          const offset = (y * info.width + x) * info.channels;
+          for (let channel = 0; channel < 3; channel += 1) totals[channel] = totals[channel]! + data[offset + channel]!;
+          count += 1;
+        }
+      }
+      return totals.map((total) => total / count);
+    });
+    const cornerRanges = [0, 1, 2].map((channel) => {
+      const values = corners.map((corner) => corner[channel]!);
+      return Math.max(...values) - Math.min(...values);
+    });
+    return Math.max(...deviations) <= 14 && Math.max(...cornerRanges) <= 28;
   }
 
   private async removeWithPhotoRoom(input: Buffer, filename: string): Promise<BackgroundRemovalResult> {

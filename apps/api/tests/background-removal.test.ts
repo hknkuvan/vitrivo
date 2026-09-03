@@ -80,6 +80,45 @@ describe("BackgroundRemovalService", () => {
     expect(externalCallCount).toBe(0);
   });
 
+  it("auto modunda karmaşık mağaza fotoğrafını basit dikdörtgen kesime göndermez", async () => {
+    const input = await sharp({ create: { width: 480, height: 720, channels: 3, background: "#d8c7ad" } })
+      .composite([{ input: Buffer.from('<svg width="480" height="720"><rect width="480" height="180" fill="#202124"/><rect y="180" width="480" height="230" fill="#b7aa94"/><rect y="410" width="480" height="310" fill="#765136"/><circle cx="240" cy="330" r="135" fill="#f3eee3"/><rect x="150" y="430" width="180" height="210" rx="50" fill="#9b6b42"/></svg>') }])
+      .jpeg()
+      .toBuffer();
+    const transparentPng = await sharp({ create: { width: 32, height: 48, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).png().toBuffer();
+    let externalCallCount = 0;
+    const fakeFetch = (async () => {
+      externalCallCount += 1;
+      return Response.json({ image: { url: `data:image/png;base64,${transparentPng.toString("base64")}` } });
+    }) as typeof fetch;
+    const service = new BackgroundRemovalService(
+      readConfig({ NODE_ENV: "test", BACKGROUND_REMOVAL_MODE: "auto", FAL_KEY: "fal-test-key" }),
+      fakeFetch
+    );
+
+    const result = await service.remove(input, "store-photo.jpg");
+
+    expect(result.mode).toBe("fal-birefnet");
+    expect(externalCallCount).toBe(1);
+  });
+
+  it("bilinen beyaz AI fonunda ucuz kesimi zorlar", async () => {
+    const input = await sharp({ create: { width: 420, height: 420, channels: 3, background: "white" } })
+      .composite([{ input: Buffer.from('<svg width="170" height="230"><rect width="170" height="230" rx="28" fill="#7c3aed"/></svg>'), left: 125, top: 95 }])
+      .png()
+      .toBuffer();
+    let externalCallCount = 0;
+    const service = new BackgroundRemovalService(
+      readConfig({ NODE_ENV: "test", BACKGROUND_REMOVAL_MODE: "fal-birefnet", FAL_KEY: "fal-test-key" }),
+      (async () => { externalCallCount += 1; throw new Error("Harici servis çağrılmamalıydı"); }) as typeof fetch
+    );
+
+    const result = await service.remove(input, "ai-white.png", "local-basic");
+
+    expect(result.mode).toBe("local-basic");
+    expect(externalCallCount).toBe(0);
+  });
+
   it.runIf(existsSync(localModelPath))("karmaşık fonda yerel AI modeliyle gerçek alfa maskesi üretir", async () => {
     const input = await sharp({ create: { width: 480, height: 360, channels: 3, background: "#7eb5d6" } })
       .composite([

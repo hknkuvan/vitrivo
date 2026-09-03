@@ -40,7 +40,10 @@ const composeSchema = z.object({
   mode: z.enum(["hybrid", "perspective"]).default("hybrid"),
   reference_object_keys: z.array(z.string().min(1)).max(3).default([])
 });
-const removeBgSchema = z.object({ object_key: z.string().min(1) });
+const removeBgSchema = z.object({
+  object_key: z.string().min(1),
+  mode_hint: z.enum(["auto", "known-white"]).default("auto")
+});
 const angleVariantSchema = z.object({
   object_key: z.string().min(1),
   scene_id: z.enum(sceneIds),
@@ -329,6 +332,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     const job: ImageJob = {
       id: jobId, userId, objectKey: input.object_key, kind: "remove_background", status: "pending",
       attempts: 0, maxAttempts: 3, cancellationRequested: false, creditCost: 0, creditRefunded: false,
+      processingMode: input.mode_hint,
       createdAt: now, updatedAt: now
     };
     await store.saveJob(job);

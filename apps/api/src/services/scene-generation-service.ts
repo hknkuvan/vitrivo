@@ -16,7 +16,7 @@ export class SceneGenerationError extends Error {
 }
 
 const scenePrompts: Record<SceneId, string> = {
-  white_studio: "Place the product in a seamless warm-white professional photo studio with a subtle light-gray floor sweep, large softbox lighting, clean high-key exposure, and a soft realistic contact shadow.",
+  white_studio: "Create a premium ecommerce hero photograph of the product against a uniform pure #FFFFFF background. Use clean high-key softbox lighting and a small natural contact shadow directly beneath the product. No horizon, floor sweep, gradient, props, text, border, or scenery; every background pixel away from the product and its contact shadow must be pure white.",
   wood_table: "Place the product on a premium warm oak tabletop in a refined artisan studio. Use soft directional window light, a neutral blurred wall, restrained natural styling, and a realistic contact shadow.",
   lifestyle_indoor: "Place the product as the hero object in an elegant minimal contemporary interior with warm neutral materials, soft daylight, shallow depth of field, and believable premium lifestyle context.",
   outdoor: "Place the product in a refined outdoor editorial setting on a pale stone surface, with natural daylight, subtle greenery in soft bokeh, fresh colors, and a realistic grounded shadow."

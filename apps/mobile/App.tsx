@@ -115,7 +115,7 @@ function VitrivoApp() {
   }, [incomingAppUrl, token]);
 
   useEffect(() => {
-    if (screen === 'scene' && image && token && packageKind !== 'pro_reshoot' && !preparedCutoutKey && !checkingCorrection) void prepareCutout();
+    if (screen === 'scene' && image && token && packageKind === 'quick_listing' && !preparedCutoutKey && !checkingCorrection) void prepareCutout();
   }, [screen, image, token, packageKind]);
 
   const transitionDirection = SCREEN_DEPTH[screen] >= SCREEN_DEPTH[previousScreen.current] ? 1 : -1;
@@ -346,6 +346,58 @@ function VitrivoApp() {
       if (uploadQuality?.grade === 'retake' && !(await confirmLowQuality(uploadQuality))) {
         setScreen('scene'); return;
       }
+      if (packageKind === 'complete_listing') {
+        const completedURLs: string[] = [];
+        const packageLabels = [l('Beyaz fon', 'White background'), 'Lifestyle', l('Sıcak sahne', 'Warm scene')];
+        const heroReferences = professionalReferenceKeys.slice(0, 3);
+
+        // Paketin üç çıktısı da aynı ürün piksellerinden türetilir. Önce pahalı AI
+        // çağrısıyla temiz beyaz fonda tek bir profesyonel ana ürün üretiriz.
+        setStep(1); setBusy(l('Profesyonel ana görsel hazırlanıyor (1/3)', 'Creating professional hero image (1/3)'));
+        const heroComposition = await requestJSON<{ job_id: string }>('/api/images/compose', {
+          method: 'POST',
+          body: JSON.stringify({ bg_removed_object_key: objectKey, scene_id: scenes[0].id, mode: 'perspective', reference_object_keys: heroReferences }),
+        }, token);
+        await saveActiveJob({ stage: 'compose', jobId: heroComposition.job_id, sceneId: scenes[0].id, renderMode: 'perspective', referenceObjectKeys: heroReferences });
+        const hero = await waitForJob(heroComposition.job_id, token);
+        if (!hero.final_url || !hero.result_object_key) throw new Error(l('Profesyonel ana görsel alınamadı.', 'Could not retrieve the professional hero image.'));
+        const heroURL = hero.final_url.replace('localhost', API_HOST);
+        completedURLs.push(heroURL); partialPackageURLs.push(heroURL);
+        setResultURLs([...completedURLs]); setResultLabels(packageLabels.slice(0, 1));
+
+        // Ana görselin fonu kontrollü olarak saf beyaz üretildiği için ücretsiz,
+        // deterministik kesim güvenlidir ve ürün kimliğini yeniden üretmez.
+        setStep(2); setBusy(l('Ana ürün güvenli biçimde ayrılıyor', 'Isolating the hero product'));
+        const removal = await requestJSON<{ job_id: string }>('/api/images/remove-bg', {
+          method: 'POST', body: JSON.stringify({ object_key: hero.result_object_key, mode_hint: 'known-white' }),
+        }, token);
+        await saveActiveJob({ stage: 'remove', jobId: removal.job_id, sceneId: scenes[0].id, renderMode: 'hybrid', referenceObjectKeys: [] });
+        const removed = await waitForJob(removal.job_id, token);
+        if (!removed.bg_removed_object_key) throw new Error(l('Ana ürün fondan ayrılamadı.', 'Could not isolate the hero product.'));
+
+        // Kalan iki sahne aynı kesilmiş ana ürünü kullanır; böylece üç sonuçta
+        // ürün şekli, logo ve detaylar birbirinden sapmaz.
+        const derivedScenes = [scenes[2], scenes[1]];
+        for (let index = 0; index < derivedScenes.length; index += 1) {
+          const outputScene = derivedScenes[index]!;
+          setBusy(l(`Satış paketi hazırlanıyor (${index + 2}/3)`, `Preparing sales pack (${index + 2}/3)`));
+          const composition = await requestJSON<{ job_id: string }>('/api/images/compose', {
+            method: 'POST',
+            body: JSON.stringify({ bg_removed_object_key: removed.bg_removed_object_key, scene_id: outputScene.id, mode: 'hybrid', reference_object_keys: [] }),
+          }, token);
+          await saveActiveJob({ stage: 'compose', jobId: composition.job_id, sceneId: outputScene.id, renderMode: 'hybrid', referenceObjectKeys: [] });
+          const composed = await waitForJob(composition.job_id, token);
+          if (!composed.final_url) throw new Error(l('Satış paketindeki bir görsel alınamadı. Başarısız işlemin kredisi iade edildi.', 'One image in the sales pack could not be created. The credit for the failed job was refunded.'));
+          const outputURL = composed.final_url.replace('localhost', API_HOST);
+          completedURLs.push(outputURL); partialPackageURLs.push(outputURL);
+          setResultURLs([...completedURLs]); setResultLabels(packageLabels.slice(0, completedURLs.length));
+        }
+        setResultURLs(completedURLs); setResultLabels(packageLabels); setResultObjectKey(undefined); setResultURL(completedURLs[0]); setCompositionMode('openai');
+        setCredits((await requestJSON<{ balance: number }>('/api/credits', {}, token)).balance);
+        setShowAfter(true); setScreen('result'); setActiveJobId(undefined);
+        await SecureStore.deleteItemAsync(ACTIVE_JOB_KEY);
+        return;
+      }
       let cutoutKey = preparedCutoutKey;
       // A professional reshoot can use the original multi-angle references directly;
       // skipping segmentation makes this path faster and preserves fine product detail.
@@ -361,32 +413,6 @@ function VitrivoApp() {
         setBasicMode(removed.processing_mode === 'local-basic');
       }
       setStep(2); setBusy(l('Ürün sahneye yerleştiriliyor', 'Placing product in scene'));
-      if (packageKind === 'complete_listing') {
-        const outputs: { scene: Scene; mode: ProductRenderMode }[] = [
-          { scene: scenes[0], mode: 'hybrid' },
-          { scene: scenes[2], mode: 'perspective' },
-          { scene: scenes[1], mode: 'hybrid' },
-        ];
-        const completedURLs: string[] = [];
-        for (let index = 0; index < outputs.length; index += 1) {
-          const output = outputs[index];
-          setBusy(l(`Satış paketi hazırlanıyor (${index + 1}/${outputs.length})`, `Preparing sales pack (${index + 1}/${outputs.length})`));
-          const outputReferences = output.mode === 'perspective' ? professionalReferenceKeys.slice(0, 3) : [];
-          const composition = await requestJSON<{ job_id: string }>('/api/images/compose', { method: 'POST', body: JSON.stringify({ bg_removed_object_key: cutoutKey, scene_id: output.scene.id, mode: output.mode, reference_object_keys: outputReferences }) }, token);
-          await saveActiveJob({ stage: 'compose', jobId: composition.job_id, sceneId: output.scene.id, renderMode: output.mode, referenceObjectKeys: outputReferences });
-          const composed = await waitForJob(composition.job_id, token);
-          if (!composed.final_url) throw new Error(l('Satış paketindeki bir görsel alınamadı. Başarısız işlemin kredisi iade edildi.', 'One image in the sales pack could not be created. The credit for the failed job was refunded.'));
-          completedURLs.push(composed.final_url.replace('localhost', API_HOST));
-          partialPackageURLs.push(composed.final_url.replace('localhost', API_HOST));
-          setResultURLs([...completedURLs]);
-          setResultLabels([l('Beyaz fon', 'White background'), 'Lifestyle', l('Sıcak sahne', 'Warm scene')].slice(0, completedURLs.length));
-        }
-        setResultURLs(completedURLs); setResultLabels([l('Beyaz fon', 'White background'), 'Lifestyle', l('Sıcak sahne', 'Warm scene')]); setResultObjectKey(undefined); setResultURL(completedURLs[0]); setCompositionMode('openai');
-        setCredits((await requestJSON<{ balance: number }>('/api/credits', {}, token)).balance);
-        setShowAfter(true); setScreen('result'); setActiveJobId(undefined);
-        await SecureStore.deleteItemAsync(ACTIVE_JOB_KEY);
-        return;
-      }
       const composition = await requestJSON<{ job_id: string }>('/api/images/compose', { method: 'POST', body: JSON.stringify({ bg_removed_object_key: cutoutKey, scene_id: scene.id, mode: renderMode, reference_object_keys: referenceObjectKeys }) }, token);
       await saveActiveJob({ stage: 'compose', jobId: composition.job_id, sceneId: scene.id, renderMode, referenceObjectKeys });
       const composed = await waitForJob(composition.job_id, token);

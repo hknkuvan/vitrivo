@@ -48,7 +48,8 @@ export class ImageJobWorker {
       if (!fresh || fresh.cancellationRequested) return void await this.cancel(job);
 
       if (job.kind === "remove_background") {
-        const result = await this.images.removeBackground(job.objectKey, job.userId);
+        const preferredMode = job.processingMode === "known-white" ? "local-basic" : undefined;
+        const result = await this.images.removeBackground(job.objectKey, job.userId, preferredMode);
         if ((await this.store.getJob(job.id))?.cancellationRequested) {
           await this.images.delete(result.objectKey);
           return void await this.cancel(job);

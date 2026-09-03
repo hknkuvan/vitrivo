@@ -69,10 +69,10 @@ export class ImageService {
     return { objectKey, quality };
   }
 
-  async removeBackground(objectKey: string, userId = "anonymous") {
+  async removeBackground(objectKey: string, userId = "anonymous", preferredMode?: "local-basic") {
     const input = await this.storage.get(objectKey);
     const outputKey = this.objectKey(userId, `${randomUUID()}-cutout.png`);
-    const result = await this.backgroundRemoval.remove(input, objectKey);
+    const result = await this.backgroundRemoval.remove(input, objectKey, preferredMode);
     await this.storage.put(outputKey, result.buffer, "image/png");
     const shape = await this.shapeAnalysis.analyze(result.buffer);
     return { objectKey: outputKey, mode: result.mode, qualityNotice: result.qualityNotice, freeCorrectionSuggested: shape.isPlanar };
