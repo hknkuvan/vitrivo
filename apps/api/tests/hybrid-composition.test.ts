@@ -22,4 +22,17 @@ describe("HybridCompositionService", () => {
     expect(centre[1]).toBeLessThan(80);
     expect(corner[2]).toBeGreaterThan(200);
   });
+
+  it("beyaz stüdyo çıktısında AI fonunu kullanmayıp saf beyaz arka plan üretir", async () => {
+    const product = await sharp({ create: { width: 220, height: 300, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+      .composite([{ input: Buffer.from('<svg width="140" height="220"><rect width="140" height="220" rx="20" fill="#111827"/></svg>'), left: 40, top: 40 }])
+      .png()
+      .toBuffer();
+    const intentionallyColoredBackground = await sharp({ create: { width: 1024, height: 1024, channels: 3, background: "#3b82f6" } }).png().toBuffer();
+
+    const output = await new HybridCompositionService().compose(product, intentionallyColoredBackground, "white_studio");
+    const corner = await sharp(output).extract({ left: 10, top: 10, width: 1, height: 1 }).raw().toBuffer();
+
+    expect([...corner.subarray(0, 3)]).toEqual([255, 255, 255]);
+  });
 });

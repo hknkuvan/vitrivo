@@ -35,12 +35,17 @@ export class HybridCompositionService {
       `<svg width="${contactWidth}" height="86"><defs><filter id="wide"><feGaussianBlur stdDeviation="18"/></filter><filter id="contact"><feGaussianBlur stdDeviation="7"/></filter></defs><ellipse cx="${contactWidth / 2}" cy="42" rx="${contactWidth * 0.43}" ry="21" fill="#000" opacity="${placement.shadowOpacity * 0.48}" filter="url(#wide)"/><ellipse cx="${contactWidth / 2}" cy="38" rx="${contactWidth * 0.31}" ry="8" fill="#000" opacity="${placement.shadowOpacity * 0.72}" filter="url(#contact)"/></svg>`
     );
 
-    const background = await sharp(backgroundInput)
-      .rotate()
-      .resize(CANVAS_SIZE, CANVAS_SIZE, { fit: "cover", position: "centre" })
-      .removeAlpha()
-      .png()
-      .toBuffer();
+    // Marketplace-ready white means actual #FFFFFF, not a warm gradient or an
+    // AI-generated studio. Keep the transparent cut-out internally so the same
+    // product can still be placed into the other scenes.
+    const background = sceneId === "white_studio"
+      ? await sharp({ create: { width: CANVAS_SIZE, height: CANVAS_SIZE, channels: 3, background: "#ffffff" } }).png().toBuffer()
+      : await sharp(backgroundInput)
+        .rotate()
+        .resize(CANVAS_SIZE, CANVAS_SIZE, { fit: "cover", position: "centre" })
+        .removeAlpha()
+        .png()
+        .toBuffer();
 
     return sharp(background)
       .composite([

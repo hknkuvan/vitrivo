@@ -11,7 +11,7 @@ import { ShapeAnalysisService } from "./shape-analysis-service.js";
 import { createObjectStorage, type ObjectStorage } from "./object-storage.js";
 
 const sceneBackgrounds: Record<SceneId, string> = {
-  white_studio: `<svg width="1200" height="1200"><defs><linearGradient id="g" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#eceff3"/></linearGradient></defs><rect width="1200" height="1200" fill="url(#g)"/></svg>`,
+  white_studio: `<svg width="1200" height="1200"><rect width="1200" height="1200" fill="#fff"/></svg>`,
   wood_table: `<svg width="1200" height="1200"><defs><linearGradient id="g" y2="1"><stop stop-color="#efe3d2"/><stop offset=".62" stop-color="#e5d2b7"/><stop offset=".63" stop-color="#a9794f"/><stop offset="1" stop-color="#7a5032"/></linearGradient></defs><rect width="1200" height="1200" fill="url(#g)"/></svg>`,
   lifestyle_indoor: `<svg width="1200" height="1200"><defs><linearGradient id="g"><stop stop-color="#f3eadf"/><stop offset="1" stop-color="#d8e2d4"/></linearGradient><filter id="b"><feGaussianBlur stdDeviation="30"/></filter></defs><rect width="1200" height="1200" fill="url(#g)"/><circle cx="950" cy="250" r="150" fill="#8da786" opacity=".55" filter="url(#b)"/><rect x="100" y="760" width="1000" height="300" rx="60" fill="#d0bda6" opacity=".75"/></svg>`,
   outdoor: `<svg width="1200" height="1200"><defs><linearGradient id="g" y2="1"><stop stop-color="#bfe3ff"/><stop offset=".55" stop-color="#eaf7ff"/><stop offset=".56" stop-color="#a8cc83"/><stop offset="1" stop-color="#648d52"/></linearGradient><filter id="b"><feGaussianBlur stdDeviation="20"/></filter></defs><rect width="1200" height="1200" fill="url(#g)"/><circle cx="180" cy="180" r="90" fill="#fff4b3" opacity=".85" filter="url(#b)"/></svg>`
@@ -144,6 +144,9 @@ export class ImageService {
   }
 
   private async hybridBackground(sceneId: SceneId) {
+    if (sceneId === "white_studio") {
+      return sharp({ create: { width: 1024, height: 1024, channels: 3, background: "#ffffff" } }).png().toBuffer();
+    }
     const providerModel = this.config.IMAGE_AI_PROVIDER === "azure-mai" || (
       this.config.IMAGE_AI_PROVIDER === "auto" &&
       this.config.AZURE_MAI_ENDPOINT &&

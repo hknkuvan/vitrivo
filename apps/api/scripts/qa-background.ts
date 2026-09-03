@@ -25,19 +25,15 @@ const requestedMode = process.argv[3] === "local-ai" ? "local-ai" : "local-basic
 const modelPath = path.resolve(process.cwd(), "..", "..", "models", "u2netp.onnx");
 const service = new BackgroundRemovalService(readConfig({ BACKGROUND_REMOVAL_MODE: requestedMode, LOCAL_BG_MODEL_PATH: modelPath }));
 const result = await service.remove(source, "qa-product.png");
-const previewBackground = Buffer.from(`
-  <svg width="900" height="900" xmlns="http://www.w3.org/2000/svg">
-    <defs><pattern id="grid" width="80" height="80" patternUnits="userSpaceOnUse">
-      <rect width="80" height="80" fill="#ffd7e5"/>
-      <rect width="40" height="40" fill="#7b61ff"/>
-      <rect x="40" y="40" width="40" height="40" fill="#7b61ff"/>
-    </pattern></defs>
-    <rect width="900" height="900" fill="url(#grid)"/>
-  </svg>
-`);
 const resultMetadata = await sharp(result.buffer).metadata();
-const preview = await sharp(previewBackground)
-  .resize(resultMetadata.width, resultMetadata.height)
+const preview = await sharp({
+  create: {
+    width: resultMetadata.width ?? 900,
+    height: resultMetadata.height ?? 900,
+    channels: 3,
+    background: "#ffffff"
+  }
+})
   .composite([{ input: result.buffer, blend: "over" }])
   .png()
   .toBuffer();
