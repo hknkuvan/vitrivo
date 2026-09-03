@@ -1,7 +1,18 @@
 # Vitrivo — App Store Connect 1.0 Gönderim Paketi
 
-Build: `968c0717-e21d-428b-8130-138d933f6b35` — TestFlight'a yüklendi, Apple işliyor.
+Build: `968c0717-e21d-428b-8130-138d933f6b35` — **ESKİ.** Aşağıdaki uyumluluk düzeltmelerinden sonra `eas build` ile YENİ bir production build al ve onu gönder.
 Apple app id: `6807395380` · Bundle: `com.hakankuvan.vitrivo` · Team: `PGF7YFS63A` (Individual)
+
+---
+
+## 0. 2026-09-03 uyumluluk düzeltmeleri (kod tarafı — yeni build şart)
+
+- **Üçüncü taraf AI rıza ekranı** (Guideline 5.1.2(i), Kasım 2025 zorunlu): ilk fotoğraf akışından önce `AiDisclosureScreen` gösteriliyor; sağlayıcıları adıyla belirtiyor (OpenAI, Microsoft Azure OpenAI, fal.ai, Photoroom) ve açık onay alıyor. Onay `SecureStore`'da saklanıyor.
+- **Gizlilik Politikası** artık bu sağlayıcıları açıkça sayıyor (`/privacy` — Render deploy'u ile canlıya çıkar).
+- **Hesap silme** (5.1.1(v)): depolama silme hatası artık hesap silmeyi bloke etmiyor (`Promise.allSettled`).
+- **Tasarım:** kalıcı çerçeve (TopBar/BottomNav/Launch) beyaz + `#5B4BFF` tasarım sistemine taşındı; özel font yüklemesi kaldırıldı (daha hızlı açılış).
+
+Yapılacak: `cd apps/api` deploy (Render otomatik) → `cd apps/mobile && eas build --platform ios --profile production` → yeni build'i App Store Connect'e gönder.
 
 ---
 
@@ -28,6 +39,7 @@ Toplanan veriler (backend Supabase + R2):
 - **Tracking (ATT):** Yok. Üçüncü taraf reklam/analitik SDK yok.
 - **Data used to track you:** Hiçbiri.
 - Her veri için "Data linked to you" = Evet, "Used for tracking" = Hayır.
+- **Üçüncü taraf paylaşımı:** "Kullanıcı içeriği — ürün fotoğrafları" ve "Ürün kullanımı" verileri, işleme için üçüncü taraf AI sağlayıcılarına (OpenAI, Microsoft Azure OpenAI, fal.ai, Photoroom) aktarılır. Apple bu veriler için "shared with third parties" sorusuna **Evet** işaretlenmeli; amaç yine yalnızca **App Functionality**. Uygulama içi rıza ekranı bu paylaşımdan önce açık onay alır (5.1.2(i)).
 
 ---
 
@@ -105,12 +117,14 @@ Gerekli boyutlar:
 - **6.5" iPhone (iPhone 11 Pro Max / 8 Plus):** 1242 × 2688 — zorunlu
 - iPad göndermiyorsun (`supportsTablet: false`) → iPad screenshot gerekmez.
 
-Çekilecek 5 ekran (TestFlight build'inden simulator veya cihazla):
+Çekilecek 5 ekran (YENİ build'den simulator veya cihazla):
 1. Upload ekranı
 2. Sahne seçimi — 4 sahne kartı
 3. Sonuç ekranı — üretilmiş profesyonel görsel
 4. Galeri
 5. Kredi mağazası — 3 paket
+
+Not: AI rıza ekranı (`AiDisclosureScreen`) ilk açılışta çıkar; screenshot çekmeden önce bir kez "Kabul Ediyorum" ile geç.
 
 En kolay yol: iPhone 16 Pro Max + iPhone 8 Plus simulator, `Cmd+S` ile kaydet.
 
@@ -129,6 +143,8 @@ Review notes hazır. Ürünler "Ready to Submit" olunca sürümle birlikte revie
 ## 6. Sürüm bilgileri (App Review)
 - **Sign-in gerekli** → App Review Information > Sign-In Required işaretle, doğrulanmış test hesabı ver.
   - Not: "Krediler test hesabına manuel yüklendi; IAP sandbox ile test edilebilir."
+- **Review Notes'a ekle (AI açıklaması için):**
+  > "On first launch the app shows a consent screen naming the third-party AI providers (OpenAI, Microsoft Azure OpenAI, fal.ai, Photoroom) that process uploaded product photos for background removal and scene generation. Photos are only sent after the user taps 'I Agree'. No personal identifiers (name, email, payment) are sent to these providers. See Privacy Policy → 'Third-party AI processing'."
 - **Content Rights:** "No"
 - **Age Rating:** anket → muhtemelen 4+
 - **Kategori:** Primary = Photo & Video, Secondary = Business
