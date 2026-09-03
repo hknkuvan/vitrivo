@@ -9,6 +9,32 @@ export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'https://vitrivo-api.o
 export const TOKEN_KEY = 'vitrivo.access-token';
 export const ACTIVE_JOB_KEY = 'vitrivo.active-job';
 export const AI_CONSENT_KEY = 'vitrivo.ai-consent-v1';
+export const ONBOARDING_KEY = 'vitrivo.onboarding-v1';
+
+/** Photoroom tarzı ilk açılış anketi — yanıtlar yalnızca cihazda tutulur. */
+export const ONBOARDING_STEPS: { key: string; question: string; options: string[] }[] = [
+  {
+    key: 'source',
+    question: l('Vitrivo’yu nereden duydunuz?', 'Where did you hear about Vitrivo?'),
+    options: [
+      l('Kulaktan kulağa', 'Word of mouth'),
+      l('ChatGPT (veya YZ araçları)', 'ChatGPT (or AI tools)'),
+      l('Biri benimle bir bağlantı paylaştı', 'Someone shared a link with me'),
+      l('App Store', 'App Store'),
+      l('Google araması', 'Google search'),
+      l('Sosyal medya', 'Social media'),
+    ],
+  },
+  {
+    key: 'selling',
+    question: l('Çevrim içi olarak fiziksel ürün satıyor musunuz?', 'Do you sell physical products online?'),
+    options: [
+      l('Evet, bu benim ana işim', 'Yes, it is my main business'),
+      l('Evet, ara sıra ek iş olarak', 'Yes, occasionally as a side gig'),
+      l('Hayır, çevrim içi ürün satmıyorum', 'No, I don’t sell online'),
+    ],
+  },
+];
 /** Görsellerin işlenmek üzere paylaşıldığı üçüncü taraf servisler (App Store 5.1.2(i) açıklaması). */
 export const AI_PROVIDERS = ['OpenAI', 'Microsoft Azure OpenAI', 'fal.ai', 'Photoroom'] as const;
 export const API_HOST = API_URL.replace(/^https?:\/\//, '').split(':')[0];

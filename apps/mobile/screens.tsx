@@ -13,9 +13,9 @@ import { appLanguage, formatLocalDate, l } from './localization';
 import { palette, radius, space } from './theme';
 import { s } from './legacyStyles';
 import { Shell, TopBar, BottomNav, showError } from './legacyUi';
-import { Button, Card, EmptyState, Field, ListRow, PlanCard, ScanLine, SectionGroup, T } from './ui';
+import { Button, Card, EmptyState, Field, ListRow, Option, PlanCard, ProgressBar, ScanLine, SectionGroup, T } from './ui';
 import {
-  API_URL, AI_PROVIDERS, GOOGLE_SIGN_IN_ENABLED, CREDIT_PRODUCT_IDS, CREDIT_AMOUNTS, scenes,
+  API_URL, AI_PROVIDERS, GOOGLE_SIGN_IN_ENABLED, CREDIT_PRODUCT_IDS, CREDIT_AMOUNTS, ONBOARDING_STEPS, scenes,
   requestJSON, requestSocialCredential,
 } from './lib';
 import type {
@@ -99,6 +99,63 @@ export function AiDisclosureScreen({ onAccept, onDecline }: { onAccept: () => vo
     <View style={{ paddingHorizontal: space.xl, paddingTop: space.md, paddingBottom: space.lg, gap: space.sm }}>
       <Button variant="primary" title={l('Kabul Ediyorum ve Devam Et', 'I Agree & Continue')} onPress={onAccept} />
       <Button variant="plain" title={l('Vazgeç', 'Not Now')} onPress={onDecline} />
+    </View>
+  </SafeAreaView>;
+}
+
+/**
+ * Photoroom tarzı ilk açılış anketi + "bir fotoğraftan başla" adımı.
+ * Yalnızca ilk kez gösterilir; yanıtlar cihazda tutulur, backend'e gönderilmez.
+ */
+export function OnboardingScreen({ onComplete }: { onComplete: (answers: Record<string, string>, startWithPhoto: boolean) => void }) {
+  const [step, setStep] = useState(0);
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const total = ONBOARDING_STEPS.length + 1;
+  const isPhotoStep = step === ONBOARDING_STEPS.length;
+  const current = ONBOARDING_STEPS[step];
+
+  function choose(option: string) {
+    setAnswers((prev) => ({ ...prev, [current!.key]: option }));
+    setStep((s) => s + 1);
+  }
+
+  return <SafeAreaView style={{ flex: 1, backgroundColor: palette.bg }}><StatusBar style="dark" />
+    <View style={{ flex: 1, paddingHorizontal: space.xl }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 40, marginTop: space.sm }}>
+        {step > 0 ? (
+          <Pressable onPress={() => setStep((s) => s - 1)} hitSlop={10} accessibilityRole="button" accessibilityLabel={l('Geri', 'Back')}>
+            <Feather name="chevron-left" size={24} color={palette.ink} />
+          </Pressable>
+        ) : <View style={{ width: 24 }} />}
+      </View>
+      <ProgressBar value={(step + 1) / total} />
+
+      {isPhotoStep ? (
+        <View style={{ flex: 1 }}>
+          <T variant="display">{l('Bir fotoğraftan başla', 'Start from a photo')}</T>
+          <T variant="body" color={palette.inkMuted} style={{ marginTop: space.sm }}>
+            {l('Ürün fotoğrafınızın arka planını saniyeler içinde temizleyin.', 'Clean up your product photo background in seconds.')}
+          </T>
+          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.md }}>
+            <View style={{ width: 132, height: 132, borderRadius: radius.lg, backgroundColor: palette.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
+              <Feather name="image" size={44} color={palette.accent} />
+            </View>
+          </View>
+          <View style={{ gap: space.sm, paddingBottom: space.xl }}>
+            <Button variant="primary" icon="camera" title={l('Bir fotoğraf seç', 'Choose a photo')} onPress={() => onComplete(answers, true)} />
+            <Button variant="plain" title={l('Şimdilik geç', 'Skip for now')} onPress={() => onComplete(answers, false)} />
+          </View>
+        </View>
+      ) : current ? (
+        <ScrollView contentContainerStyle={{ paddingBottom: space.xxl }} showsVerticalScrollIndicator={false}>
+          <T variant="display" style={{ marginTop: space.lg, marginBottom: space.xl }}>{current.question}</T>
+          <View style={{ gap: space.sm }}>
+            {current.options.map((option) => (
+              <Option key={option} label={option} selected={answers[current.key] === option} onPress={() => choose(option)} />
+            ))}
+          </View>
+        </ScrollView>
+      ) : null}
     </View>
   </SafeAreaView>;
 }

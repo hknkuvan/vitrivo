@@ -15,12 +15,12 @@ import { C, s } from './legacyStyles';
 import { Shell, BottomNav, showError } from './legacyUi';
 import { Button, Card, Field, IconButton, ScreenHeader, T, ToolTile } from './ui';
 import {
-  API_URL, API_HOST, TOKEN_KEY, ACTIVE_JOB_KEY, AI_CONSENT_KEY, GOOGLE_SIGN_IN_ENABLED, SCREEN_DEPTH,
+  API_URL, API_HOST, TOKEN_KEY, ACTIVE_JOB_KEY, AI_CONSENT_KEY, ONBOARDING_KEY, GOOGLE_SIGN_IN_ENABLED, SCREEN_DEPTH,
   qualityIssueMessage, angleLabels, scanRoles, categories, CREDIT_PRODUCT_IDS, CREDIT_AMOUNTS, scenes,
   requestJSON, requestSocialCredential,
 } from './lib';
 import {
-  LaunchScreen, ScreenTransition, StaggerItem, RevealImage,
+  LaunchScreen, ScreenTransition, StaggerItem, RevealImage, OnboardingScreen,
   AuthScreen, AccountScreen, GalleryScreen, CreditStoreScreen, Processing, AiDisclosureScreen,
 } from './screens';
 import type {
@@ -46,6 +46,7 @@ function VitrivoApp() {
   const [authReturnScreen, setAuthReturnScreen] = useState<Screen>('upload');
   const [sessionReady, setSessionReady] = useState(false);
   const [aiConsent, setAiConsent] = useState(false);
+  const [onboardingDone, setOnboardingDone] = useState<boolean | null>(null);
   const [aiConsentPrompt, setAiConsentPrompt] = useState(false);
   const pendingAiAction = useRef<(() => void) | null>(null);
   const [userEmail, setUserEmail] = useState('');
@@ -108,6 +109,16 @@ function VitrivoApp() {
   }, []);
 
   useEffect(() => {
+    void SecureStore.getItemAsync(ONBOARDING_KEY).then((value) => setOnboardingDone(value === '1')).catch(() => setOnboardingDone(true));
+  }, []);
+
+  async function completeOnboarding(_answers: Record<string, string>, startWithPhoto: boolean) {
+    try { await SecureStore.setItemAsync(ONBOARDING_KEY, '1'); } catch { /* yerel olarak yine de devam et */ }
+    setOnboardingDone(true);
+    if (startWithPhoto) withAiConsent(chooseImageSource);
+  }
+
+  useEffect(() => {
     if (!token && incomingAppUrl && /(?:verify-email|reset-password)/.test(incomingAppUrl)) {
       setAuthReturnScreen('upload');
       setShowAuth(true);
@@ -126,6 +137,8 @@ function VitrivoApp() {
 
   if (!sessionReady) return null;
   if (launchVisible) return <LaunchScreen onFinished={() => setLaunchVisible(false)} />;
+  if (onboardingDone === null) return null;
+  if (!onboardingDone) return <ScreenTransition key="onboarding" direction={1}><OnboardingScreen onComplete={completeOnboarding} /></ScreenTransition>;
 
   async function completeAuthentication(accessToken: string, fallbackEmail?: string) {
     await SecureStore.setItemAsync(TOKEN_KEY, accessToken, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
