@@ -36,7 +36,7 @@ export function LaunchScreen({ onFinished }: { onFinished: () => void }) {
       Animated.timing(exit, { toValue: 0, duration: 300, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }),
     ]).start(({ finished }) => { if (finished) onFinished(); });
   }, [exit, onFinished, opacity, scale]);
-  return <Animated.View style={[s.launch, { opacity: exit }]}><StatusBar style="dark" /><Animated.View style={[s.launchBrand, { opacity, transform: [{ scale }] }]}><Image source={require('./assets/splash-icon.png')} style={s.launchMark} /><Text style={s.launchWordmark}>VITRIVO</Text><Text style={s.launchTagline}>{l('Satışa hazır ürün görselleri', 'Sales-ready product images')}</Text></Animated.View></Animated.View>;
+  return <Animated.View style={[s.launch, { opacity: exit }]}><StatusBar style="light" /><Animated.View style={[s.launchBrand, { opacity, transform: [{ scale }] }]}><Image source={require('./assets/splash-icon.png')} style={s.launchMark} /><Text style={s.launchWordmark}>VITRIVO</Text><Text style={s.launchTagline}>{l('Satışa hazır ürün görselleri', 'Sales-ready product images')}</Text></Animated.View></Animated.View>;
 }
 
 export function ScreenTransition({ children, direction = 1 }: PropsWithChildren<{ direction?: 1 | -1 }>) {
