@@ -22,8 +22,6 @@ export class BackgroundRemovalError extends Error {
 }
 
 export class BackgroundRemovalService {
-  private localAiSession?: Promise<ort.InferenceSession>;
-
   constructor(
     private readonly config: AppConfig,
     private readonly fetchImpl: typeof fetch = fetch
@@ -86,15 +84,16 @@ export class BackgroundRemovalService {
 
     let session: ort.InferenceSession;
     try {
-      this.localAiSession ??= ort.InferenceSession.create(this.config.LOCAL_BG_MODEL_PATH, {
+      // Do not cache the ONNX session on Render Free. Its native model/activation
+      // memory is outside V8's heap and a cached session keeps the process above
+      // the 512 MB instance limit long after the request has completed.
+      session = await ort.InferenceSession.create(this.config.LOCAL_BG_MODEL_PATH, {
         executionProviders: ["cpu"],
         graphOptimizationLevel: "all",
         intraOpNumThreads: 1,
         interOpNumThreads: 1
       });
-      session = await this.localAiSession;
     } catch (error) {
-      this.localAiSession = undefined;
       throw new BackgroundRemovalError(
         `Yerel arka plan AI modeli başlatılamadı${error instanceof Error ? `: ${error.message}` : "."}`,
         503,
@@ -104,35 +103,44 @@ export class BackgroundRemovalService {
 
     const inputName = session.inputNames[0];
     const outputName = session.outputNames[0];
-    if (!inputName || !outputName) throw new BackgroundRemovalError("Yerel AI modeli geçersiz.", 503, "INVALID_PROVIDER_OUTPUT");
-    let prediction: ort.Tensor;
+    if (!inputName || !outputName) {
+      await session.release();
+      throw new BackgroundRemovalError("Yerel AI modeli geçersiz.", 503, "INVALID_PROVIDER_OUTPUT");
+    }
+    const inputTensor = new ort.Tensor("float32", tensorData, [1, 3, 320, 320]);
+    let prediction: ort.Tensor | undefined;
+    const mask = Buffer.alloc(320 * 320);
     try {
-      const outputs = await session.run({ [inputName]: new ort.Tensor("float32", tensorData, [1, 3, 320, 320]) });
+      const outputs = await session.run({ [inputName]: inputTensor });
       prediction = outputs[outputName] as ort.Tensor;
+      const values = prediction.data as Float32Array;
+      if (values.length < 320 * 320) throw new Error("Yerel AI maskesi geçersiz.");
+      let minimum = Number.POSITIVE_INFINITY;
+      let maximum = Number.NEGATIVE_INFINITY;
+      for (let index = 0; index < 320 * 320; index += 1) {
+        minimum = Math.min(minimum, values[index]!);
+        maximum = Math.max(maximum, values[index]!);
+      }
+      const range = Math.max(maximum - minimum, 1e-6);
+      for (let index = 0; index < mask.length; index += 1) {
+        const raw = (values[index]! - minimum) / range;
+        const normalized = Math.max(0, Math.min(1, (raw - 0.035) / 0.93));
+        // Soft edges remain natural while weak background noise is suppressed.
+        const refined = normalized * normalized * (3 - (2 * normalized));
+        mask[index] = Math.round(refined * 255);
+      }
     } catch (error) {
       throw new BackgroundRemovalError(
         `Yerel arka plan AI işlemi tamamlanamadı${error instanceof Error ? `: ${error.message}` : "."}`,
         502,
         "BACKGROUND_REMOVAL_FAILED"
       );
-    }
-
-    const values = prediction.data as Float32Array;
-    if (values.length < 320 * 320) throw new BackgroundRemovalError("Yerel AI maskesi geçersiz.", 502, "INVALID_PROVIDER_OUTPUT");
-    let minimum = Number.POSITIVE_INFINITY;
-    let maximum = Number.NEGATIVE_INFINITY;
-    for (let index = 0; index < 320 * 320; index += 1) {
-      minimum = Math.min(minimum, values[index]!);
-      maximum = Math.max(maximum, values[index]!);
-    }
-    const range = Math.max(maximum - minimum, 1e-6);
-    const mask = Buffer.alloc(320 * 320);
-    for (let index = 0; index < mask.length; index += 1) {
-      const raw = (values[index]! - minimum) / range;
-      const normalized = Math.max(0, Math.min(1, (raw - 0.035) / 0.93));
-      // Soft edges remain natural while weak background noise is suppressed.
-      const refined = normalized * normalized * (3 - (2 * normalized));
-      mask[index] = Math.round(refined * 255);
+    } finally {
+      prediction?.dispose();
+      inputTensor.dispose();
+      // Release before decoding the high-resolution source. This prevents ONNX
+      // activations and the 2048 px Sharp buffers from coexisting in native RAM.
+      await session.release().catch((error) => console.error("ONNX oturumu serbest bırakılamadı:", error));
     }
     retainPrimaryForeground(mask, 320, 320);
 
