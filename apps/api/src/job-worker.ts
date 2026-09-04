@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { CompositionStrategy, ImageJob } from "./domain.js";
+import { parseVisualizationProcessingMode, type CompositionStrategy, type ImageJob } from "./domain.js";
 import type { ImageService } from "./services/image-service.js";
 import type { Store } from "./store.js";
 
@@ -61,6 +61,26 @@ export class ImageJobWorker {
           processingMode: result.mode,
           qualityNotice: result.qualityNotice,
           freeCorrectionSuggested: result.freeCorrectionSuggested,
+          status: "completed",
+          error: undefined,
+          updatedAt: new Date().toISOString()
+        });
+        return;
+      }
+
+      const visualization = parseVisualizationProcessingMode(job.processingMode);
+      if (visualization) {
+        const contextObjectKey = job.referenceObjectKeys?.[0];
+        if (!contextObjectKey) throw new Error("Yerleştirme fotoğrafı bulunamadı.");
+        const result = await this.images.visualize(job.objectKey, contextObjectKey, visualization.mode, visualization.subtype, job.userId);
+        if ((await this.store.getJob(job.id))?.cancellationRequested) {
+          await this.images.delete(result.objectKey);
+          return void await this.cancel(job);
+        }
+        await this.store.registerObject(result.objectKey, job.userId);
+        await this.store.saveJob({
+          ...job,
+          resultObjectKey: result.objectKey,
           status: "completed",
           error: undefined,
           updatedAt: new Date().toISOString()

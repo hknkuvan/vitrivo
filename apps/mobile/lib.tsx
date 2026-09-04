@@ -41,8 +41,8 @@ export const API_HOST = API_URL.replace(/^https?:\/\//, '').split(':')[0];
 export const GOOGLE_SIGN_IN_ENABLED = Boolean(process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID && process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID);
 
 
-export type Screen = 'upload' | 'scan' | 'scan-review' | 'package' | 'scene' | 'perspective' | 'processing' | 'result' | 'account' | 'credits' | 'gallery';
-export const SCREEN_DEPTH: Record<Screen, number> = { upload: 0, scan: 1, 'scan-review': 2, package: 3, scene: 4, perspective: 5, processing: 6, result: 7, gallery: 1, account: 1, credits: 2 };
+export type Screen = 'upload' | 'visualize' | 'scan' | 'scan-review' | 'package' | 'scene' | 'perspective' | 'processing' | 'result' | 'account' | 'credits' | 'gallery';
+export const SCREEN_DEPTH: Record<Screen, number> = { upload: 0, visualize: 1, scan: 1, 'scan-review': 2, package: 3, scene: 4, perspective: 5, processing: 6, result: 7, gallery: 1, account: 1, credits: 2 };
 export type AuthMode = 'login' | 'signup' | 'verify' | 'forgot' | 'reset';
 export type SocialProvider = 'apple' | 'google';
 export type AuthProfile = { id: string; email: string; has_password: boolean; providers: SocialProvider[] };
@@ -52,9 +52,12 @@ export type QualityReport = { grade: 'good' | 'usable' | 'retake'; score: number
 export type PerspectivePoint = { x: number; y: number };
 export type ProductRenderMode = 'hybrid' | 'perspective';
 export type AngleVariant = 'three_quarter_left' | 'high_angle' | 'close_up';
+export type VisualizationMode = 'clothing' | 'jewelry' | 'home' | 'vehicle';
+export type VisualizationSubtype = 'top' | 'bottom' | 'dress' | 'outerwear' | 'earring' | 'necklace' | 'bracelet' | 'ring' | 'seating' | 'table' | 'lighting' | 'rug' | 'wall_art' | 'decor' | 'car' | 'motorcycle' | 'bicycle' | 'other';
+export type VisualizationOption = { id: VisualizationMode; title: string; description: string; icon: FeatherIconName; itemLabel: string; contextLabel: string; contextHint: string; subtypes: { id: VisualizationSubtype; label: string }[] };
 export type Scene = { id: 'white_studio' | 'wood_table' | 'lifestyle_indoor' | 'outdoor'; title: string; description: string; image: ImageSourcePropType };
-export type JobStatus = { id: string; status: 'pending' | 'processing' | 'completed' | 'failed' | 'cancelled'; bg_removed_object_key?: string; final_url?: string; result_object_key?: string; free_correction_suggested?: boolean; processing_mode?: 'fal-birefnet' | 'photoroom' | 'local-ai' | 'local-basic' | 'hybrid' | 'openai' | 'local'; error?: string };
-export type ActiveJob = { stage: 'remove' | 'compose'; jobId: string; sceneId: Scene['id']; renderMode?: ProductRenderMode; referenceObjectKeys?: string[] };
+export type JobStatus = { id: string; status: 'pending' | 'processing' | 'completed' | 'failed' | 'cancelled'; bg_removed_object_key?: string; final_url?: string; context_url?: string; result_object_key?: string; free_correction_suggested?: boolean; processing_mode?: string; error?: string };
+export type ActiveJob = { stage: 'remove' | 'compose' | 'visualize'; jobId: string; sceneId?: Scene['id']; renderMode?: ProductRenderMode; referenceObjectKeys?: string[]; visualizationMode?: VisualizationMode; visualizationSubtype?: VisualizationSubtype };
 export type ProductCategory = 'auto' | 'fashion' | 'cosmetics' | 'food' | 'jewelry' | 'home' | 'vehicle' | 'other';
 export type PackageKind = 'quick_listing' | 'pro_reshoot' | 'complete_listing';
 export type UploadedScanImage = PickedImage & { objectKey: string; quality: QualityReport };
@@ -80,6 +83,12 @@ export function qualityIssueMessage(issue: QualityIssue) {
 export const angleLabels: Record<AngleVariant, string> = { three_quarter_left: l('Sol 3/4 Açı', 'Left 3/4 Angle'), high_angle: l('Üstten Açı', 'High Angle'), close_up: l('Yakın Çekim', 'Close-up') };
 export const scanRoles = [l('Ön görünüş', 'Front view'), l('45° açı', '45° angle'), l('Logo / detay', 'Logo / detail')];
 export const categories: { id: ProductCategory; label: string }[] = [{ id: 'auto', label: l('Otomatik', 'Auto') }, { id: 'fashion', label: l('Moda', 'Fashion') }, { id: 'cosmetics', label: l('Kozmetik', 'Cosmetics') }, { id: 'food', label: l('Gıda', 'Food') }, { id: 'jewelry', label: l('Takı', 'Jewelry') }, { id: 'home', label: l('Ev & Yaşam', 'Home & Living') }, { id: 'vehicle', label: l('Araç', 'Vehicle') }, { id: 'other', label: l('Diğer', 'Other') }];
+export const visualizationOptions: VisualizationOption[] = [
+  { id: 'clothing', icon: 'user', title: l('Kıyafet Deneme', 'Clothing Try-On'), description: l('Beğendiğiniz kıyafeti kendi üzerinizde görün.', 'See a garment realistically on yourself.'), itemLabel: l('Kıyafet fotoğrafı', 'Garment photo'), contextLabel: l('Kendi fotoğrafınız', 'Your photo'), contextHint: l('Yüzünüz ve giyilecek bölge net, vücudunuz karşıdan görünsün.', 'Face the camera with your face and target body area clearly visible.'), subtypes: [{ id: 'top', label: l('Üst', 'Top') }, { id: 'bottom', label: l('Alt', 'Bottom') }, { id: 'dress', label: l('Elbise', 'Dress') }, { id: 'outerwear', label: l('Dış giyim', 'Outerwear') }] },
+  { id: 'jewelry', icon: 'circle', title: l('Takı Deneme', 'Jewelry Try-On'), description: l('Takıyı doğru ölçü ve bölgede üzerinizde görün.', 'Preview jewelry on the correct body area.'), itemLabel: l('Takı fotoğrafı', 'Jewelry photo'), contextLabel: l('Takılacak bölge', 'Target body area'), contextHint: l('Kulak, boyun, bilek veya el yakın ve net görünsün.', 'Show the ear, neck, wrist, or hand clearly and close-up.'), subtypes: [{ id: 'earring', label: l('Küpe', 'Earring') }, { id: 'necklace', label: l('Kolye', 'Necklace') }, { id: 'bracelet', label: l('Bileklik', 'Bracelet') }, { id: 'ring', label: l('Yüzük', 'Ring') }] },
+  { id: 'home', icon: 'home', title: l('Ev & Yaşam', 'Home & Living'), description: l('Mobilya ve aksesuarı gerçek odanızda görün.', 'Place furniture and decor in your real room.'), itemLabel: l('Ürün fotoğrafı', 'Item photo'), contextLabel: l('Oda / yer fotoğrafı', 'Room / space photo'), contextHint: l('Yerleştirilecek boş alanı geniş açıyla ve iyi ışıkta çekin.', 'Photograph the available space in good light with a wide view.'), subtypes: [{ id: 'seating', label: l('Koltuk / sandalye', 'Seating') }, { id: 'table', label: l('Masa', 'Table') }, { id: 'lighting', label: l('Aydınlatma', 'Lighting') }, { id: 'rug', label: l('Halı', 'Rug') }, { id: 'wall_art', label: l('Duvar ürünü', 'Wall art') }, { id: 'decor', label: l('Aksesuar', 'Decor') }] },
+  { id: 'vehicle', icon: 'truck', title: l('Araç', 'Vehicle'), description: l('Aracınızı seçtiğiniz gerçek mekâna yerleştirin.', 'Place your vehicle in a real destination.'), itemLabel: l('Araç fotoğrafı', 'Vehicle photo'), contextLabel: l('Mekân fotoğrafı', 'Destination photo'), contextHint: l('Aracın duracağı zemin ve çevre tamamen görünür olsun.', 'Keep the road or ground and surrounding scene fully visible.'), subtypes: [{ id: 'car', label: l('Otomobil', 'Car') }, { id: 'motorcycle', label: l('Motosiklet', 'Motorcycle') }, { id: 'bicycle', label: l('Bisiklet', 'Bicycle') }, { id: 'other', label: l('Diğer', 'Other') }] },
+];
 export const CREDIT_PRODUCT_IDS = ['com.hakankuvan.vitrivo.credits.10', 'com.hakankuvan.vitrivo.credits.30', 'com.hakankuvan.vitrivo.credits.100'] as const;
 export const CREDIT_AMOUNTS: Record<(typeof CREDIT_PRODUCT_IDS)[number], number> = {
   'com.hakankuvan.vitrivo.credits.10': 10,

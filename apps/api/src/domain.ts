@@ -2,6 +2,27 @@ export const sceneIds = ["white_studio", "wood_table", "lifestyle_indoor", "outd
 export type SceneId = (typeof sceneIds)[number];
 export type CompositionStrategy = "hybrid" | "perspective";
 
+export const visualizationModes = ["clothing", "jewelry", "home", "vehicle"] as const;
+export type VisualizationMode = (typeof visualizationModes)[number];
+
+export const visualizationSubtypes = {
+  clothing: ["top", "bottom", "dress", "outerwear"],
+  jewelry: ["earring", "necklace", "bracelet", "ring"],
+  home: ["seating", "table", "lighting", "rug", "wall_art", "decor"],
+  vehicle: ["car", "motorcycle", "bicycle", "other"]
+} as const;
+
+export type VisualizationSubtype = (typeof visualizationSubtypes)[VisualizationMode][number];
+
+export function parseVisualizationProcessingMode(value?: string) {
+  const match = /^visualize:(clothing|jewelry|home|vehicle):([a-z_]+)$/.exec(value ?? "");
+  if (!match) return undefined;
+  const mode = match[1] as VisualizationMode;
+  const subtype = match[2] as VisualizationSubtype;
+  if (!(visualizationSubtypes[mode] as readonly string[]).includes(subtype)) return undefined;
+  return { mode, subtype };
+}
+
 export const angleVariants = ["three_quarter_left", "high_angle", "close_up"] as const;
 export type AngleVariant = (typeof angleVariants)[number];
 

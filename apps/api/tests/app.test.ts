@@ -190,6 +190,27 @@ describe("MVP API", () => {
     expect(credits.body.balance).toBe(3);
   });
 
+  it("gerçek hayatta gör işinde iki görselin sahipliğini doğrular ve yalnız geçerli istekte 3 kredi tüketir", async () => {
+    const isolated = createApp({ config: readConfig({ ...config, IMAGE_COMPOSITION_MODE: "openai", OPENAI_API_KEY: "test-key" }), startWorker: false });
+    const owner = await signupAndVerify(isolated.app, "visual-owner@example.com");
+    const user = await signupAndVerify(isolated.app, "visual-user@example.com");
+    const auth = { Authorization: `Bearer ${user.accessToken}` };
+    await request(isolated.app).post("/api/dev/credits").set(auth).send({ amount: 3 }).expect(200);
+    const image = await sharp({ create: { width: 80, height: 80, channels: 3, background: "#9a72df" } }).png().toBuffer();
+    const item = await request(isolated.app).post("/api/images/upload").set(auth).attach("image", image, "item.png");
+    const context = await request(isolated.app).post("/api/images/upload").set(auth).attach("image", image, "room.png");
+    const foreign = await request(isolated.app).post("/api/images/upload").set("Authorization", `Bearer ${owner.accessToken}`).attach("image", image, "foreign.png");
+
+    await request(isolated.app).post("/api/images/visualize").set(auth).send({ mode: "home", subtype: "seating", item_object_key: item.body.object_key, context_object_key: foreign.body.object_key }).expect(404);
+    expect((await request(isolated.app).get("/api/credits").set(auth)).body.balance).toBe(3);
+
+    const created = await request(isolated.app).post("/api/images/visualize").set(auth).send({ mode: "home", subtype: "seating", item_object_key: item.body.object_key, context_object_key: context.body.object_key }).expect(202);
+    expect(created.body.balance).toBe(0);
+    const job = await request(isolated.app).get(`/api/images/${created.body.job_id}`).set(auth).expect(200);
+    expect(job.body).toMatchObject({ kind: "compose", status: "pending", processing_mode: "visualize:home:seating", reference_count: 1 });
+    isolated.jobWorker.stop();
+  });
+
   it("görseli yükler, arka plan adımından geçirir ve yerel sahne üretir", async () => {
     await request(app).post("/api/dev/credits").set("Authorization", `Bearer ${token}`).send({ amount: 2 }).expect(200);
     const image = await sharp({ create: { width: 1000, height: 1000, channels: 4, background: "#ffffff" } })

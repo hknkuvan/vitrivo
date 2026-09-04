@@ -101,8 +101,8 @@ export function AiDisclosureScreen({ onAccept, onDecline }: { onAccept: () => vo
       <T variant="display">{l('Görselleriniz nasıl işlenir', 'How your images are processed')}</T>
       <T variant="body" color={palette.inkMuted} style={{ marginTop: space.sm }}>
         {l(
-          'Yüklediğiniz ürün fotoğrafları; arka plan temizleme, sahne oluşturma ve açıklama üretimi için sunucularımız üzerinden aşağıdaki üçüncü taraf yapay zekâ servislerine gönderilir:',
-          'The product photos you upload are sent through our servers to the following third-party AI services for background removal, scene generation, and copy writing:',
+          'Seçtiğiniz ürün, mekân ve isteğe bağlı kişi veya vücut bölgesi fotoğrafları; arka plan temizleme, sahne ve gerçekçi yerleştirme önizlemesi oluşturma için sunucularımız üzerinden aşağıdaki üçüncü taraf yapay zekâ servislerine gönderilir:',
+          'The product, location, and optional person or body-area photos you select are sent through our servers to the following third-party AI services for background removal, scene generation, and realistic placement previews:',
         )}
       </T>
       <View style={{ marginTop: space.md, marginBottom: space.lg, gap: space.sm }}>
@@ -556,5 +556,4 @@ export function Processing({ step, message, onCancel, imageUri }: { step: number
     </View>
   </SafeAreaView>;
 }
-
 

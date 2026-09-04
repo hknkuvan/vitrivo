@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import type { AppConfig } from "../config.js";
-import type { AngleVariant, CompositionStrategy, SceneId } from "../domain.js";
+import type { AngleVariant, CompositionStrategy, SceneId, VisualizationMode, VisualizationSubtype } from "../domain.js";
 import { BackgroundRemovalService } from "./background-removal-service.js";
 import { HybridCompositionService } from "./hybrid-composition-service.js";
 import { ImageQualityService } from "./image-quality-service.js";
@@ -130,6 +130,16 @@ export class ImageService {
     const hero = await this.storage.get(heroObjectKey);
     const generated = await this.sceneGeneration.generateAngleVariant(hero, sceneId, angleVariant);
     const outputKey = this.objectKey(userId, `${randomUUID()}-${sceneId}-${angleVariant}.png`);
+    await this.storage.put(outputKey, generated, "image/png");
+    return { objectKey: outputKey, mode: "openai" as const };
+  }
+
+  async visualize(itemObjectKey: string, contextObjectKey: string, mode: VisualizationMode, subtype: VisualizationSubtype, userId = "anonymous") {
+    // Fetch sequentially so two full-size R2 responses never peak in memory together.
+    const item = await this.storage.get(itemObjectKey);
+    const context = await this.storage.get(contextObjectKey);
+    const generated = await this.sceneGeneration.visualize(item, context, mode, subtype);
+    const outputKey = this.objectKey(userId, `${randomUUID()}-visualize-${mode}-${subtype}.png`);
     await this.storage.put(outputKey, generated, "image/png");
     return { objectKey: outputKey, mode: "openai" as const };
   }

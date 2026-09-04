@@ -40,6 +40,12 @@ const composeSchema = z.object({
   mode: z.enum(["hybrid", "perspective"]).default("hybrid"),
   reference_object_keys: z.array(z.string().min(1)).max(3).default([])
 });
+const visualizationSchema = z.discriminatedUnion("mode", [
+  z.object({ mode: z.literal("clothing"), subtype: z.enum(["top", "bottom", "dress", "outerwear"]), item_object_key: z.string().min(1), context_object_key: z.string().min(1) }),
+  z.object({ mode: z.literal("jewelry"), subtype: z.enum(["earring", "necklace", "bracelet", "ring"]), item_object_key: z.string().min(1), context_object_key: z.string().min(1) }),
+  z.object({ mode: z.literal("home"), subtype: z.enum(["seating", "table", "lighting", "rug", "wall_art", "decor"]), item_object_key: z.string().min(1), context_object_key: z.string().min(1) }),
+  z.object({ mode: z.literal("vehicle"), subtype: z.enum(["car", "motorcycle", "bicycle", "other"]), item_object_key: z.string().min(1), context_object_key: z.string().min(1) })
+]);
 const removeBgSchema = z.object({
   object_key: z.string().min(1),
   mode_hint: z.enum(["auto", "known-white"]).default("auto")
@@ -384,6 +390,39 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     response.status(202).json({ job_id: jobId, status: "pending", balance: await store.creditBalance(userId) });
   });
 
+  app.post("/api/images/visualize", requireAuth, async (request, response) => {
+    const input = visualizationSchema.parse(request.body);
+    const userId = (request as AuthenticatedRequest).userId;
+    const creditCost = 3;
+    if (!config.OPENAI_API_KEY) return response.status(503).json({ error: "Gerçek hayatta gör modu için görsel sağlayıcısı yapılandırılmamış.", code: "VISUALIZATION_PROVIDER_NOT_CONFIGURED" });
+    if (await dailyLimitReached(store, userId, config.AI_JOB_LIMIT_PER_DAY)) return response.status(429).json({ error: "Günlük yapay zekâ işlem sınırına ulaştınız.", code: "DAILY_AI_LIMIT" });
+    if ((await store.creditBalance(userId)) < creditCost) return response.status(402).json({ error: `Bu işlem için en az ${creditCost} kredi gerekiyor.`, code: "INSUFFICIENT_CREDITS" });
+    if (input.item_object_key === input.context_object_key) return response.status(400).json({ error: "Ürün ve yerleştirme için iki farklı fotoğraf gönderin." });
+    if (!(await store.ownsObject(input.item_object_key, userId))) return response.status(404).json({ error: "Ürün fotoğrafı bulunamadı." });
+    if (!(await store.ownsObject(input.context_object_key, userId))) return response.status(404).json({ error: "Yerleştirme fotoğrafı bulunamadı." });
+    if (!(await store.consumeCredits(userId, creditCost))) return response.status(402).json({ error: `Bu işlem için en az ${creditCost} kredi gerekiyor.`, code: "INSUFFICIENT_CREDITS" });
+    const jobId = randomUUID();
+    const now = new Date().toISOString();
+    await store.saveJob({
+      id: jobId,
+      userId,
+      objectKey: input.item_object_key,
+      referenceObjectKeys: [input.context_object_key],
+      kind: "compose",
+      status: "pending",
+      attempts: 0,
+      maxAttempts: 3,
+      cancellationRequested: false,
+      creditCost,
+      creditRefunded: false,
+      processingMode: `visualize:${input.mode}:${input.subtype}`,
+      createdAt: now,
+      updatedAt: now
+    });
+    if (workerEnabled) jobWorker.wake();
+    response.status(202).json({ job_id: jobId, status: "pending", balance: await store.creditBalance(userId) });
+  });
+
   app.post("/api/images/angle-variant", requireAuth, async (request, response) => {
     const input = angleVariantSchema.parse(request.body);
     const userId = (request as AuthenticatedRequest).userId;
@@ -414,11 +453,15 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     if (!job || job.userId !== userId) return response.status(404).json({ error: "Görsel işi bulunamadı." });
     const finalUrl = job.resultObjectKey ? await imageService.publicUrl(job.resultObjectKey) : job.finalUrl;
     const bgRemovedUrl = job.bgRemovedObjectKey ? await imageService.publicUrl(job.bgRemovedObjectKey) : undefined;
+    const contextUrl = job.processingMode?.startsWith("visualize:") && job.referenceObjectKeys?.[0]
+      ? await imageService.publicUrl(job.referenceObjectKeys[0])
+      : undefined;
     response.json({
       id: job.id, kind: job.kind, status: job.status, attempts: job.attempts, max_attempts: job.maxAttempts,
       scene_id: job.sceneId, angle: job.angleVariant, bg_removed_object_key: job.bgRemovedObjectKey, bg_removed_url: bgRemovedUrl,
       final_url: finalUrl, result_object_key: job.resultObjectKey, processing_mode: job.processingMode, quality_notice: job.qualityNotice,
       reference_count: job.referenceObjectKeys?.length ?? 0,
+      context_url: contextUrl,
       free_correction_suggested: job.freeCorrectionSuggested,
       cancellation_requested: job.cancellationRequested, credit_refunded: job.creditRefunded,
       error: job.error, created_at: job.createdAt, updated_at: job.updatedAt

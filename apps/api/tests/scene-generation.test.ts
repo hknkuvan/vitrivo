@@ -4,6 +4,29 @@ import { readConfig } from "../src/config.js";
 import { SceneGenerationService } from "../src/services/scene-generation-service.js";
 
 describe("SceneGenerationService", () => {
+  it("gerçek hayatta gör isteğinde bağlamı ilk, ürünü ikinci referans olarak yollar", async () => {
+    const generated = await sharp({ create: { width: 1024, height: 1024, channels: 3, background: "white" } }).png().toBuffer();
+    let capturedForm: FormData | undefined;
+    const fakeFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      capturedForm = init?.body as FormData;
+      return new Response(JSON.stringify({ data: [{ b64_json: generated.toString("base64") }] }), { status: 200 });
+    }) as typeof fetch;
+    const config = readConfig({ NODE_ENV: "test", OPENAI_API_KEY: "test-key", OPENAI_IMAGE_MODEL: "gpt-image-2", OPENAI_IMAGE_QUALITY: "medium" });
+    const item = await sharp({ create: { width: 300, height: 300, channels: 3, background: "#cc3355" } }).png().toBuffer();
+    const room = await sharp({ create: { width: 600, height: 400, channels: 3, background: "#dddddd" } }).png().toBuffer();
+
+    await new SceneGenerationService(config, fakeFetch).visualize(item, room, "home", "seating");
+
+    const images = capturedForm?.getAll("image[]") ?? [];
+    expect(images).toHaveLength(2);
+    expect((images[0] as File).name).toBe("base-context.jpg");
+    expect((images[1] as File).name).toBe("exact-item-reference.jpg");
+    expect(capturedForm?.get("quality")).toBe("medium");
+    expect(String(capturedForm?.get("prompt"))).toContain("first image is the real room");
+    expect(String(capturedForm?.get("prompt"))).toContain("exact furniture or home accessory");
+    expect(String(capturedForm?.get("prompt"))).toContain("selected category is seating");
+  });
+
   it("hibrit mod için ürünsüz arka planı düşük kalitede ister", async () => {
     const generated = await sharp({ create: { width: 1024, height: 1024, channels: 3, background: "#dfdfdf" } }).png().toBuffer();
     let capturedBody: Record<string, unknown> | undefined;

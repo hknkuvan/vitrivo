@@ -1,6 +1,6 @@
 import sharp from "sharp";
 import type { AppConfig } from "../config.js";
-import type { AngleVariant, SceneId } from "../domain.js";
+import type { AngleVariant, SceneId, VisualizationMode, VisualizationSubtype } from "../domain.js";
 
 export type CompositionMode = "hybrid" | "openai" | "local";
 type ImageAiProvider = "openai" | "azure-mai";
@@ -33,6 +33,29 @@ const angleVariantPrompts: Record<AngleVariant, string> = {
   three_quarter_left: "Rotate the camera to a restrained three-quarter view from the left side of the product, as if a photographer stepped a few degrees to the left. Keep the exact same lens height, distance, and framing tightness as the reference.",
   high_angle: "Rotate the camera to a gentle elevated three-quarter angle looking slightly down at the product, as if a photographer raised the camera a few centimeters. Do not switch to a full top-down flat-lay view.",
   close_up: "Move the camera closer for a tight detail shot that fills the frame with the product's material, texture, and craftsmanship, keeping the same viewing angle as the reference."
+};
+
+const visualizationPrompts: Record<VisualizationMode, string> = {
+  clothing: [
+    "Create a realistic virtual clothing try-on. The first image is the person and must remain the base photograph. The second image is the exact garment to be worn.",
+    "Replace only the garment region selected by its category. Preserve the person's face, identity, hair, skin, body shape, pose, hands, legs, background, camera, and all clothing outside that region.",
+    "Preserve the garment's exact cut, length, neckline, sleeves, fabric, color, pattern, seams, buttons, labels, logo, and visible text. Fit it with natural drape, folds, occlusion, and lighting. Do not slim, reshape, beautify, or change the person."
+  ].join(" "),
+  jewelry: [
+    "Create a realistic virtual jewelry try-on. The first image is the person's target body area and must remain the base photograph. The second image is the exact jewelry item.",
+    "Place exactly one copy on the anatomically correct anchor for its category, at physically believable scale and orientation. Preserve the person's identity, anatomy, skin texture, pose, clothing, and background.",
+    "Preserve the jewelry's exact geometry, metal color, stones, setting, engraving, logo, and proportions. Add only natural contact, occlusion, reflection, and shadow. Never alter fingers, ears, neck, wrist, or facial features."
+  ].join(" "),
+  home: [
+    "Create a realistic interior placement preview. The first image is the real room and must remain the base photograph. The second image is the exact furniture or home accessory to place.",
+    "Add exactly one copy in a plausible open location without redesigning the room or removing existing objects. Preserve walls, doors, windows, floor, architecture, camera position, and the product's exact shape, material, color, pattern, hardware, logo, and proportions.",
+    "Match floor plane, perspective, lens, physical scale, ambient light, contact shadow, reflections, occlusion, and depth of field. The item must be stable, usable, and not float or intersect nearby objects."
+  ].join(" "),
+  vehicle: [
+    "Create a realistic vehicle placement preview. The first image is the destination scene and must remain the base photograph. The second image is the exact vehicle to place.",
+    "Add exactly one vehicle on a plausible drivable ground area. Preserve the destination, camera, weather, and all unrelated objects. Preserve the vehicle's exact body style, paint, trim, wheels, lights, windows, accessories, badges, plate geometry, and model-defining proportions.",
+    "Match road plane, perspective, lens, physical scale, ambient light, tire contact, suspension stance, reflections, occlusion, and natural contact shadow. Do not redesign, tune, damage, duplicate, crop, or make the vehicle float."
+  ].join(" ")
 };
 
 export class SceneGenerationService {
@@ -189,6 +212,49 @@ export class SceneGenerationService {
     return this.readImage(response, provider, "generateAngleVariant");
   }
 
+  async visualize(itemImage: Buffer, contextImage: Buffer, mode: VisualizationMode, subtype: VisualizationSubtype) {
+    if (!this.config.OPENAI_API_KEY) {
+      throw new SceneGenerationError(
+        "Gerçek hayatta gör modu için OpenAI görsel sağlayıcısı yapılandırılmamış.",
+        503,
+        "VISUALIZATION_PROVIDER_NOT_CONFIGURED"
+      );
+    }
+
+    // Keep the context first: the image edit model treats it as the canvas to retain.
+    // Normalize sequentially to keep native Sharp memory below Render Free limits.
+    const context = await sharp(contextImage)
+      .rotate().resize(1024, 1024, { fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: 94, chromaSubsampling: "4:4:4" }).toBuffer();
+    const item = await sharp(itemImage)
+      .rotate().resize(1024, 1024, { fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: 94, chromaSubsampling: "4:4:4" }).toBuffer();
+
+    const prompt = [
+      visualizationPrompts[mode],
+      `The selected category is ${subtype.replaceAll("_", " ")}; obey that placement region precisely.`,
+      "Return one photorealistic finished photograph based on the first image, not a collage or comparison. The second image is reference material only and must not appear as a separate panel.",
+      "Do not add text, labels, arrows, borders, UI, watermarks, extra people, extra products, or duplicate subjects. If scale cannot be known exactly, choose the most conservative physically plausible scale."
+    ].join(" ");
+
+    const form = new FormData();
+    form.append("model", this.config.OPENAI_IMAGE_MODEL);
+    form.append("image[]", new Blob([new Uint8Array(context)], { type: "image/jpeg" }), "base-context.jpg");
+    form.append("image[]", new Blob([new Uint8Array(item)], { type: "image/jpeg" }), "exact-item-reference.jpg");
+    form.append("prompt", prompt);
+    form.append("quality", this.config.OPENAI_IMAGE_QUALITY);
+    form.append("size", "1024x1024");
+    form.append("output_format", "png");
+
+    const response = await this.request("https://api.openai.com/v1/images/edits", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${this.config.OPENAI_API_KEY}` },
+      body: form,
+      signal: AbortSignal.timeout(180_000)
+    });
+    return this.readImage(response, "openai", "visualize");
+  }
+
   private assertConfigured() {
     if (!this.hasConfiguredProvider()) {
       throw new SceneGenerationError(
@@ -233,7 +299,7 @@ export class SceneGenerationService {
     }
   }
 
-  private async readImage(response: Response, provider: ImageAiProvider, operation: "generate" | "generateBackground" | "generateAngleVariant") {
+  private async readImage(response: Response, provider: ImageAiProvider, operation: "generate" | "generateBackground" | "generateAngleVariant" | "visualize") {
     if (!response.ok) {
       const providerMessage = await extractProviderMessage(response);
       const authFailure = response.status === 401 || response.status === 403;
@@ -264,7 +330,7 @@ export class SceneGenerationService {
    * Lets us ground future quality/cost tradeoffs in real billing data instead of
    * scraped public pricing, which is inconsistent across sources.
    */
-  private logUsage(provider: ImageAiProvider, operation: "generate" | "generateBackground" | "generateAngleVariant", usage: Record<string, unknown> | undefined) {
+  private logUsage(provider: ImageAiProvider, operation: "generate" | "generateBackground" | "generateAngleVariant" | "visualize", usage: Record<string, unknown> | undefined) {
     const model = provider === "azure-mai" ? this.config.AZURE_MAI_DEPLOYMENT : this.config.OPENAI_IMAGE_MODEL;
     console.log(JSON.stringify({
       event: "image_ai_usage",
