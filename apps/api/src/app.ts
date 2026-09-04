@@ -287,7 +287,10 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     const ownership = await Promise.all(uniqueKeys.map((key) => store.ownsObject(key, userId)));
     if (ownership.some((owned) => !owned)) return response.status(404).json({ error: "Ürün fotoğraflarından biri bulunamadı." });
 
-    const reports = await Promise.all(uniqueKeys.map((key) => imageService.analyzeStoredObject(key)));
+    // Sıralı işlenir: 3 tam çözünürlük görseli aynı anda decode etmek düşük bellekli
+    // örneklerde (Render free tier) OOM'a ve dolayısıyla 502'ye yol açıyordu.
+    const reports = [];
+    for (const key of uniqueKeys) reports.push(await imageService.analyzeStoredObject(key));
     const averageQuality = Math.round(reports.reduce((sum, report) => sum + report.score, 0) / reports.length);
     const coverageScore = uniqueKeys.length === 3 ? 100 : uniqueKeys.length === 2 ? 72 : 42;
     const fidelityScore = Math.min(97, Math.round((averageQuality * 0.58) + (coverageScore * 0.42)));

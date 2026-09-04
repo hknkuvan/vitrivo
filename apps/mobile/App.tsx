@@ -286,7 +286,13 @@ function VitrivoApp() {
     if (!token || scanImages.length === 0) return;
     setBusy(l('Ürün referansları inceleniyor…', 'Analyzing product references…'));
     try {
-      const uploaded = uploadedScanImages.length === scanImages.length ? uploadedScanImages : await Promise.all(scanImages.map(uploadPickedImage));
+      // Fotoğraflar tek tek yüklenir: 3 tam çözünürlük görseli aynı anda işlemek
+      // sunucudaki düşük bellekli örneği (Render free tier) taşırıp 502'ye yol açıyordu.
+      let uploaded = uploadedScanImages;
+      if (uploaded.length !== scanImages.length) {
+        uploaded = [];
+        for (const item of scanImages) uploaded.push(await uploadPickedImage(item));
+      }
       setUploadedScanImages(uploaded);
       const report = await requestJSON<ScanReport>('/api/product-scans/analyze', { method: 'POST', body: JSON.stringify({ object_keys: uploaded.map((item) => item.objectKey), category, language: appLanguage }) }, token);
       setScanReport(report); setScreen('scan-review');
