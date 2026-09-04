@@ -3,7 +3,7 @@ import * as AppleAuthentication from 'expo-apple-authentication';
 import * as Linking from 'expo-linking';
 import { StatusBar } from 'expo-status-bar';
 import type { Product, Purchase } from 'expo-iap';
-import { useEffect, useRef, useState, type ComponentProps, type PropsWithChildren, type ReactNode } from 'react';
+import { Component, useEffect, useRef, useState, type ComponentProps, type ErrorInfo, type PropsWithChildren, type ReactNode } from 'react';
 import {
   ActivityIndicator, Alert, Animated, Easing, Image, KeyboardAvoidingView,
   Platform, Pressable, ScrollView, StyleSheet, Text, View,
@@ -29,22 +29,49 @@ export function LaunchScreen({ onFinished }: { onFinished: () => void }) {
   useEffect(() => {
     Animated.sequence([
       Animated.parallel([
-        Animated.timing(opacity, { toValue: 1, duration: 420, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
-        Animated.spring(scale, { toValue: 1, damping: 15, stiffness: 120, mass: .8, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 1, duration: 300, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+        Animated.spring(scale, { toValue: 1, damping: 15, stiffness: 140, mass: .8, useNativeDriver: true }),
       ]),
-      Animated.delay(520),
-      Animated.timing(exit, { toValue: 0, duration: 300, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }),
+      Animated.delay(220),
+      Animated.timing(exit, { toValue: 0, duration: 200, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }),
     ]).start(({ finished }) => { if (finished) onFinished(); });
   }, [exit, onFinished, opacity, scale]);
   return <Animated.View style={[s.launch, { opacity: exit }]}><StatusBar style="light" /><Animated.View style={[s.launchBrand, { opacity, transform: [{ scale }] }]}><Image source={require('./assets/splash-icon.png')} style={s.launchMark} /><Text style={s.launchWordmark}>VITRIVO</Text><Text style={s.launchTagline}>{l('Satışa hazır ürün görselleri', 'Sales-ready product images')}</Text></Animated.View></Animated.View>;
 }
 
+/**
+ * Uygulama genelinde render hatalarını yakalar — beyaz ekran çökmesi yerine
+ * kurtarma ekranı gösterir. App Store review sırasında beklenmeyen bir hata
+ * uygulamayı tümden kilitlemesin diye kök seviyede sarmalanır.
+ */
+export class ErrorBoundary extends Component<PropsWithChildren, { hasError: boolean }> {
+  state = { hasError: false };
+  static getDerivedStateFromError() { return { hasError: true }; }
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('Vitrivo render error:', error, info.componentStack);
+  }
+  render() {
+    if (!this.state.hasError) return this.props.children;
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: palette.bg, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.xl, gap: space.lg }}>
+        <StatusBar style="dark" />
+        <View style={{ width: 64, height: 64, borderRadius: radius.lg, backgroundColor: palette.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
+          <Feather name="alert-triangle" size={28} color={palette.accent} />
+        </View>
+        <T variant="title" center>{l('Bir şeyler ters gitti', 'Something went wrong')}</T>
+        <T variant="body" color={palette.inkMuted} center>{l('Beklenmeyen bir hata oluştu. Tekrar deneyin; sorun sürerse uygulamayı kapatıp yeniden açın.', 'An unexpected error occurred. Try again; if it persists, close and reopen the app.')}</T>
+        <Button variant="primary" title={l('Tekrar Dene', 'Try Again')} onPress={() => this.setState({ hasError: false })} />
+      </SafeAreaView>
+    );
+  }
+}
+
 export function ScreenTransition({ children, direction = 1 }: PropsWithChildren<{ direction?: 1 | -1 }>) {
   const progress = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    Animated.timing(progress, { toValue: 1, duration: 280, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+    Animated.timing(progress, { toValue: 1, duration: 200, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
   }, [progress]);
-  return <Animated.View style={[s.flex, { opacity: progress, transform: [{ translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [direction * 18, 0] }) }] }]}>{children}</Animated.View>;
+  return <Animated.View style={[s.flex, { opacity: progress, transform: [{ translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [direction * 10, 0] }) }] }]}>{children}</Animated.View>;
 }
 
 export function StaggerItem({ children, index = 0, style }: PropsWithChildren<{ index?: number; style?: ComponentProps<typeof Animated.View>['style'] }>) {

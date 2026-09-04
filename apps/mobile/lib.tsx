@@ -95,7 +95,17 @@ export const scenes: Scene[] = [
 ];
 
 export async function requestJSON<T>(path: string, options: RequestInit = {}, token?: string): Promise<T> {
-  const response = await fetch(`${API_URL}${path}`, { ...options, headers: { Accept: 'application/json', ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...options.headers } });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 45000);
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, { ...options, signal: controller.signal, headers: { Accept: 'application/json', ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...options.headers } });
+  } catch {
+    if (controller.signal.aborted) throw new Error(l('Sunucu şu an yanıt vermiyor. Sunucu uykudan uyanıyor olabilir; birkaç saniye sonra tekrar deneyin.', 'The server is taking too long to respond. It may be waking from sleep — please try again in a few seconds.'));
+    throw new Error(l('Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.', 'Could not reach the server. Check your connection and try again.'));
+  } finally {
+    clearTimeout(timer);
+  }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error ?? l(`Sunucu hatası (${response.status})`, `Server error (${response.status})`));
   return data as T;

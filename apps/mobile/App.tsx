@@ -20,7 +20,7 @@ import {
   requestJSON, requestSocialCredential,
 } from './lib';
 import {
-  LaunchScreen, ScreenTransition, StaggerItem, RevealImage, OnboardingScreen,
+  LaunchScreen, ScreenTransition, StaggerItem, RevealImage, OnboardingScreen, ErrorBoundary,
   AuthScreen, AccountScreen, GalleryScreen, CreditStoreScreen, Processing, AiDisclosureScreen,
 } from './screens';
 import type {
@@ -30,10 +30,10 @@ import type {
 } from './lib';
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
-SplashScreen.setOptions({ duration: 520, fade: true });
+SplashScreen.setOptions({ duration: 300, fade: true });
 
 export default function App() {
-  return <SafeAreaProvider><VitrivoApp /></SafeAreaProvider>;
+  return <SafeAreaProvider><ErrorBoundary><VitrivoApp /></ErrorBoundary></SafeAreaProvider>;
 }
 
 function VitrivoApp() {
@@ -44,7 +44,6 @@ function VitrivoApp() {
   const [token, setToken] = useState<string | null>(null);
   const [showAuth, setShowAuth] = useState(false);
   const [authReturnScreen, setAuthReturnScreen] = useState<Screen>('upload');
-  const [sessionReady, setSessionReady] = useState(false);
   const [aiConsent, setAiConsent] = useState(false);
   const [onboardingDone, setOnboardingDone] = useState<boolean | null>(null);
   const [aiConsentPrompt, setAiConsentPrompt] = useState(false);
@@ -98,8 +97,6 @@ function VitrivoApp() {
         void resumeActiveJob(savedToken);
       } catch {
         await SecureStore.deleteItemAsync(TOKEN_KEY);
-      } finally {
-        setSessionReady(true);
       }
     })();
   }, []);
@@ -131,13 +128,12 @@ function VitrivoApp() {
 
   const transitionDirection = SCREEN_DEPTH[screen] >= SCREEN_DEPTH[previousScreen.current] ? 1 : -1;
   useEffect(() => { previousScreen.current = screen; }, [screen]);
-  useEffect(() => {
-    if (sessionReady) void SplashScreen.hideAsync().catch(() => undefined);
-  }, [sessionReady]);
+  useEffect(() => { void SplashScreen.hideAsync().catch(() => undefined); }, []);
+  // Render (Free) sunucusu boştayken uykuya dalıyor; açılış animasyonu boyunca
+  // sıcak tut ki kullanıcının ilk gerçek isteği cold start'a denk gelmesin.
+  useEffect(() => { void fetch(`${API_URL}/health`).catch(() => undefined); }, []);
 
-  if (!sessionReady) return null;
-  if (launchVisible) return <LaunchScreen onFinished={() => setLaunchVisible(false)} />;
-  if (onboardingDone === null) return null;
+  if (launchVisible || onboardingDone === null) return <LaunchScreen onFinished={() => setLaunchVisible(false)} />;
   if (!onboardingDone) return <ScreenTransition key="onboarding" direction={1}><OnboardingScreen onComplete={completeOnboarding} /></ScreenTransition>;
 
   async function completeAuthentication(accessToken: string, fallbackEmail?: string) {
@@ -886,29 +882,39 @@ function VitrivoApp() {
             ]).map((m) => {
               const on = renderMode === m.mode;
               return (
-                <Pressable key={m.mode} onPress={() => setRenderMode(m.mode)} style={{ borderRadius: radius.md, padding: space.lg, marginBottom: space.sm, backgroundColor: on ? palette.accentSoft : palette.fill, borderWidth: on ? 1.5 : 0, borderColor: palette.accent }}>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: space.md }}>
-                    <T variant="headline" style={{ flex: 1 }}>{m.title}</T>
-                    <T variant="caption" color={palette.accent}>{m.price}</T>
+                <Pressable key={m.mode} onPress={() => setRenderMode(m.mode)} style={{ borderRadius: radius.md, padding: space.lg, marginBottom: space.sm, flexDirection: 'row', alignItems: 'flex-start', gap: space.md, backgroundColor: on ? palette.accentSoft : palette.surface, borderWidth: on ? 1.5 : 1, borderColor: on ? palette.accent : palette.hairline }}>
+                  <Feather name={on ? 'check-circle' : 'circle'} size={20} color={on ? palette.accent : palette.inkFaint} style={{ marginTop: 2 }} />
+                  <View style={{ flex: 1 }}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: space.md }}>
+                      <T variant="headline" style={{ flex: 1 }}>{m.title}</T>
+                      <T variant="caption" color={palette.accent}>{m.price}</T>
+                    </View>
+                    <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.xs }}>{m.text}</T>
                   </View>
-                  <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.xs }}>{m.text}</T>
                 </Pressable>
               );
             })}
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.md, paddingVertical: space.md }}>
+            <T variant="caption" color={palette.inkMuted} style={{ marginTop: space.md, marginBottom: space.sm }}>{l('SAHNE', 'SCENE')}</T>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.md }}>
               {scenes.map((item) => {
                 const on = scene.id === item.id;
                 return (
-                  <Pressable key={item.id} onPress={() => setScene(item)} style={{ width: 200 }}>
-                    <View style={{ borderRadius: radius.md, overflow: 'hidden', borderWidth: 2, borderColor: on ? palette.accent : palette.hairline }}>
-                      <Image source={item.image} style={{ width: '100%', height: 130 }} />
+                  <Pressable key={item.id} onPress={() => setScene(item)} style={{ width: '47%' }}>
+                    <View style={{ borderRadius: radius.lg, overflow: 'hidden', borderWidth: 2, borderColor: on ? palette.accent : 'transparent', ...shadow.card }}>
+                      <Image source={item.image} style={{ width: '100%', height: 150, backgroundColor: palette.fill }} />
+                      <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(10,10,10,0.55)', paddingHorizontal: space.md, paddingVertical: space.sm }}>
+                        <T variant="footnote" color="#FFF" style={{ fontWeight: '700' }}>{item.title}</T>
+                      </View>
+                      {on && (
+                        <View style={{ position: 'absolute', top: space.sm, right: space.sm, width: 24, height: 24, borderRadius: radius.pill, backgroundColor: palette.accent, alignItems: 'center', justifyContent: 'center' }}>
+                          <Feather name="check" size={14} color="#FFF" />
+                        </View>
+                      )}
                     </View>
-                    <T variant="callout" style={{ marginTop: space.sm }}>{item.title}</T>
-                    <T variant="footnote" color={palette.inkMuted}>{item.description}</T>
                   </Pressable>
                 );
               })}
-            </ScrollView>
+            </View>
           </>
         )}
       </ScrollView>
@@ -926,38 +932,34 @@ function VitrivoApp() {
   return (
     <ScreenTransition key="result" direction={transitionDirection}><Shell><KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.xl, paddingTop: space.sm, paddingBottom: space.sm }}>
-        <IconButton icon="x" onPress={() => setScreen('upload')} />
-        <View style={{ flexDirection: 'row', gap: space.sm }}>
-          <IconButton icon="download" onPress={downloadResult} />
-          <IconButton icon="share-2" onPress={shareResult} />
-        </View>
+        <IconButton icon="x" onPress={() => setScreen('upload')} accessibilityLabel={l('Kapat', 'Close')} />
+        <T variant="headline">{resultURLs.length > 1 ? l('Satış paketiniz', 'Your sales pack') : l('Görseliniz hazır', 'Your image')}</T>
+        <IconButton icon="share-2" onPress={shareResult} accessibilityLabel={l('Paylaş', 'Share')} />
       </View>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: space.xl, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
-        <View style={{ borderRadius: radius.lg, overflow: 'hidden', borderWidth: 1, borderColor: palette.hairline, backgroundColor: palette.fill, aspectRatio: 1 }}>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: space.xl, paddingBottom: space.xl }} keyboardShouldPersistTaps="handled">
+        <View style={{ borderRadius: radius.lg, overflow: 'hidden', backgroundColor: palette.fill, aspectRatio: 1, alignItems: 'center', justifyContent: 'center', ...shadow.card }}>
           {(showAfter ? resultURL : image?.uri) && <RevealImage uri={(showAfter ? resultURL : image?.uri)!} style={{ width: '100%', height: '100%' }} />}
+          <View style={{ position: 'absolute', bottom: space.md, alignSelf: 'center', flexDirection: 'row', backgroundColor: 'rgba(10,10,10,0.6)', borderRadius: radius.pill, padding: 3 }}>
+            {(['before', 'after'] as const).map((k) => {
+              const on = (k === 'after') === showAfter;
+              return <Pressable key={k} onPress={() => setShowAfter(k === 'after')} style={{ paddingHorizontal: space.lg, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: on ? '#FFF' : 'transparent' }}><Text style={{ fontSize: 12, fontWeight: '700', color: on ? palette.ink : '#FFF' }}>{k === 'before' ? l('Önce', 'Before') : l('Sonra', 'After')}</Text></Pressable>;
+            })}
+          </View>
         </View>
-        <View style={{ flexDirection: 'row', backgroundColor: palette.fill, borderRadius: radius.md, padding: 3, marginTop: space.md, alignSelf: 'center' }}>
-          {(['before', 'after'] as const).map((k) => {
-            const on = (k === 'after') === showAfter;
-            return <Pressable key={k} onPress={() => setShowAfter(k === 'after')} style={{ paddingHorizontal: space.xl, paddingVertical: space.sm, borderRadius: radius.sm, backgroundColor: on ? palette.surface : 'transparent' }}><Text style={{ fontSize: 13, fontWeight: '700', color: on ? palette.ink : palette.inkMuted }}>{k === 'before' ? l('Önce', 'Before') : l('Sonra', 'After')}</Text></Pressable>;
-          })}
-        </View>
 
-        {resultURLs.length > 1 && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingVertical: space.md }}>{resultURLs.map((url, index) => <Pressable key={url} onPress={() => { setResultURL(url); setShowAfter(true); }} style={{ borderRadius: radius.sm, borderWidth: 2, borderColor: resultURL === url ? palette.accent : palette.hairline, overflow: 'hidden' }}><Image source={{ uri: url }} style={{ width: 72, height: 72 }} /></Pressable>)}</ScrollView>}
+        <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.md }}>{resultURLs.length > 1 ? l('3 satış görseli · kimlik kontrollü', '3 sales images · identity checked') : scene.title}</T>
 
-        <T variant="title" style={{ marginTop: space.lg }}>{resultURLs.length > 1 ? l('Satış paketiniz hazır', 'Your sales pack is ready') : l('Görseliniz hazır', 'Your image is ready')}</T>
-        <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.xs, marginBottom: space.lg }}>{resultURLs.length > 1 ? l('3 satış görseli · kimlik kontrollü', '3 sales images · identity checked') : scene.title}</T>
+        {resultURLs.length > 1 && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingVertical: space.md }}>{resultURLs.map((url) => <Pressable key={url} onPress={() => { setResultURL(url); setShowAfter(true); }} style={{ borderRadius: radius.sm, borderWidth: 2, borderColor: resultURL === url ? palette.accent : palette.hairline, overflow: 'hidden' }}><Image source={{ uri: url }} style={{ width: 72, height: 72 }} /></Pressable>)}</ScrollView>}
 
-        {basicMode && <T variant="footnote" color={palette.inkMuted} style={{ marginBottom: space.md }}>{l('Temel silme modu kullanıldı. Düz fonlarda en iyi sonucu verir.', 'Basic removal mode was used. It works best with flat backgrounds.')}</T>}
+        {basicMode && <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.md }}>{l('Temel silme modu kullanıldı. Düz fonlarda en iyi sonucu verir.', 'Basic removal mode was used. It works best with flat backgrounds.')}</T>}
 
-        <View style={{ flexDirection: 'row', gap: space.md, marginBottom: space.md }}>
-          <ToolTile icon="download" label={l('Kaydet', 'Save')} onPress={downloadResult} disabled={Boolean(busy)} />
+        <View style={{ flexDirection: 'row', gap: space.md, marginTop: space.lg }}>
           <ToolTile icon="share-2" label={l('Paylaş', 'Share')} onPress={shareResult} disabled={Boolean(busy)} />
           <ToolTile icon="file-text" label={l('Açıklama', 'Copy')} onPress={() => setCopyOpen((x) => !x)} />
         </View>
 
         {packageKind !== 'complete_listing' && compositionMode === 'openai' && resultObjectKey && (
-          <Card style={{ marginBottom: space.md }}>
+          <Card style={{ marginTop: space.md }}>
             <T variant="headline">{l('Farklı açı ekle', 'Add another angle')}</T>
             <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.xs, marginBottom: space.md }}>{l('Aynı ürün, aynı sahne — yalnızca kamera açısı değişir.', 'Same product, same scene — only the camera angle changes.')}</T>
             <View style={{ flexDirection: 'row', gap: space.sm }}>
@@ -971,13 +973,17 @@ function VitrivoApp() {
           </Card>
         )}
 
-        {copyOpen && <Card>
+        {copyOpen && <Card style={{ marginTop: space.md }}>
           <Field label={l('Ürün adı', 'Product name')} value={productName} onChangeText={setProductName} placeholder={l('Örn. El Yapımı Keten Çanta', 'e.g. Handmade Linen Bag')} />
           <Field label={l('Özellikler', 'Features')} value={features} onChangeText={setFeatures} placeholder={l('keten, fermuarlı, el yapımı', 'linen, zippered, handmade')} />
           <Button variant="primary" title={busy ?? l('Metin Üret', 'Generate Copy')} onPress={generateCopy} disabled={!productName.trim() || Boolean(busy)} />
           {copy ? <T variant="body" style={{ marginTop: space.md }}>{copy}</T> : null}
         </Card>}
-      </ScrollView><BottomNav active="studio" onStudio={() => setScreen('upload')} onGallery={() => setScreen('gallery')} onAccount={() => setScreen('account')} credits={credits} />
+      </ScrollView>
+      <View style={{ paddingHorizontal: space.xl, paddingTop: space.md, paddingBottom: space.lg }}>
+        <Button title={busy ? l('Lütfen bekleyin…', 'Please wait…') : l('Kaydet', 'Save')} icon="download" onPress={downloadResult} disabled={Boolean(busy)} />
+      </View>
+      <BottomNav active="studio" onStudio={() => setScreen('upload')} onGallery={() => setScreen('gallery')} onAccount={() => setScreen('account')} credits={credits} />
     </KeyboardAvoidingView></Shell></ScreenTransition>
   );
 }

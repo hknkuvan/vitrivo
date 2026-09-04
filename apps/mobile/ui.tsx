@@ -1,7 +1,7 @@
 // Vitrivo bileşen kütüphanesi. Tüm ekranlar bunlardan kurulur.
 // Ham stil değeri yazma — her şey theme.ts'ten gelir.
 import { Feather } from '@expo/vector-icons';
-import { useRef, type ComponentProps, type PropsWithChildren, type ReactNode } from 'react';
+import { useEffect, useRef, type ComponentProps, type PropsWithChildren, type ReactNode } from 'react';
 import {
   ActivityIndicator, Animated, Easing, Pressable, ScrollView, StyleSheet,
   Text, TextInput, View, type StyleProp, type TextStyle, type ViewStyle,
@@ -55,7 +55,7 @@ export function ScreenHeader({ title, subtitle, onBack, onClose, right }: {
     <View style={{ paddingTop: space.sm, paddingBottom: space.lg }}>
       {(onBack || onClose || right) && (
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.lg, minHeight: 40 }}>
-          {onBack ? <IconButton icon="chevron-left" onPress={onBack} /> : onClose ? <IconButton icon="x" onPress={onClose} /> : <View style={{ width: 40 }} />}
+          {onBack ? <IconButton icon="chevron-left" onPress={onBack} accessibilityLabel="Geri" /> : onClose ? <IconButton icon="x" onPress={onClose} accessibilityLabel="Kapat" /> : <View style={{ width: 40 }} />}
           {right ?? <View style={{ width: 40 }} />}
         </View>
       )}
@@ -108,11 +108,11 @@ export function Button({ title, onPress, variant = 'primary', icon, disabled, lo
 }
 
 // ---- Icon button (circular) ---------------------------------------
-export function IconButton({ icon, onPress, size = 40, tint = palette.ink, bg = palette.fill }: {
-  icon: FeatherName; onPress: () => void; size?: number; tint?: string; bg?: string;
+export function IconButton({ icon, onPress, size = 40, tint = palette.ink, bg = palette.fill, accessibilityLabel }: {
+  icon: FeatherName; onPress: () => void; size?: number; tint?: string; bg?: string; accessibilityLabel?: string;
 }) {
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => ({
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={accessibilityLabel} style={({ pressed }) => ({
       width: size, height: size, borderRadius: radius.pill, backgroundColor: bg,
       alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.7 : 1,
     })}>
@@ -268,7 +268,10 @@ export function ScanLine({ height = 220 }: { height?: number }) {
       ]),
     ),
   ).current;
-  anim.start();
+  useEffect(() => {
+    anim.start();
+    return () => anim.stop();
+  }, [anim]);
   return (
     <Animated.View
       style={{
