@@ -20,22 +20,22 @@ export const C = {
 
 export const s = StyleSheet.create({
   flex: { flex: 1 },
-  safe: { flex: 1, backgroundColor: C.white },
+  safe: { flex: 1, backgroundColor: C.bg },
   pressed: { opacity: .86, transform: [{ scale: .99 }] },
 
-  // LaunchScreen — yerel splash ekranıyla (app.json) aynı marka moru.
-  launch: { flex: 1, backgroundColor: '#7C3AED', alignItems: 'center', justifyContent: 'center' },
+  // LaunchScreen — native splash ile aynı sıcak açık yüzey.
+  launch: { flex: 1, backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center' },
   launchBrand: { alignItems: 'center' },
-  launchMark: { width: 190, height: 190, marginBottom: -16 },
-  launchWordmark: { color: '#FFFFFF', fontWeight: '800', fontSize: 18, letterSpacing: 5 },
-  launchTagline: { color: 'rgba(255,255,255,0.7)', fontWeight: '600', fontSize: 10, letterSpacing: .5, marginTop: 9 },
+  launchMark: { width: 142, height: 142, marginBottom: 6, borderRadius: 32 },
+  launchWordmark: { color: C.ink, fontFamily: 'Georgia', fontWeight: '600', fontSize: 32, letterSpacing: -.5 },
+  launchTagline: { color: C.muted, fontWeight: '600', fontSize: 11, letterSpacing: .8, marginTop: 10, textTransform: 'uppercase' },
 
   // TopBar
   topbar: { minHeight: 58, paddingHorizontal: 20, backgroundColor: C.bg, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: StyleSheet.hairlineWidth, borderColor: C.high },
   side: { width: 105 },
   sideRight: { alignItems: 'flex-end' },
   topTitle: { position: 'absolute', left: 120, right: 120, textAlign: 'center', fontWeight: '700', fontSize: 17, color: C.ink },
-  topBrand: { fontWeight: '800', fontSize: 10, letterSpacing: 1.2, color: C.ink },
+  topBrand: { fontFamily: 'Georgia', fontWeight: '600', fontSize: 20, letterSpacing: -.3, color: C.ink },
   back: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   arrow: { fontSize: 25, lineHeight: 25, color: C.ink },
   backText: { fontWeight: '600', fontSize: 13, color: C.ink },

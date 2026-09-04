@@ -23,10 +23,11 @@ import {
   LaunchScreen, ScreenTransition, StaggerItem, RevealImage, OnboardingScreen, ErrorBoundary,
   AuthScreen, AccountScreen, GalleryScreen, CreditStoreScreen, Processing, AiDisclosureScreen,
 } from './screens';
+import { AdvancedEditorScreen, BatchCatalogScreen, BrandKitScreen, CopyGeneratorScreen, ExportSizesScreen, GuidedCameraScreen } from './featureScreens';
 import type {
   Screen, SocialProvider, AuthProfile, PickedImage, QualityReport,
   PerspectivePoint, ProductRenderMode, AngleVariant, Scene, JobStatus, ActiveJob, ProductCategory,
-  PackageKind, ScanReport, UploadedScanImage, VisualizationMode, VisualizationSubtype,
+  PackageKind, ScanReport, UploadedScanImage, VisualizationMode, VisualizationSubtype, GalleryJob,
 } from './lib';
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -65,6 +66,7 @@ function VitrivoApp() {
   const [resultURLs, setResultURLs] = useState<string[]>([]);
   const [resultLabels, setResultLabels] = useState<string[]>([]);
   const [resultObjectKey, setResultObjectKey] = useState<string>();
+  const [resultKeysByUrl, setResultKeysByUrl] = useState<Record<string, string>>({});
   const [showAfter, setShowAfter] = useState(true);
   const [basicMode, setBasicMode] = useState(false);
   const [compositionMode, setCompositionMode] = useState<'hybrid' | 'openai' | 'local'>('local');
@@ -439,6 +441,7 @@ function VitrivoApp() {
       }
       if (packageKind === 'complete_listing') {
         const completedURLs: string[] = [];
+        const completedKeys: string[] = [];
         const packageLabels = [l('Beyaz fon', 'White background'), 'Lifestyle', l('Sıcak sahne', 'Warm scene')];
         const heroReferences = professionalReferenceKeys.slice(0, 3);
 
@@ -453,7 +456,8 @@ function VitrivoApp() {
         const hero = await waitForJob(heroComposition.job_id, token);
         if (!hero.final_url || !hero.result_object_key) throw new Error(l('Profesyonel ana görsel alınamadı.', 'Could not retrieve the professional hero image.'));
         const heroURL = hero.final_url.replace('localhost', API_HOST);
-        completedURLs.push(heroURL); partialPackageURLs.push(heroURL);
+        completedURLs.push(heroURL); completedKeys.push(hero.result_object_key); partialPackageURLs.push(heroURL);
+        setResultKeysByUrl((current) => ({ ...current, [heroURL]: hero.result_object_key! }));
         setResultURLs([...completedURLs]); setResultLabels(packageLabels.slice(0, 1));
 
         // Ana görselin fonu kontrollü olarak saf beyaz üretildiği için ücretsiz,
@@ -478,12 +482,13 @@ function VitrivoApp() {
           }, token);
           await saveActiveJob({ stage: 'compose', jobId: composition.job_id, sceneId: outputScene.id, renderMode: 'hybrid', referenceObjectKeys: [] });
           const composed = await waitForJob(composition.job_id, token);
-          if (!composed.final_url) throw new Error(l('Satış paketindeki bir görsel alınamadı. Başarısız işlemin kredisi iade edildi.', 'One image in the sales pack could not be created. The credit for the failed job was refunded.'));
+          if (!composed.final_url || !composed.result_object_key) throw new Error(l('Satış paketindeki bir görsel alınamadı. Başarısız işlemin kredisi iade edildi.', 'One image in the sales pack could not be created. The credit for the failed job was refunded.'));
           const outputURL = composed.final_url.replace('localhost', API_HOST);
-          completedURLs.push(outputURL); partialPackageURLs.push(outputURL);
+          completedURLs.push(outputURL); completedKeys.push(composed.result_object_key); partialPackageURLs.push(outputURL);
+          setResultKeysByUrl((current) => ({ ...current, [outputURL]: composed.result_object_key! }));
           setResultURLs([...completedURLs]); setResultLabels(packageLabels.slice(0, completedURLs.length));
         }
-        setResultURLs(completedURLs); setResultLabels(packageLabels); setResultObjectKey(undefined); setResultURL(completedURLs[0]); setCompositionMode('openai');
+        setResultURLs(completedURLs); setResultLabels(packageLabels); setResultObjectKey(completedKeys[0]); setResultURL(completedURLs[0]); setCompositionMode('openai');
         setCredits((await requestJSON<{ balance: number }>('/api/credits', {}, token)).balance);
         setShowAfter(true); setScreen('result'); setActiveJobId(undefined);
         await SecureStore.deleteItemAsync(ACTIVE_JOB_KEY);
@@ -543,6 +548,7 @@ function VitrivoApp() {
     setResultURL(job.final_url.replace('localhost', API_HOST));
     setResultURLs([job.final_url.replace('localhost', API_HOST)]);
     setResultLabels([l('Ana Görsel', 'Main Image')]); setResultObjectKey(job.result_object_key);
+    if (job.result_object_key) setResultKeysByUrl({ [job.final_url.replace('localhost', API_HOST)]: job.result_object_key });
     setResultCaption(caption);
     setCompositionMode(job.processing_mode === 'openai' ? 'openai' : job.processing_mode === 'hybrid' ? 'hybrid' : 'local');
     setCredits((await requestJSON<{ balance: number }>('/api/credits', {}, authToken)).balance);
@@ -644,7 +650,8 @@ function VitrivoApp() {
       const url = job.final_url.replace('localhost', API_HOST);
       setResultURLs((current) => [...current, url]);
       setResultLabels((current) => [...current, angleLabels[angle]]);
-      setResultURL(url); setShowAfter(true);
+      if (job.result_object_key) setResultKeysByUrl((current) => ({ ...current, [url]: job.result_object_key! }));
+      setResultURL(url); setResultObjectKey(job.result_object_key); setShowAfter(true);
       setCredits((await requestJSON<{ balance: number }>('/api/credits', {}, token)).balance);
     } catch (error) { showError(error); } finally { setActiveJobId(undefined); setBusy(undefined); }
   }
@@ -679,12 +686,92 @@ function VitrivoApp() {
     } catch (error) { showError(error); } finally { setBusy(undefined); }
   }
 
+  async function applyEditor(values: { brightness: number; saturation: number; warmth: number; sharpness: number }) {
+    if (!token || !resultObjectKey) return;
+    setBusy(l('Düzenleme uygulanıyor…', 'Applying adjustments…'));
+    try {
+      const response = await requestJSON<{ object_key: string; preview_url: string }>('/api/images/adjust', { method: 'POST', body: JSON.stringify({ object_key: resultObjectKey, ...values }) }, token);
+      setResultObjectKey(response.object_key); setResultURL(response.preview_url); setResultURLs([response.preview_url]); setResultLabels([l('Düzenlendi', 'Edited')]); setScreen('result');
+    } catch (error) { showError(error); } finally { setBusy(undefined); }
+  }
+
+  async function exportSizes(presets: ('square_1080' | 'portrait_4_5' | 'story_9_16' | 'marketplace_2000')[]) {
+    if (!token || !resultObjectKey) return;
+    setBusy(l('Boyutlar hazırlanıyor…', 'Preparing sizes…'));
+    try {
+      const response = await requestJSON<{ outputs: { preset: string; object_key: string; url: string }[] }>('/api/images/export-sizes', { method: 'POST', body: JSON.stringify({ object_key: resultObjectKey, presets }) }, token);
+      setResultURLs(response.outputs.map((output) => output.url)); setResultLabels(response.outputs.map((output) => output.preset));
+      setResultKeysByUrl(Object.fromEntries(response.outputs.map((output) => [output.url, output.object_key])));
+      setResultURL(response.outputs[0]?.url); setResultObjectKey(response.outputs[0]?.object_key); setScreen('result');
+    } catch (error) { showError(error); } finally { setBusy(undefined); }
+  }
+
+  async function applyWatermark(text: string, opacity: number, position: string) {
+    if (!token || !resultObjectKey) return;
+    setBusy(l('Filigran uygulanıyor…', 'Applying watermark…'));
+    try {
+      const response = await requestJSON<{ object_key: string; preview_url: string }>('/api/images/watermark', { method: 'POST', body: JSON.stringify({ object_key: resultObjectKey, text, opacity, position }) }, token);
+      setResultObjectKey(response.object_key); setResultURL(response.preview_url); setResultURLs([response.preview_url]); setResultLabels([l('Filigranlı', 'Watermarked')]); setScreen('result');
+    } catch (error) { showError(error); } finally { setBusy(undefined); }
+  }
+
   if (aiConsentPrompt) return <ScreenTransition key="ai-consent" direction={1}><AiDisclosureScreen onAccept={acceptAiConsent} onDecline={declineAiConsent} /></ScreenTransition>;
   if (!token && showAuth) return <ScreenTransition key="auth" direction={1}><AuthScreen busy={Boolean(busy)} onClose={() => setShowAuth(false)} onAuthenticate={authenticate} onSocialAuthenticate={authenticateSocial} onVerifyEmail={verifyEmail} /></ScreenTransition>;
   if (screen === 'processing') return <ScreenTransition key="processing" direction={1}><Processing step={step} message={busy} onCancel={activeJobId ? cancelActiveJob : undefined} imageUri={image?.uri} /></ScreenTransition>;
   if (token && screen === 'credits') return <ScreenTransition key="credits" direction={transitionDirection}><CreditStoreScreen token={token} userId={authProfile.id} credits={credits} onBalance={setCredits} onBack={() => setScreen('account')} /></ScreenTransition>;
-  if (token && screen === 'gallery') return <ScreenTransition key="gallery" direction={transitionDirection}><GalleryScreen token={token} credits={credits} onStudio={() => setScreen('upload')} onAccount={() => setScreen('account')} /></ScreenTransition>;
-  if (token && screen === 'account') return <ScreenTransition key="account" direction={transitionDirection}><AccountScreen token={token} email={userEmail} credits={credits} busy={Boolean(busy)} hasPassword={authProfile.has_password} providers={authProfile.providers} onStudio={() => setScreen('upload')} onGallery={() => setScreen('gallery')} onBuyCredits={() => setScreen('credits')} onLogout={logout} onDelete={deleteAccount} onDeleteSocial={deleteSocialAccount} /></ScreenTransition>;
+  if (token && screen === 'gallery') return <ScreenTransition key="gallery" direction={transitionDirection}><GalleryScreen token={token} credits={credits} onStudio={() => setScreen('upload')} onTools={() => setScreen('tools')} onAccount={() => setScreen('account')} onOpen={(job: GalleryJob) => { if (!job.final_url || !job.result_object_key) return; setResultURL(job.final_url); setResultURLs([job.final_url]); setResultLabels([l('Galeri', 'Gallery')]); setResultObjectKey(job.result_object_key); setResultKeysByUrl({ [job.final_url]: job.result_object_key }); setResultCaption(undefined); setShowAfter(true); setScreen('result'); }} /></ScreenTransition>;
+  if (token && screen === 'account') return <ScreenTransition key="account" direction={transitionDirection}><AccountScreen token={token} email={userEmail} credits={credits} busy={Boolean(busy)} hasPassword={authProfile.has_password} providers={authProfile.providers} onStudio={() => setScreen('upload')} onTools={() => setScreen('tools')} onGallery={() => setScreen('gallery')} onBuyCredits={() => setScreen('credits')} onLogout={logout} onDelete={deleteAccount} onDeleteSocial={deleteSocialAccount} /></ScreenTransition>;
+  if (token && screen === 'batch') return <ScreenTransition key="batch" direction={transitionDirection}><BatchCatalogScreen token={token} credits={credits} scenes={scenes} onBack={() => setScreen('tools')} onBuyCredits={() => setScreen('credits')} onQueued={(jobIds, balance) => { setCredits(balance); Alert.alert(l('Katalog sıraya alındı', 'Catalog queued'), l(`${jobIds.length} ürün işleniyor. Sonuçları Galeri'de takip edebilirsiniz.`, `${jobIds.length} products are processing. Track them in Gallery.`)); setScreen('gallery'); }} /></ScreenTransition>;
+  if (token && screen === 'copy-generator') return <ScreenTransition key="copy-generator" direction={transitionDirection}><CopyGeneratorScreen token={token} onBack={() => setScreen('tools')} /></ScreenTransition>;
+  if (screen === 'camera-guide') return <ScreenTransition key="camera-guide" direction={transitionDirection}><GuidedCameraScreen onBack={() => setScreen('tools')} onCaptured={(captured) => { setImage(captured); setUploadedObjectKey(undefined); setPreparedCutoutKey(undefined); setQuality(undefined); setPackageKind('quick_listing'); setScreen('scene'); }} /></ScreenTransition>;
+  if (token && screen === 'editor' && resultURL && resultObjectKey) return <ScreenTransition key="editor" direction={transitionDirection}><AdvancedEditorScreen imageUri={resultURL} busy={Boolean(busy)} onBack={() => setScreen('result')} onApply={applyEditor} /></ScreenTransition>;
+  if (token && screen === 'export' && resultURL && resultObjectKey) return <ScreenTransition key="export" direction={transitionDirection}><ExportSizesScreen imageUri={resultURL} busy={Boolean(busy)} onBack={() => setScreen('result')} onExport={exportSizes} /></ScreenTransition>;
+  if (token && screen === 'brand-kit' && resultURL && resultObjectKey) return <ScreenTransition key="brand-kit" direction={transitionDirection}><BrandKitScreen imageUri={resultURL} busy={Boolean(busy)} onBack={() => setScreen('result')} onApply={applyWatermark} /></ScreenTransition>;
+  if (screen === 'tools') {
+    const toolRow = (icon: React.ComponentProps<typeof Feather>['name'], title: string, subtitle: string, price: string, onPress: () => void, badge?: string) => (
+      <Pressable key={title} onPress={onPress} style={({ pressed }) => ({ minHeight: 76, flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.md, backgroundColor: palette.surface, borderBottomWidth: 1, borderBottomColor: palette.hairline, opacity: pressed ? 0.78 : 1 })}>
+        <View style={{ width: 44, height: 44, borderRadius: radius.pill, backgroundColor: palette.fill, alignItems: 'center', justifyContent: 'center' }}><Feather name={icon} size={20} color={palette.accent} /></View>
+        <View style={{ flex: 1 }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}><T variant="callout">{title}</T>{badge ? <View style={{ backgroundColor: palette.accent, borderRadius: radius.pill, paddingHorizontal: 7, paddingVertical: 2 }}><T variant="caption" color="#FFF">{badge}</T></View> : null}</View><T variant="footnote" color={palette.inkMuted}>{subtitle}</T></View>
+        <View style={{ backgroundColor: palette.fill, borderRadius: radius.pill, paddingHorizontal: space.sm, paddingVertical: 5 }}><T variant="caption">{price}</T></View><Feather name="chevron-right" size={18} color={palette.inkFaint} />
+      </Pressable>
+    );
+    const onePhoto = () => withAiConsent(chooseImageSource);
+    return <ScreenTransition key="tools" direction={transitionDirection}><Shell><View style={{ flex: 1 }}>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: space.xl, paddingTop: space.lg, paddingBottom: 120 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}><View><T variant="caption" color={palette.accent}>{l('VITRIVO ATÖLYE', 'VITRIVO ATELIER')}</T><T variant="display" style={{ marginTop: space.xs }}>{l('Yapay Zekâ Araçları', 'AI Tools')}</T></View><Pressable onPress={() => token ? setScreen('credits') : openAuthentication('tools')} style={{ backgroundColor: palette.fill, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 9 }}><T variant="footnote">✦ {credits} {l('Kredi', 'Credits')}</T></Pressable></View>
+        <T variant="body" color={palette.inkMuted} style={{ marginTop: space.sm, marginBottom: space.xl }}>{l('Satış görselleri ve gerçekçi ürün önizlemeleri için profesyonel araçlar.', 'Professional tools for sales images and realistic product previews.')}</T>
+
+        <T variant="headline" style={{ marginBottom: space.sm }}>{l('Satış Fotoğrafı & Fon', 'Sales Photo & Background')}</T>
+        <View style={{ borderRadius: radius.lg, overflow: 'hidden', marginBottom: space.xl, ...shadow.card }}>
+          {toolRow('scissors', l('Arka Planı Kaldır', 'Remove Background'), l('Kusursuz şeffaf PNG çıktısı', 'Clean transparent PNG output'), l('1 Kredi', '1 Credit'), onePhoto)}
+          {toolRow('sun', l('Saf Beyaz Stüdyo Fonu', 'Pure White Studio'), l('Pazar yeri standartlarına hazır', 'Marketplace-ready white background'), l('1 Kredi', '1 Credit'), onePhoto)}
+          {toolRow('layers', l('3’lü Satış Görseli', '3-Image Sales Pack'), l('Beyaz fon, lifestyle ve sıcak sahne', 'White, lifestyle and warm scenes'), l('5 Kredi', '5 Credits'), () => withAiConsent(() => { setScanImages([]); setUploadedScanImages([]); setScanReport(undefined); setScreen('scan'); }), l('ÖNERİLEN', 'PICK'))}
+          {toolRow('shield', l('Kimliği Koru', 'Preserve Identity'), l('Logo, renk ve dokular sabit kalır', 'Keeps logo, color and texture intact'), l('1 Kredi', '1 Credit'), onePhoto)}
+        </View>
+
+        <T variant="headline" style={{ marginBottom: space.sm }}>{l('Stüdyo & Yeniden Çekim', 'Studio & Reshoot')}</T>
+        <View style={{ borderRadius: radius.lg, overflow: 'hidden', marginBottom: space.xl, ...shadow.card }}>
+          {toolRow('aperture', l('Profesyonel Yeniden Çekim', 'Professional Reshoot'), l('Açı, perspektif, ışık ve kadrajı yeniler', 'Rebuild angle, lighting and framing'), l('3 Kredi', '3 Credits'), onePhoto)}
+          {toolRow('camera', l('3 Referanslı Ürün Tarama', '3-Reference Product Scan'), l('Ön, 45° ve detay fotoğrafıyla', 'Front, 45° and detail references'), l('5 Kredi', '5 Credits'), () => withAiConsent(() => { setScanImages([]); setUploadedScanImages([]); setScanReport(undefined); setScreen('scan'); }))}
+          {toolRow('crop', l('Perspektif Düzeltme', 'Perspective Correction'), l('Kutu ve düz yüzeyleri hizalar', 'Align boxes and flat surfaces'), l('Ücretsiz', 'Free'), onePhoto)}
+        </View>
+
+        <T variant="headline" style={{ marginBottom: space.sm }}>{l('Katalog & Marka', 'Catalog & Brand')}</T>
+        <View style={{ borderRadius: radius.lg, overflow: 'hidden', marginBottom: space.xl, ...shadow.card }}>
+          {toolRow('copy', l('Toplu Katalog', 'Batch Catalog'), l('6 ürüne kadar aynı sahnede sıraya alın', 'Queue up to 6 products in one scene'), l('Ürün başı 1', '1 per item'), () => token ? withAiConsent(() => setScreen('batch')) : openAuthentication('tools'))}
+          {toolRow('file-text', l('İlan Metni Üret', 'Generate Listing Copy'), l('Başlık ve satış açıklaması hazırlayın', 'Create a title and sales description'), l('Ücretsiz', 'Free'), () => token ? setScreen('copy-generator') : openAuthentication('tools'))}
+          {toolRow('camera', l('Çekim Rehberi', 'Camera Guide'), l('Kadraj çizgileriyle daha doğru fotoğraf çekin', 'Capture better photos with framing guides'), l('Ücretsiz', 'Free'), () => setScreen('camera-guide'))}
+          {toolRow('edit-2', l('Editör, Boyut & Filigran', 'Edit, Resize & Watermark'), l('Tamamlanan bir sonucu Galeri’den açın', 'Open a completed result from Gallery'), l('Ücretsiz', 'Free'), () => token ? setScreen('gallery') : openAuthentication('tools'))}
+        </View>
+
+        <T variant="headline" style={{ marginBottom: space.sm }}>{l('Gerçek Hayatta Gör', 'Visualize in Real Life')}</T>
+        <View style={{ borderRadius: radius.lg, overflow: 'hidden', marginBottom: space.xl, ...shadow.card }}>
+          {visualizationOptions.map((option) => toolRow(option.icon, option.title, option.description, l('3 Kredi', '3 Credits'), () => openVisualization(option.id)))}
+        </View>
+      </ScrollView>
+      <BottomNav active="tools" onStudio={() => setScreen('upload')} onTools={() => undefined} onGallery={() => token ? setScreen('gallery') : openAuthentication('tools')} onAccount={() => token ? setScreen('account') : openAuthentication('tools')} credits={credits} guest={!token} />
+    </View></Shell></ScreenTransition>;
+  }
   if (screen === 'scan') return (
     <ScreenTransition key="scan" direction={transitionDirection}><Shell><View style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={{ paddingHorizontal: layout.screenPadding, paddingBottom: space.xxl }}>
@@ -890,81 +977,54 @@ function VitrivoApp() {
       </View></Shell></ScreenTransition>
     );
   }
-  if (screen === 'upload') return (
-    <ScreenTransition key="upload" direction={transitionDirection}><Shell>
-      <View style={{ backgroundColor: palette.warmTop, paddingHorizontal: space.xl, paddingTop: space.md, paddingBottom: space.lg }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <Pressable
-            onPress={() => token ? setScreen('account') : openAuthentication('upload')}
-            style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, backgroundColor: palette.surface, borderRadius: radius.pill, paddingLeft: 4, paddingRight: space.md, paddingVertical: 4, ...shadow.card }}
-          >
-            <View style={{ width: 30, height: 30, borderRadius: radius.pill, backgroundColor: palette.accent, alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={{ color: '#FFF', fontWeight: '800', fontSize: 13 }}>{(userEmail.trim()[0] ?? 'V').toUpperCase()}</Text>
-            </View>
-            <Text style={{ fontSize: 13, fontWeight: '700', color: palette.ink }} numberOfLines={1}>
-              {token ? (userEmail.split('@')[0] || l('Hesabım', 'Account')) : l('Giriş Yap', 'Sign In')}
-            </Text>
-          </Pressable>
-          {token
-            ? <Pressable onPress={() => setScreen('credits')} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: palette.surface, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 8, ...shadow.card }}><Feather name="plus-circle" size={14} color={palette.accent} /><Text style={{ fontSize: 13, fontWeight: '700', color: palette.ink }}>{credits}</Text></Pressable>
-            : null}
+  if (screen === 'upload') {
+    const quickTools = [
+      { icon: 'scissors' as const, title: l('Arka Planı Kaldır', 'Remove Background'), price: l('1 Kredi', '1 Credit'), action: () => withAiConsent(chooseImageSource) },
+      { icon: 'sun' as const, title: l('Beyaz Fon Oluştur', 'Create White Background'), price: l('1 Kredi', '1 Credit'), action: () => withAiConsent(chooseImageSource) },
+      { icon: 'shield' as const, title: l('Kimliği Koru', 'Preserve Identity'), price: l('1 Kredi', '1 Credit'), action: () => withAiConsent(chooseImageSource) },
+      { icon: 'aperture' as const, title: l('Yeniden Çekim', 'Professional Reshoot'), price: l('3 Kredi', '3 Credits'), action: () => withAiConsent(chooseImageSource) },
+      { icon: 'camera' as const, title: l('Ürünü Tara', 'Scan Product'), price: l('5 Kredi', '5 Credits'), action: () => withAiConsent(() => { setScanImages([]); setUploadedScanImages([]); setScanReport(undefined); setScreen('scan'); }) },
+      { icon: 'crop' as const, title: l('Perspektif', 'Perspective'), price: l('Ücretsiz', 'Free'), action: () => withAiConsent(chooseImageSource) },
+    ];
+    return <ScreenTransition key="upload" direction={transitionDirection}><Shell><View style={{ flex: 1 }}>
+      <View style={{ paddingHorizontal: space.xl, paddingVertical: space.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderBottomColor: palette.hairline }}>
+        <T variant="title" color={palette.ink}>Vitrivo</T>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+          <Pressable onPress={() => token ? setScreen('credits') : openAuthentication('upload')} style={{ backgroundColor: palette.fill, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 9 }}><T variant="footnote" color={palette.ink}>✦ {credits} {l('Kredi', 'Credits')}</T></Pressable>
+          <Pressable onPress={() => token ? setScreen('account') : openAuthentication('upload')} style={{ width: 38, height: 38, borderRadius: radius.pill, backgroundColor: palette.accent, alignItems: 'center', justifyContent: 'center' }}><Feather name={token ? 'user' : 'log-in'} size={18} color="#FFF" /></Pressable>
         </View>
       </View>
       <ScrollView contentContainerStyle={{ paddingHorizontal: space.xl, paddingTop: space.lg, paddingBottom: 120 }}>
-        <T variant="display">{l('Ne oluşturalım?', 'What are we making?')}</T>
-        <T variant="body" color={palette.inkMuted} style={{ marginTop: space.sm, marginBottom: space.xl }}>{l('Ürün fotoğrafından profesyonel satış görseli.', 'Professional listing images from a product photo.')}</T>
+        <T variant="caption" color={palette.accent}>{l('ATÖLYE STÜDYO', 'ATELIER STUDIO')}</T>
+        <T variant="display" style={{ marginTop: space.xs }}>{l('Bugün ne oluşturalım?', 'What shall we create today?')}</T>
+        <T variant="body" color={palette.inkMuted} style={{ marginTop: space.xs, marginBottom: space.lg }}>{l('Ürün fotoğraflarınızı profesyonel satış sahnelerine dönüştürün.', 'Turn product photos into professional sales scenes.')}</T>
 
-        <T variant="caption" color={palette.inkMuted} style={{ marginBottom: space.sm }}>{l('GERÇEK HAYATTA GÖR', 'VISUALIZE IN REAL LIFE')}</T>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.md, marginBottom: space.xl }}>
-          {visualizationOptions.map((option) => (
-            <Pressable key={option.id} onPress={() => openVisualization(option.id)} style={({ pressed }) => ({ width: '47.5%', minHeight: 150, borderRadius: radius.lg, backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.hairline, padding: space.lg, justifyContent: 'space-between', opacity: pressed ? 0.86 : 1, ...shadow.card })}>
-              <View style={{ width: 38, height: 38, borderRadius: radius.sm, backgroundColor: palette.accentSoft, alignItems: 'center', justifyContent: 'center' }}><Feather name={option.icon} size={19} color={palette.accent} /></View>
-              <View style={{ marginTop: space.lg }}><T variant="headline">{option.title}</T><T variant="caption" color={palette.inkMuted} style={{ marginTop: 3 }}>{option.description}</T></View>
-            </Pressable>
-          ))}
+        <View style={{ backgroundColor: palette.surface, borderRadius: radius.lg, padding: space.md, marginBottom: space.xl, ...shadow.card }}>
+          <Image source={require('./assets/scenes/result-demo.jpg')} style={{ width: '100%', height: 205, borderRadius: radius.md, backgroundColor: palette.fill }} resizeMode="cover" />
+          <T variant="headline" style={{ marginTop: space.md }}>{l('Profesyonel Ürün Görseli Oluştur', 'Create a Professional Product Image')}</T>
+          <T variant="footnote" color={palette.inkMuted} style={{ marginTop: 3, marginBottom: space.md }}>{l('Işık, kadraj ve arka plan stüdyo kalitesinde oluşturulsun.', 'Rebuild lighting, framing and background at studio quality.')}</T>
+          <Button title={l('Kamerayı Aç', 'Open Camera')} icon="camera" onPress={() => withAiConsent(() => void takePhoto())} />
+          <Button title={l('Galeriden Seç', 'Choose from Library')} icon="image" variant="plain" onPress={() => withAiConsent(() => void pickImage())} style={{ marginTop: space.sm }} />
         </View>
 
-        <Pressable
-          onPress={() => withAiConsent(() => { setScanImages([]); setUploadedScanImages([]); setScanReport(undefined); setScreen('scan'); })}
-          style={({ pressed }) => ({ borderRadius: radius.lg, overflow: 'hidden', marginBottom: space.md, opacity: pressed ? 0.92 : 1, ...shadow.card })}
-        >
-          <Image source={scenes[0].image} style={{ position: 'absolute', width: '100%', height: '100%' }} />
-          <View style={{ backgroundColor: 'rgba(10,10,10,0.62)', padding: space.lg, minHeight: 168, justifyContent: 'space-between' }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-              <View style={{ width: 40, height: 40, borderRadius: radius.sm, backgroundColor: 'rgba(255,255,255,0.16)', alignItems: 'center', justifyContent: 'center' }}><Feather name="camera" size={20} color="#FFF" /></View>
-              <View style={{ backgroundColor: palette.accent, borderRadius: radius.pill, paddingHorizontal: space.sm, paddingVertical: 3 }}><Text style={{ color: '#FFF', fontSize: 10, fontWeight: '700', letterSpacing: 0.5 }}>{l('ÖNERİLEN', 'RECOMMENDED')}</Text></View>
-            </View>
-            <View>
-              <T variant="title" color="#FFF">{l('Ürünü Tara', 'Scan Product')}</T>
-              <T variant="footnote" color="rgba(255,255,255,0.82)" style={{ marginTop: space.xs }}>{l('Ön + açı + detay fotoğrafıyla kimliği korunan tam satış seti.', 'Front + angle + detail photos for a full identity-preserving set.')}</T>
-            </View>
-          </View>
-        </Pressable>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.sm }}><T variant="headline">{l('Ürün Fotoğrafı', 'Product Photography')}</T><Pressable onPress={() => setScreen('tools')}><T variant="footnote" color={palette.accent}>{l('Tümü', 'See all')} ›</T></Pressable></View>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginBottom: space.xl }}>
+          {quickTools.map((tool) => <Pressable key={tool.title} onPress={tool.action} style={({ pressed }) => ({ width: '48.5%', minHeight: 112, borderRadius: radius.md, backgroundColor: palette.surface, padding: space.md, justifyContent: 'space-between', borderWidth: 1, borderColor: palette.hairline, opacity: pressed ? 0.78 : 1 })}><View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><View style={{ width: 36, height: 36, borderRadius: radius.pill, backgroundColor: palette.fill, alignItems: 'center', justifyContent: 'center' }}><Feather name={tool.icon} size={17} color={palette.accent} /></View><T variant="caption" color={palette.accent}>{tool.price}</T></View><T variant="footnote" style={{ fontWeight: '600' }}>{tool.title}</T></Pressable>)}
+        </View>
 
-        <Pressable
-          onPress={() => withAiConsent(chooseImageSource)}
-          style={({ pressed }) => ({ borderRadius: radius.lg, overflow: 'hidden', marginBottom: space.xl, opacity: pressed ? 0.92 : 1, ...shadow.card })}
-        >
-          <Image source={scenes[1].image} style={{ position: 'absolute', width: '100%', height: '100%' }} />
-          <View style={{ backgroundColor: 'rgba(10,10,10,0.55)', padding: space.lg, minHeight: 132, justifyContent: 'flex-end' }}>
-            <View style={{ width: 40, height: 40, borderRadius: radius.sm, backgroundColor: 'rgba(255,255,255,0.16)', alignItems: 'center', justifyContent: 'center', marginBottom: space.sm }}><Feather name="image" size={18} color="#FFF" /></View>
-            <T variant="headline" color="#FFF">{l('Tek fotoğrafla düzenle', 'Edit with one photo')}</T>
-            <T variant="footnote" color="rgba(255,255,255,0.82)" style={{ marginTop: 2 }}>{l('Arka plan silme veya tek sahne', 'Background removal or a single scene')}</T>
-          </View>
-        </Pressable>
-
-        <T variant="caption" color={palette.inkMuted} style={{ marginBottom: space.sm }}>{l('SAHNELER', 'SCENES')}</T>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.md, paddingBottom: space.sm }}>
-          {scenes.map((item) => (
-            <Pressable key={item.id} onPress={() => { setScene(item); withAiConsent(chooseImageSource); }} style={({ pressed }) => ({ width: 128, opacity: pressed ? 0.9 : 1 })}>
-              <Image source={item.image} style={{ width: 128, height: 96, borderRadius: radius.md, backgroundColor: palette.fill }} />
-              <T variant="footnote" style={{ marginTop: space.xs }}>{item.title}</T>
-            </Pressable>
-          ))}
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.sm }}><View><T variant="headline">{l('Gerçek Hayatta Gör', 'Visualize in Real Life')}</T><T variant="footnote" color={palette.inkMuted}>{l('Ürünü gerçek mekâna entegre edin', 'Place products into real life')}</T></View><Pressable onPress={() => setScreen('tools')}><T variant="footnote" color={palette.accent}>{l('Tümü', 'All')} ›</T></Pressable></View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.md, paddingBottom: space.xl }}>
+          {visualizationOptions.map((option, index) => <Pressable key={option.id} onPress={() => openVisualization(option.id)} style={({ pressed }) => ({ width: 178, borderRadius: radius.md, overflow: 'hidden', backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.hairline, opacity: pressed ? 0.85 : 1 })}><Image source={scenes[index % scenes.length]!.image} style={{ width: '100%', height: 116 }} /><View style={{ padding: space.md }}><T variant="callout">{option.title}</T><T variant="caption" color={palette.inkMuted} style={{ marginTop: 3 }}>3 {l('Kredi', 'Credits')}</T></View></Pressable>)}
         </ScrollView>
-      </ScrollView><BottomNav active="studio" onStudio={() => setScreen('upload')} onGallery={() => token ? setScreen('gallery') : openAuthentication('upload')} onAccount={() => token ? setScreen('account') : openAuthentication('upload')} credits={credits} guest={!token} />
-    </Shell></ScreenTransition>
-  );
+
+        <T variant="headline" style={{ marginBottom: space.sm }}>{l('Stüdyo Sahneleri', 'Studio Scenes')}</T>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.md, paddingBottom: space.sm }}>
+          {scenes.map((item) => <Pressable key={item.id} onPress={() => { setScene(item); withAiConsent(chooseImageSource); }} style={({ pressed }) => ({ width: 132, opacity: pressed ? 0.82 : 1 })}><Image source={item.image} style={{ width: 132, height: 94, borderRadius: radius.md, backgroundColor: palette.fill }} /><T variant="footnote" style={{ marginTop: space.xs }}>{item.title}</T></Pressable>)}
+        </ScrollView>
+      </ScrollView>
+      <BottomNav active="studio" onStudio={() => undefined} onTools={() => setScreen('tools')} onGallery={() => token ? setScreen('gallery') : openAuthentication('upload')} onAccount={() => token ? setScreen('account') : openAuthentication('upload')} credits={credits} guest={!token} />
+    </View></Shell></ScreenTransition>;
+  }
   if (screen === 'scene') return (
     <ScreenTransition key="scene" direction={transitionDirection}><Shell><View style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={{ paddingHorizontal: layout.screenPadding, paddingBottom: space.xxl }}>
@@ -1097,7 +1157,7 @@ function VitrivoApp() {
 
         <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.md }}>{resultURLs.length > 1 ? l('3 satış görseli · kimlik kontrollü', '3 sales images · identity checked') : resultCaption ?? scene.title}</T>
 
-        {resultURLs.length > 1 && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingVertical: space.md }}>{resultURLs.map((url) => <Pressable key={url} onPress={() => { setResultURL(url); setShowAfter(true); }} style={{ borderRadius: radius.sm, borderWidth: 2, borderColor: resultURL === url ? palette.accent : palette.hairline, overflow: 'hidden' }}><Image source={{ uri: url }} style={{ width: 72, height: 72 }} /></Pressable>)}</ScrollView>}
+        {resultURLs.length > 1 && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingVertical: space.md }}>{resultURLs.map((url) => <Pressable key={url} onPress={() => { setResultURL(url); setResultObjectKey(resultKeysByUrl[url]); setShowAfter(true); }} style={{ borderRadius: radius.sm, borderWidth: 2, borderColor: resultURL === url ? palette.accent : palette.hairline, overflow: 'hidden' }}><Image source={{ uri: url }} style={{ width: 72, height: 72 }} /></Pressable>)}</ScrollView>}
 
         {basicMode && <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.md }}>{l('Temel silme modu kullanıldı. Düz fonlarda en iyi sonucu verir.', 'Basic removal mode was used. It works best with flat backgrounds.')}</T>}
 
@@ -1105,6 +1165,11 @@ function VitrivoApp() {
           <ToolTile icon="share-2" label={l('Paylaş', 'Share')} onPress={shareResult} disabled={Boolean(busy)} />
           <ToolTile icon="file-text" label={l('Açıklama', 'Copy')} onPress={() => setCopyOpen((x) => !x)} />
         </View>
+        {resultObjectKey ? <View style={{ flexDirection: 'row', gap: space.md, marginTop: space.md }}>
+          <ToolTile icon="sliders" label={l('Düzenle', 'Edit')} onPress={() => setScreen('editor')} disabled={Boolean(busy)} />
+          <ToolTile icon="maximize" label={l('Boyutlandır', 'Resize')} onPress={() => setScreen('export')} disabled={Boolean(busy)} />
+          <ToolTile icon="award" label={l('Filigran', 'Watermark')} onPress={() => setScreen('brand-kit')} disabled={Boolean(busy)} />
+        </View> : null}
 
         {!resultCaption && packageKind !== 'complete_listing' && compositionMode === 'openai' && resultObjectKey && (
           <Card style={{ marginTop: space.md }}>
@@ -1131,7 +1196,7 @@ function VitrivoApp() {
       <View style={{ paddingHorizontal: space.xl, paddingTop: space.md, paddingBottom: space.lg }}>
         <Button title={busy ? l('Lütfen bekleyin…', 'Please wait…') : l('Kaydet', 'Save')} icon="download" onPress={downloadResult} disabled={Boolean(busy)} />
       </View>
-      <BottomNav active="studio" onStudio={() => setScreen('upload')} onGallery={() => setScreen('gallery')} onAccount={() => setScreen('account')} credits={credits} />
+      <BottomNav active="studio" onStudio={() => setScreen('upload')} onTools={() => setScreen('tools')} onGallery={() => setScreen('gallery')} onAccount={() => setScreen('account')} credits={credits} />
     </KeyboardAvoidingView></Shell></ScreenTransition>
   );
 }

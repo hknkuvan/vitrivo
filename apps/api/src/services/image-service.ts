@@ -10,6 +10,16 @@ import { SceneGenerationService } from "./scene-generation-service.js";
 import { ShapeAnalysisService } from "./shape-analysis-service.js";
 import { createObjectStorage, type ObjectStorage } from "./object-storage.js";
 
+export const exportPresets = {
+  square_1080: { width: 1080, height: 1080, label: "Square 1:1" },
+  portrait_4_5: { width: 1080, height: 1350, label: "Portrait 4:5" },
+  story_9_16: { width: 1080, height: 1920, label: "Story 9:16" },
+  marketplace_2000: { width: 2000, height: 2000, label: "Marketplace 2000" }
+} as const;
+
+export type ExportPreset = keyof typeof exportPresets;
+export type WatermarkPosition = "northwest" | "northeast" | "center" | "southwest" | "southeast";
+
 const sceneBackgrounds: Record<SceneId, string> = {
   white_studio: `<svg width="1200" height="1200"><rect width="1200" height="1200" fill="#fff"/></svg>`,
   wood_table: `<svg width="1200" height="1200"><defs><linearGradient id="g" y2="1"><stop stop-color="#efe3d2"/><stop offset=".62" stop-color="#e5d2b7"/><stop offset=".63" stop-color="#a9794f"/><stop offset="1" stop-color="#7a5032"/></linearGradient></defs><rect width="1200" height="1200" fill="url(#g)"/></svg>`,
@@ -89,6 +99,55 @@ export class ImageService {
 
   async analyzeStoredObject(objectKey: string) {
     return this.imageQuality.analyze(await this.storage.get(objectKey));
+  }
+
+  async adjust(objectKey: string, userId: string, options: { brightness: number; saturation: number; warmth: number; sharpness: number }) {
+    const input = await this.storage.get(objectKey);
+    const outputKey = this.objectKey(userId, `${randomUUID()}-edited.jpg`);
+    const warmthShift = options.warmth * 0.08;
+    let pipeline = sharp(input).rotate().modulate({
+      brightness: options.brightness,
+      saturation: options.saturation
+    }).recomb([
+      [1 + warmthShift, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1 - warmthShift]
+    ]);
+    if (options.sharpness > 0) pipeline = pipeline.sharpen({ sigma: Math.max(0.3, options.sharpness) });
+    const output = await pipeline.jpeg({ quality: 92, chromaSubsampling: "4:4:4" }).toBuffer();
+    await this.storage.put(outputKey, output, "image/jpeg");
+    return { objectKey: outputKey };
+  }
+
+  async exportSizes(objectKey: string, userId: string, presets: ExportPreset[]) {
+    const input = await this.storage.get(objectKey);
+    const outputs: { preset: ExportPreset; objectKey: string; width: number; height: number }[] = [];
+    // Render Free'de aynı anda birkaç büyük Sharp decode işlemi OOM'a yol açabildiği için sıralı çalışır.
+    for (const preset of presets) {
+      const dimensions = exportPresets[preset];
+      const outputKey = this.objectKey(userId, `${randomUUID()}-${preset}.jpg`);
+      const output = await sharp(input).rotate().resize(dimensions.width, dimensions.height, {
+        fit: "contain",
+        background: "#ffffff",
+        withoutEnlargement: false
+      }).jpeg({ quality: 91, chromaSubsampling: "4:4:4" }).toBuffer();
+      await this.storage.put(outputKey, output, "image/jpeg");
+      outputs.push({ preset, objectKey: outputKey, width: dimensions.width, height: dimensions.height });
+    }
+    return outputs;
+  }
+
+  async addTextWatermark(objectKey: string, userId: string, options: { text: string; opacity: number; position: WatermarkPosition }) {
+    const input = await this.storage.get(objectKey);
+    const metadata = await sharp(input).metadata();
+    const width = metadata.width ?? 1200;
+    const fontSize = Math.max(28, Math.round(width * 0.045));
+    const safeText = escapeXml(options.text);
+    const overlay = Buffer.from(`<svg width="${Math.max(320, Math.round(width * 0.65))}" height="${fontSize * 2}"><style>.w{fill:white;font:bold ${fontSize}px sans-serif;paint-order:stroke;stroke:#000;stroke-width:${Math.max(2, Math.round(fontSize * 0.06))}px;stroke-opacity:.35}</style><text x="50%" y="62%" text-anchor="middle" class="w" opacity="${options.opacity}">${safeText}</text></svg>`);
+    const outputKey = this.objectKey(userId, `${randomUUID()}-watermarked.png`);
+    const output = await sharp(input).rotate().composite([{ input: overlay, gravity: options.position }]).png().toBuffer();
+    await this.storage.put(outputKey, output, "image/png");
+    return { objectKey: outputKey };
   }
 
   async compose(objectKey: string, sceneId: SceneId, userId = "anonymous", strategy: CompositionStrategy = "hybrid", referenceObjectKeys: string[] = []) {
@@ -202,4 +261,8 @@ export class ImageService {
     const safeUserId = userId.replace(/[^a-zA-Z0-9-]/g, "");
     return `users/${safeUserId}/${fileName}`;
   }
+}
+
+function escapeXml(value: string) {
+  return value.replace(/[<>&"']/g, (character) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" })[character] ?? character);
 }

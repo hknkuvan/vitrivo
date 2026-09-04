@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { appLanguage, formatLocalDate, l } from './localization';
-import { palette, radius, space } from './theme';
+import { palette, radius, shadow, space } from './theme';
 import { s } from './legacyStyles';
 import { Shell, TopBar, BottomNav, showError } from './legacyUi';
 import { Button, Card, EmptyState, Field, ListRow, Option, PlanCard, ProgressBar, ScanLine, SectionGroup, T } from './ui';
@@ -36,7 +36,7 @@ export function LaunchScreen({ onFinished }: { onFinished: () => void }) {
       Animated.timing(exit, { toValue: 0, duration: 200, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }),
     ]).start(({ finished }) => { if (finished) onFinished(); });
   }, [exit, onFinished, opacity, scale]);
-  return <Animated.View style={[s.launch, { opacity: exit }]}><StatusBar style="light" /><Animated.View style={[s.launchBrand, { opacity, transform: [{ scale }] }]}><Image source={require('./assets/splash-icon.png')} style={s.launchMark} /><Text style={s.launchWordmark}>VITRIVO</Text><Text style={s.launchTagline}>{l('Satışa hazır ürün görselleri', 'Sales-ready product images')}</Text></Animated.View></Animated.View>;
+  return <Animated.View style={[s.launch, { opacity: exit }]}><StatusBar style="dark" /><Animated.View style={[s.launchBrand, { opacity, transform: [{ scale }] }]}><Image source={require('./assets/splash-icon.png')} style={s.launchMark} /><Text style={s.launchWordmark}>Vitrivo</Text><Text style={s.launchTagline}>{l('Yapay zekâ fotoğraf atölyesi', 'AI photography atelier')}</Text></Animated.View></Animated.View>;
 }
 
 /**
@@ -326,7 +326,7 @@ export function AuthScreen({ busy, onClose, onAuthenticate, onSocialAuthenticate
   </ScrollView></KeyboardAvoidingView></Animated.View></SafeAreaView>;
 }
 
-export function AccountScreen({ token, email, credits, busy, hasPassword, providers, onStudio, onGallery, onBuyCredits, onLogout, onDelete, onDeleteSocial }: {
+export function AccountScreen({ token, email, credits, busy, hasPassword, providers, onStudio, onTools, onGallery, onBuyCredits, onLogout, onDelete, onDeleteSocial }: {
   token: string;
   email: string;
   credits: number;
@@ -334,6 +334,7 @@ export function AccountScreen({ token, email, credits, busy, hasPassword, provid
   hasPassword: boolean;
   providers: SocialProvider[];
   onStudio: () => void;
+  onTools: () => void;
   onGallery: () => void;
   onBuyCredits: () => void;
   onLogout: () => void;
@@ -357,13 +358,23 @@ export function AccountScreen({ token, email, credits, busy, hasPassword, provid
       { text: l(`${providerName} ile Doğrula ve Sil`, `Verify with ${providerName} & Delete`), style: 'destructive', onPress: () => onDeleteSocial(provider) },
     ]);
   }
-  return <Shell><View style={s.flex}><TopBar title={l('Hesabım', 'My Account')} /><ScrollView contentContainerStyle={{ paddingHorizontal: space.xl, paddingTop: space.lg, paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
-    <SectionGroup header={l('Hesap', 'Account')}>
-      <ListRow icon="mail" label={l('E-posta', 'Email')} value={email} />
-      <ListRow icon="credit-card" label={l('Kredi bakiyesi', 'Credit balance')} value={`${credits}`} onPress={onBuyCredits} last />
-    </SectionGroup>
+  return <Shell><View style={s.flex}><TopBar credits={credits} onCredits={onBuyCredits} /><ScrollView contentContainerStyle={{ paddingHorizontal: space.xl, paddingTop: space.lg, paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
+    <View style={{ alignItems: 'center', marginBottom: space.xl }}>
+      <View style={{ width: 82, height: 82, borderRadius: radius.pill, backgroundColor: palette.accentSoft, alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: palette.surface, ...shadow.card }}><T variant="display" color={palette.accent}>{email.trim()[0]?.toUpperCase() ?? 'V'}</T></View>
+      <T variant="title" style={{ marginTop: space.md }}>{email.split('@')[0] || l('Vitrivo Üyesi', 'Vitrivo Member')}</T>
+      <T variant="footnote" color={palette.inkMuted} style={{ marginTop: 2 }}>{email}</T>
+    </View>
 
-    <Button variant="primary" icon="plus" title={l('Kredi Al', 'Buy Credits')} onPress={onBuyCredits} style={{ marginBottom: space.xl }} />
+    <Card style={{ marginBottom: space.xl, backgroundColor: palette.surface, padding: space.xl }}>
+      <T variant="caption" color={palette.accent}>{l('MEVCUT KREDİ BAKİYESİ', 'CURRENT CREDIT BALANCE')}</T>
+      <View style={{ flexDirection: 'row', alignItems: 'baseline', marginTop: space.xs }}><T variant="display">{credits}</T><T variant="body" color={palette.inkMuted}> {l('Kredi', 'Credits')}</T></View>
+      <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.xs, marginBottom: space.md }}>{l('Kredileriniz süresizdir ve yalnızca üretim yaptığınızda kullanılır.', 'Credits never expire and are only used when you create.')}</T>
+      <Button variant="primary" icon="plus-circle" title={l('Kredi Satın Al', 'Buy Credits')} onPress={onBuyCredits} />
+    </Card>
+
+    <SectionGroup header={l('Hesap ve Güvenlik', 'Account & Security')}>
+      <ListRow icon="mail" label={l('E-posta ve giriş yöntemleri', 'Email & sign-in methods')} value={providers.map((p) => p === 'apple' ? 'Apple' : 'Google').join(' · ') || l('E-posta', 'Email')} last />
+    </SectionGroup>
 
     <SectionGroup header={l('Kredi hareketleri', 'Credit activity')}>
       {creditHistory.length === 0 ? (
@@ -398,35 +409,53 @@ export function AccountScreen({ token, email, credits, busy, hasPassword, provid
         {providers.map((provider) => <Button key={provider} variant="danger" title={l(`${provider === 'apple' ? 'Apple' : 'Google'} ile Doğrula ve Sil`, `Verify with ${provider === 'apple' ? 'Apple' : 'Google'} & Delete`)} onPress={() => confirmSocialDelete(provider)} disabled={busy} style={{ marginBottom: space.sm }} />)}
       </>}
     </Card>}
-  </ScrollView><BottomNav active="account" onStudio={onStudio} onGallery={onGallery} onAccount={() => undefined} credits={credits} /></View></Shell>;
+  </ScrollView><BottomNav active="account" onStudio={onStudio} onTools={onTools} onGallery={onGallery} onAccount={() => undefined} credits={credits} /></View></Shell>;
 }
 
-export function GalleryScreen({ token, credits, onStudio, onAccount }: { token: string; credits: number; onStudio: () => void; onAccount: () => void }) {
+export function GalleryScreen({ token, credits, onStudio, onTools, onAccount, onOpen }: { token: string; credits: number; onStudio: () => void; onTools: () => void; onAccount: () => void; onOpen: (job: GalleryJob) => void }) {
   const [jobs, setJobs] = useState<GalleryJob[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
-  useEffect(() => { void requestJSON<{ jobs: GalleryJob[] }>('/api/images', {}, token).then((data) => setJobs(data.jobs)).catch((reason) => setError(reason instanceof Error ? reason.message : l('Geçmiş alınamadı.', 'Could not load history.'))).finally(() => setLoading(false)); }, [token]);
+  useEffect(() => {
+    let mounted = true;
+    const load = () => requestJSON<{ jobs: GalleryJob[] }>('/api/images', {}, token).then((data) => { if (mounted) { setJobs(data.jobs); setError(undefined); } }).catch((reason) => { if (mounted) setError(reason instanceof Error ? reason.message : l('Geçmiş alınamadı.', 'Could not load history.')); }).finally(() => { if (mounted) setLoading(false); });
+    void load();
+    const timer = setInterval(() => void load(), 5_000);
+    return () => { mounted = false; clearInterval(timer); };
+  }, [token]);
   const completed = jobs.filter((job) => job.status === 'completed' && job.final_url);
-  return <Shell><View style={s.flex}><TopBar title={l('Galeri', 'Gallery')} /><ScrollView contentContainerStyle={{ paddingHorizontal: space.xl, paddingTop: space.md, paddingBottom: 120 }}>
-    <T variant="display">{l('Görselleriniz', 'Your images')}</T>
-    <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.sm, marginBottom: space.lg }}>{l('Oluşturduğunuz tüm ürün görselleri hesabınızda saklanır.', 'Every product image you create is stored on your account.')}</T>
+  const activeJobs = jobs.filter((job) => job.status === 'pending' || job.status === 'processing');
+  const failedJobs = jobs.filter((job) => job.status === 'failed' || job.status === 'cancelled').slice(0, 3);
+  return <Shell><View style={s.flex}><TopBar credits={credits} /><ScrollView contentContainerStyle={{ paddingHorizontal: space.xl, paddingTop: space.md, paddingBottom: 120 }}>
+    <T variant="caption" color={palette.accent}>{l('ATÖLYE ARŞİVİ', 'ATELIER ARCHIVE')}</T>
+    <T variant="display" style={{ marginTop: space.xs }}>{l('Galeri & Çekimlerim', 'Gallery & Creations')}</T>
+    <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.sm, marginBottom: space.lg }}>{l('Tamamlanan ve devam eden çalışmalarınız burada saklanır.', 'Your completed and active creations are kept here.')}</T>
     {loading && <ActivityIndicator color={palette.accent} />}
     {error && <T variant="footnote" color={palette.danger}>{error}</T>}
+    {activeJobs.map((job) => <Card key={job.id} style={{ marginBottom: space.md }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}><View style={{ width: 48, height: 48, borderRadius: radius.pill, backgroundColor: palette.accentSoft, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={palette.accent} /></View><View style={{ flex: 1 }}><T variant="caption" color={palette.accent}>{l('İŞLENİYOR', 'PROCESSING')}</T><T variant="headline" style={{ marginTop: 2 }}>{l('Stüdyo sahnesi oluşturuluyor', 'Creating studio scene')}</T><T variant="footnote" color={palette.inkMuted}>{l('Tamamlandığında burada görünecek.', 'It will appear here when complete.')}</T></View></View></Card>)}
+    {failedJobs.map((job) => <Card key={job.id} style={{ marginBottom: space.md }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}><View style={{ width: 48, height: 48, borderRadius: radius.pill, backgroundColor: palette.fill, alignItems: 'center', justifyContent: 'center' }}><Feather name={job.status === 'cancelled' ? 'x' : 'alert-circle'} size={20} color={palette.inkMuted} /></View><View style={{ flex: 1 }}><T variant="caption" color={palette.inkMuted}>{job.status === 'cancelled' ? l('İPTAL EDİLDİ', 'CANCELLED') : l('TAMAMLANAMADI', 'FAILED')}</T><T variant="footnote" color={palette.inkMuted}>{job.credit_refunded ? l('Kullanılan kredi otomatik iade edildi.', 'The used credit was automatically refunded.') : job.error ?? l('Bu işlem kredi kullanmadı.', 'This job did not use credit.')}</T></View></View></Card>)}
     {!loading && completed.length === 0 && <EmptyState icon="image" title={l('İlk görselinizi oluşturun', 'Create your first image')} message={l('Profesyonel ürün görselleriniz burada görünecek.', 'Your professional product images will appear here.')} action={{ label: l('Stüdyoya Git', 'Go to Studio'), onPress: onStudio }} />}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.md }}>
       {completed.map((job, index) => (
         <StaggerItem key={job.id} index={index % 6} style={{ width: '47.5%' }}>
-          <View style={{ borderRadius: radius.md, overflow: 'hidden', borderWidth: 1, borderColor: palette.hairline }}>
+          <Pressable onPress={() => onOpen(job)} style={{ borderRadius: radius.md, overflow: 'hidden', borderWidth: 1, borderColor: palette.hairline }}>
             <RevealImage uri={job.final_url!} style={{ width: '100%', aspectRatio: 1, backgroundColor: palette.fill }} />
             <View style={{ padding: space.sm }}>
-              <T variant="caption" color={palette.ink}>{scenes.find((item) => item.id === job.scene_id)?.title ?? l('Ürün Görseli', 'Product Image')}</T>
+              <T variant="caption" color={palette.ink}>{galleryJobTitle(job)}</T>
               <T variant="caption" color={palette.inkFaint}>{formatLocalDate(job.created_at)}</T>
             </View>
-          </View>
+          </Pressable>
         </StaggerItem>
       ))}
     </View>
-  </ScrollView><BottomNav active="gallery" onStudio={onStudio} onGallery={() => undefined} onAccount={onAccount} credits={credits} /></View></Shell>;
+  </ScrollView><BottomNav active="gallery" onStudio={onStudio} onTools={onTools} onGallery={() => undefined} onAccount={onAccount} credits={credits} /></View></Shell>;
+}
+
+function galleryJobTitle(job: GalleryJob) {
+  if (job.processing_mode === 'adjust') return l('Düzenlenmiş Görsel', 'Edited Image');
+  if (job.processing_mode === 'watermark') return l('Filigranlı Görsel', 'Watermarked Image');
+  if (job.processing_mode?.startsWith('export:')) return l('Boyutlandırılmış Görsel', 'Resized Image');
+  return scenes.find((item) => item.id === job.scene_id)?.title ?? l('Ürün Görseli', 'Product Image');
 }
 
 export function CreditStoreScreen({ token, userId, credits, onBalance, onBack }: { token: string; userId: string; credits: number; onBalance: (balance: number) => void; onBack: () => void }) {
@@ -501,9 +530,11 @@ export function CreditStoreScreen({ token, userId, credits, onBalance, onBack }:
     } catch (error) { showError(error); } finally { setPurchasing(undefined); }
   }
 
-  return <Shell><TopBar title={l('Krediler', 'Credits')} onBack={onBack} /><ScrollView contentContainerStyle={{ paddingHorizontal: space.xl, paddingTop: space.md, paddingBottom: 40 }}>
-    <T variant="display">{l('Kredi paketini seç', 'Choose a credit pack')}</T>
-    <T variant="body" color={palette.inkMuted} style={{ marginTop: space.sm, marginBottom: space.xl }}>{l('Tek seferlik satın alım. Abonelik yok, krediler süresizdir.', 'One-time purchase. No subscription, credits never expire.')}</T>
+  return <Shell><TopBar title={l('Kredi Mağazası', 'Credit Store')} onBack={onBack} /><ScrollView contentContainerStyle={{ paddingHorizontal: space.xl, paddingTop: space.md, paddingBottom: 40 }}>
+    <View style={{ alignSelf: 'center', backgroundColor: palette.accentSoft, borderRadius: radius.pill, paddingHorizontal: space.lg, paddingVertical: space.sm, marginBottom: space.md }}><T variant="caption" color={palette.accent}>✦ {l(`MEVCUT BAKİYE: ${credits} KREDİ`, `CURRENT BALANCE: ${credits} CREDITS`)}</T></View>
+    <T variant="display" center>{l('Atölyenizi güçlendirin', 'Power your atelier')}</T>
+    <T variant="body" color={palette.inkMuted} center style={{ marginTop: space.sm, marginBottom: space.lg }}>{l('Abonelik ve gizli taahhüt yok. Kredilerinizin kullanım süresi dolmaz.', 'No subscription or hidden commitment. Your credits never expire.')}</T>
+    <View style={{ flexDirection: 'row', justifyContent: 'center', gap: space.sm, marginBottom: space.xl }}><View style={{ backgroundColor: palette.surface, borderRadius: radius.pill, paddingHorizontal: space.sm, paddingVertical: 6 }}><T variant="caption">∞ {l('Süresiz', 'Never expires')}</T></View><View style={{ backgroundColor: palette.surface, borderRadius: radius.pill, paddingHorizontal: space.sm, paddingVertical: 6 }}><T variant="caption">▣ {l('Tek ödeme', 'One-time')}</T></View></View>
     {loading && <ActivityIndicator color={palette.accent} />}
     {storeError && <Card style={{ borderColor: palette.danger, marginBottom: space.lg }}>
       <T variant="headline" color={palette.danger}>{l('App Store bağlantısı hazır değil', 'App Store connection is not ready')}</T>
@@ -530,6 +561,7 @@ export function CreditStoreScreen({ token, userId, credits, onBalance, onBack }:
       disabled={!products.find((p) => p.id === selectedProduct) || Boolean(purchasing)}
       style={{ marginTop: space.md }}
     />
+    <Card style={{ marginTop: space.xl, backgroundColor: palette.fill, borderColor: 'transparent' }}><T variant="headline">{l('Kredi kullanım rehberi', 'Credit guide')}</T><T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.sm }}>{l('Arka plan veya beyaz fon: 1 kredi', 'Background or white studio: 1 credit')}</T><T variant="footnote" color={palette.inkMuted}>{l('Profesyonel yeniden çekim: 3 kredi', 'Professional reshoot: 3 credits')}</T><T variant="footnote" color={palette.inkMuted}>{l('3 görsellik satış paketi: 5 kredi', '3-image sales pack: 5 credits')}</T></Card>
     <Button
       variant="plain"
       title={purchasing === 'restore' ? l('Kontrol ediliyor…', 'Checking…') : l('Satın Alımları Geri Yükle', 'Restore Purchases')}
@@ -545,15 +577,24 @@ export function Processing({ step, message, onCancel, imageUri }: { step: number
   const steps = [l('Fotoğraf yükleniyor…', 'Uploading photo…'), l('Arka plan temizleniyor…', 'Removing background…'), l('Ürün sahneye yerleştiriliyor…', 'Placing product in scene…'), l('Gölge ve ışık ayarlanıyor…', 'Adjusting shadows and lighting…')];
   const label = message ?? steps[Math.min(step, steps.length - 1)];
   return <SafeAreaView style={{ flex: 1, backgroundColor: palette.bg }}><StatusBar style="dark" />
-    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.xl, gap: space.xl }}>
-      <View style={{ width: 240, height: 240, borderRadius: radius.lg, backgroundColor: palette.fill, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
+    <ScrollView contentContainerStyle={{ flexGrow: 1, paddingHorizontal: space.xl, paddingTop: space.xl, paddingBottom: space.xxl }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.lg }}><T variant="caption" color={palette.accent}>{l('ATÖLYE İŞLEMİ', 'ATELIER PROCESS')}</T><View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: palette.success }} /><T variant="caption">{l('BULUT MOTORU AKTİF', 'CLOUD ENGINE ACTIVE')}</T></View></View>
+      <Card style={{ alignItems: 'center', padding: space.lg, marginBottom: space.lg }}>
+      <View style={{ width: '100%', aspectRatio: 1, maxHeight: 310, borderRadius: radius.md, backgroundColor: palette.fill, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
         {imageUri ? <Image source={{ uri: imageUri }} style={{ width: '100%', height: '100%' }} resizeMode="cover" /> : <ActivityIndicator size="large" color={palette.accent} />}
-        <ScanLine height={240} />
+        <ScanLine height={300} />
       </View>
-      <T variant="callout" color={palette.inkMuted} center>{label}</T>
-      <T variant="footnote" color={palette.inkFaint} center style={{ maxWidth: 280 }}>{l('Uygulamayı kapatsanız bile işlem sunucuda devam eder.', 'The job continues on the server even if you close the app.')}</T>
-      {onCancel && <Pressable onPress={onCancel} hitSlop={8}><T variant="footnote" color={palette.danger}>{l('İşlemi İptal Et', 'Cancel Job')}</T></Pressable>}
-    </View>
+      <T variant="title" center style={{ marginTop: space.lg }}>{label}</T>
+      <T variant="footnote" color={palette.inkMuted} center style={{ marginTop: space.xs }}>{l('Doğal gölgeler, doku derinliği ve ortam ışığı hesaplanıyor.', 'Calculating natural shadows, texture depth and ambient light.')}</T>
+      </Card>
+
+      <Card style={{ marginBottom: space.lg }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: space.md }}><T variant="callout">{l('Stüdyo Aşamaları', 'Studio Stages')}</T><T variant="caption" color={palette.accent}>{l(`Adım ${Math.min(step + 1, 4)} / 4`, `Step ${Math.min(step + 1, 4)} / 4`)}</T></View>
+        {steps.map((item, index) => <View key={item} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm, opacity: index > step ? .45 : 1 }}><View style={{ width: 28, height: 28, borderRadius: radius.pill, backgroundColor: index <= step ? palette.accent : palette.fill, alignItems: 'center', justifyContent: 'center' }}>{index < step ? <Feather name="check" size={15} color="#FFF" /> : <T variant="caption" color={index === step ? '#FFF' : palette.inkMuted}>{index + 1}</T>}</View><T variant="footnote" color={index === step ? palette.ink : palette.inkMuted} style={{ flex: 1 }}>{item}</T>{index === step ? <ActivityIndicator size="small" color={palette.accent} /> : null}</View>)}
+      </Card>
+
+      <Card style={{ flexDirection: 'row', gap: space.md, backgroundColor: palette.accentSoft, borderColor: 'transparent', marginBottom: space.lg }}><Feather name="bell" size={20} color={palette.accent} /><View style={{ flex: 1 }}><T variant="headline">{l('Uygulamayı kapatabilirsiniz', 'You can close the app')}</T><T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.xs }}>{l('İşlem sunucuda devam eder ve tamamlandığında Galeri’nizde görünür. Başarısız olursa kredi otomatik iade edilir.', 'Processing continues on the server and appears in Gallery when complete. Credits are automatically refunded if it fails.')}</T></View></Card>
+      {onCancel && <Pressable onPress={onCancel} hitSlop={8} style={{ alignSelf: 'center', padding: space.md }}><T variant="footnote" color={palette.danger}>{l('İşlemi İptal Et', 'Cancel Job')}</T></Pressable>}
+    </ScrollView>
   </SafeAreaView>;
 }
-

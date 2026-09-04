@@ -41,8 +41,8 @@ export const API_HOST = API_URL.replace(/^https?:\/\//, '').split(':')[0];
 export const GOOGLE_SIGN_IN_ENABLED = Boolean(process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID && process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID);
 
 
-export type Screen = 'upload' | 'visualize' | 'scan' | 'scan-review' | 'package' | 'scene' | 'perspective' | 'processing' | 'result' | 'account' | 'credits' | 'gallery';
-export const SCREEN_DEPTH: Record<Screen, number> = { upload: 0, visualize: 1, scan: 1, 'scan-review': 2, package: 3, scene: 4, perspective: 5, processing: 6, result: 7, gallery: 1, account: 1, credits: 2 };
+export type Screen = 'upload' | 'tools' | 'visualize' | 'scan' | 'scan-review' | 'package' | 'scene' | 'perspective' | 'processing' | 'result' | 'account' | 'credits' | 'gallery' | 'editor' | 'export' | 'brand-kit' | 'batch' | 'copy-generator' | 'camera-guide';
+export const SCREEN_DEPTH: Record<Screen, number> = { upload: 0, tools: 1, visualize: 2, scan: 2, 'scan-review': 3, package: 4, scene: 5, perspective: 6, processing: 7, result: 8, gallery: 1, account: 1, credits: 2, editor: 9, export: 9, 'brand-kit': 9, batch: 2, 'copy-generator': 2, 'camera-guide': 2 };
 export type AuthMode = 'login' | 'signup' | 'verify' | 'forgot' | 'reset';
 export type SocialProvider = 'apple' | 'google';
 export type AuthProfile = { id: string; email: string; has_password: boolean; providers: SocialProvider[] };
@@ -62,7 +62,7 @@ export type ProductCategory = 'auto' | 'fashion' | 'cosmetics' | 'food' | 'jewel
 export type PackageKind = 'quick_listing' | 'pro_reshoot' | 'complete_listing';
 export type UploadedScanImage = PickedImage & { objectKey: string; quality: QualityReport };
 export type ScanReport = { readiness: 'ready' | 'limited' | 'retake'; coverage_score: number; quality_score: number; fidelity_score: number; recommendations: string[]; packages: { id: PackageKind; title: string; credits: number; outputs: string[]; fidelity_mode: string }[] };
-export type GalleryJob = { id: string; kind: string; status: string; scene_id?: string; final_url?: string; quality_notice?: string; error?: string; credit_cost: number; credit_refunded: boolean; created_at: string };
+export type GalleryJob = { id: string; kind: string; status: string; scene_id?: string; final_url?: string; result_object_key?: string; processing_mode?: string; quality_notice?: string; error?: string; credit_cost: number; credit_refunded: boolean; created_at: string };
 export type CreditHistoryItem = { id: string; product_id: string; transaction_id: string; credits_added: number; created_at: string };
 export type FeatherIconName = ComponentProps<typeof Feather>['name'];
 export const AnimatedPressable = Animated.createAnimatedComponent(Pressable);

@@ -11,7 +11,7 @@
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#FFFFFF"
+      "backgroundColor": "#FBF8FC"
     },
     "ios": {
       "supportsTablet": false,
@@ -59,6 +59,14 @@
         }
       ],
       [
+        "expo-camera",
+        {
+          "cameraPermission": "Ürün fotoğrafını çekim rehberiyle hazırlamak için kamera erişimi gerekir.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
         "expo-media-library",
         {
           "photosPermission": "Hazırlanan ürün görsellerini Fotoğraflar uygulamasına kaydetmek için erişim gerekir.",
@@ -71,7 +79,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#FFFFFF",
+          "backgroundColor": "#FBF8FC",
           "image": "./assets/splash-icon.png",
           "imageWidth": 220,
           "resizeMode": "contain"

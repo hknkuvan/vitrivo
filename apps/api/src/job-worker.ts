@@ -109,8 +109,15 @@ export class ImageJobWorker {
         return;
       }
 
+      let compositionObjectKey = job.objectKey;
+      if (job.processingMode === "hybrid:batch") {
+        const cutout = await this.images.removeBackground(job.objectKey, job.userId);
+        compositionObjectKey = cutout.objectKey;
+        await this.store.registerObject(cutout.objectKey, job.userId);
+        await this.store.saveJob({ ...job, bgRemovedObjectKey: cutout.objectKey, updatedAt: new Date().toISOString() });
+      }
       const strategy: CompositionStrategy = job.processingMode === "perspective" ? "perspective" : "hybrid";
-      const result = await this.images.compose(job.objectKey, job.sceneId, job.userId, strategy, job.referenceObjectKeys ?? []);
+      const result = await this.images.compose(compositionObjectKey, job.sceneId, job.userId, strategy, job.referenceObjectKeys ?? []);
       if ((await this.store.getJob(job.id))?.cancellationRequested) {
         await this.images.delete(result.objectKey);
         return void await this.cancel(job);
@@ -118,6 +125,7 @@ export class ImageJobWorker {
       await this.store.registerObject(result.objectKey, job.userId);
       await this.store.saveJob({
         ...job,
+        bgRemovedObjectKey: compositionObjectKey === job.objectKey ? job.bgRemovedObjectKey : compositionObjectKey,
         resultObjectKey: result.objectKey,
         processingMode: result.mode,
         status: "completed",

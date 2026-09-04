@@ -275,6 +275,55 @@ describe("MVP API", () => {
     expect(job.body.angle).toBe("three_quarter_left");
   });
 
+  it("editör, filigran ve çoklu boyut çıktısını kullanıcıya ait gerçek objeler olarak üretir", async () => {
+    const signup = await signupAndVerify(app, "studio-tools@example.com");
+    const auth = { Authorization: `Bearer ${signup.accessToken}` };
+    const image = await sharp({ create: { width: 900, height: 700, channels: 3, background: "#d9c9a7" } }).jpeg().toBuffer();
+    const upload = await request(app).post("/api/images/upload").set(auth).attach("image", image, "source.jpg").expect(200);
+
+    const adjusted = await request(app).post("/api/images/adjust").set(auth).send({
+      object_key: upload.body.object_key, brightness: 1.08, saturation: 1.12, warmth: 0.2, sharpness: 0.8
+    }).expect(200);
+    expect(adjusted.body.preview_url).toContain("/storage/");
+
+    const watermarked = await request(app).post("/api/images/watermark").set(auth).send({
+      object_key: adjusted.body.object_key, text: "Vitrivo", opacity: 0.7, position: "southeast"
+    }).expect(200);
+    expect(watermarked.body.preview_url).toContain("/storage/");
+
+    const exported = await request(app).post("/api/images/export-sizes").set(auth).send({
+      object_key: watermarked.body.object_key, presets: ["square_1080", "portrait_4_5"]
+    }).expect(200);
+    expect(exported.body.outputs).toHaveLength(2);
+    expect(exported.body.outputs[1]).toMatchObject({ preset: "portrait_4_5", width: 1080, height: 1350 });
+
+    const history = await request(app).get("/api/images").set(auth).expect(200);
+    expect(history.body.jobs.filter((job: { processing_mode?: string }) => ["adjust", "watermark", "export:square_1080", "export:portrait_4_5"].includes(job.processing_mode ?? ""))).toHaveLength(4);
+
+    await request(app).post("/api/images/adjust").set(auth).send({ object_key: "users/foreign/photo.png" }).expect(404);
+  }, 15_000);
+
+  it("toplu katalog isteği ürün başına gerçek iş ve kredi kaydı oluşturur", async () => {
+    const isolated = createApp({ config, startWorker: false });
+    const signup = await signupAndVerify(isolated.app, "batch@example.com");
+    const auth = { Authorization: `Bearer ${signup.accessToken}` };
+    await request(isolated.app).post("/api/dev/credits").set(auth).send({ amount: 2 }).expect(200);
+    const keys: string[] = [];
+    for (const color of ["#b32e58", "#3458c9"]) {
+      const image = await sharp({ create: { width: 128, height: 128, channels: 3, background: color } }).png().toBuffer();
+      const upload = await request(isolated.app).post("/api/images/upload").set(auth).attach("image", image, "item.png").expect(200);
+      keys.push(upload.body.object_key);
+    }
+    const batch = await request(isolated.app).post("/api/images/batch-compose").set(auth).send({ object_keys: keys, scene_id: "white_studio" }).expect(202);
+    expect(batch.body.job_ids).toHaveLength(2);
+    expect(batch.body.balance).toBe(0);
+    for (const jobId of batch.body.job_ids) {
+      const job = await request(isolated.app).get(`/api/images/${jobId}`).set(auth).expect(200);
+      expect(job.body).toMatchObject({ status: "pending", processing_mode: "hybrid:batch", credit_refunded: false });
+    }
+    isolated.jobWorker.stop();
+  });
+
   it("çıkışta sunucu oturumunu iptal eder", async () => {
     const signup = await signupAndVerify(app, "logout@example.com");
     const auth = { Authorization: `Bearer ${signup.accessToken}` };

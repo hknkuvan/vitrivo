@@ -9,6 +9,7 @@ models/
 *.xcuserstate
 xcuserdata/
 .claude/
+.stitch-import/
 
 # local-only helper scripts
 apps/api/scripts/qa-cost-test.ts

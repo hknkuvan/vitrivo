@@ -1,28 +1,26 @@
-// Vitrivo tasarım sistemi — Photoroom benzeri, disiplinli token seti.
+// Vitrivo Editorial Studio design system.
 // Kural: bu dosyanın dışında ham renk/spacing/radius yazma. Her ekran bu token'ları kullanır.
 
 export const palette = {
-  // Nötr zemin — Photoroom saf beyaz kullanıyor, biz de öyle.
-  bg: '#FFFFFF',
+  bg: '#FBF8FC',
   surface: '#FFFFFF',
-  fill: '#F1F1F4', // açık gri dolgu — pill butonlar, seçenekler, input
-  fillActive: '#E7E7EC',
-  hairline: '#E4E4E9',
-  ink: '#0A0A0A', // başlıklar, birincil metin
-  inkMuted: '#6E6E76', // alt metin
-  inkFaint: '#A0A0A8', // placeholder, pasif
-  // Tek aksan — Photoroom'un moru. Sadece birincil CTA, seçili durum, ilerleme.
-  accent: '#5B4BFF',
-  accentSoft: '#ECEAFF', // aksan tint zemin (seçili plan kartı, ikincil buton)
-  accentInk: '#5B4BFF',
+  fill: '#F4F1F6',
+  fillActive: '#EAE7ED',
+  hairline: '#E7E1EA',
+  ink: '#170A2B',
+  inkMuted: '#5D5863',
+  inkFaint: '#918A98',
+  accent: '#2E1065',
+  accentSoft: '#EEE7FA',
+  accentInk: '#4B2A82',
   onAccent: '#FFFFFF',
-  black: '#0A0A0A', // Google butonu gibi siyah dolgu CTA
+  black: '#17131C',
   onBlack: '#FFFFFF',
   success: '#1F9D63',
   danger: '#E0362C',
   // Editör / paywall degrade başlığı
-  gradientTop: '#3B2E80',
-  gradientBottom: '#6A5CD8',
+  gradientTop: '#170040',
+  gradientBottom: '#3B176F',
   // Ana sayfa sıcak başlık degrade (opsiyonel, Photoroom cream)
   warmTop: '#F3E9D6',
   warmBottom: '#FFFFFF',
@@ -30,15 +28,15 @@ export const palette = {
 
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32, xxxl: 40 } as const;
 
-export const radius = { sm: 10, md: 14, lg: 20, pill: 999 } as const;
+export const radius = { sm: 10, md: 16, lg: 24, pill: 999 } as const;
 
-// 5 boyut. Sistem fontu (SF Pro) — özel font kullanma.
+// Yerleşik iOS Georgia + sistem sans; ağdan font indirilmez, açılış gecikmez.
 export const type = {
-  display: { fontSize: 30, lineHeight: 36, fontWeight: '800' as const, letterSpacing: -0.5 },
-  title: { fontSize: 22, lineHeight: 28, fontWeight: '800' as const, letterSpacing: -0.3 },
-  headline: { fontSize: 17, lineHeight: 22, fontWeight: '700' as const },
+  display: { fontFamily: 'Georgia', fontSize: 30, lineHeight: 37, fontWeight: '600' as const, letterSpacing: -0.5 },
+  title: { fontFamily: 'Georgia', fontSize: 23, lineHeight: 29, fontWeight: '600' as const, letterSpacing: -0.3 },
+  headline: { fontFamily: 'Georgia', fontSize: 18, lineHeight: 23, fontWeight: '600' as const },
   body: { fontSize: 15, lineHeight: 21, fontWeight: '400' as const },
-  callout: { fontSize: 15, lineHeight: 20, fontWeight: '600' as const },
+  callout: { fontSize: 15, lineHeight: 20, fontWeight: '600' as const, letterSpacing: 0.1 },
   footnote: { fontSize: 13, lineHeight: 18, fontWeight: '400' as const },
   caption: { fontSize: 11, lineHeight: 14, fontWeight: '600' as const, letterSpacing: 0.4 },
 } as const;
@@ -46,10 +44,10 @@ export const type = {
 // Tek yumuşak gölge — kart yükseltmesi için. Hairline VEYA shadow, ikisi bir arada değil.
 export const shadow = {
   card: {
-    shadowColor: '#000',
-    shadowOpacity: 0.06,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 6 },
+    shadowColor: '#2E1065',
+    shadowOpacity: 0.07,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 7 },
     elevation: 3,
   },
 } as const;

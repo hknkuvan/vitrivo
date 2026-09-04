@@ -14,7 +14,7 @@ import { ImageJobWorker } from "./job-worker.js";
 import { rateLimit } from "./rate-limit.js";
 import { CopyService } from "./services/copy-service.js";
 import { BackgroundRemovalError } from "./services/background-removal-service.js";
-import { ImageService } from "./services/image-service.js";
+import { exportPresets, ImageService } from "./services/image-service.js";
 import { PasswordResetService } from "./services/password-reset-service.js";
 import { SceneGenerationError } from "./services/scene-generation-service.js";
 import { PerspectiveCorrectionError } from "./services/perspective-correction-service.js";
@@ -72,6 +72,27 @@ const productScanSchema = z.object({
   language: z.enum(["tr", "en"]).default("tr")
 });
 const iapVerifySchema = z.object({ signed_transaction_info: z.string().min(100).max(100_000) });
+const adjustImageSchema = z.object({
+  object_key: z.string().min(1),
+  brightness: z.number().min(0.5).max(1.5).default(1),
+  saturation: z.number().min(0).max(2).default(1),
+  warmth: z.number().min(-1).max(1).default(0),
+  sharpness: z.number().min(0).max(2).default(0)
+});
+const exportSizesSchema = z.object({
+  object_key: z.string().min(1),
+  presets: z.array(z.enum(Object.keys(exportPresets) as [keyof typeof exportPresets, ...(keyof typeof exportPresets)[]])).min(1).max(4)
+});
+const watermarkSchema = z.object({
+  object_key: z.string().min(1),
+  text: z.string().trim().min(1).max(40),
+  opacity: z.number().min(0.1).max(1).default(0.75),
+  position: z.enum(["northwest", "northeast", "center", "southwest", "southeast"]).default("southeast")
+});
+const batchComposeSchema = z.object({
+  object_keys: z.array(z.string().min(1)).min(1).max(6),
+  scene_id: z.enum(sceneIds)
+});
 
 export function createApp(options: { config?: AppConfig; store?: Store; startWorker?: boolean; socialVerifier?: SocialIdentityVerifier } = {}) {
   const config = options.config ?? readConfig();
@@ -364,6 +385,41 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     });
   });
 
+  app.post("/api/images/adjust", requireAuth, async (request, response) => {
+    const input = adjustImageSchema.parse(request.body);
+    const userId = (request as AuthenticatedRequest).userId;
+    if (!(await store.ownsObject(input.object_key, userId))) return response.status(404).json({ error: "Görsel bulunamadı." });
+    const edited = await imageService.adjust(input.object_key, userId, input);
+    await store.registerObject(edited.objectKey, userId);
+    await recordCompletedOutput(store, userId, input.object_key, edited.objectKey, "adjust");
+    return response.json({ object_key: edited.objectKey, preview_url: await imageService.publicUrl(edited.objectKey) });
+  });
+
+  app.post("/api/images/export-sizes", requireAuth, async (request, response) => {
+    const input = exportSizesSchema.parse(request.body);
+    const userId = (request as AuthenticatedRequest).userId;
+    if (!(await store.ownsObject(input.object_key, userId))) return response.status(404).json({ error: "Görsel bulunamadı." });
+    const outputs = await imageService.exportSizes(input.object_key, userId, input.presets);
+    for (const output of outputs) {
+      await store.registerObject(output.objectKey, userId);
+      await recordCompletedOutput(store, userId, input.object_key, output.objectKey, `export:${output.preset}`);
+    }
+    return response.json({ outputs: await Promise.all(outputs.map(async (output) => ({
+      preset: output.preset, object_key: output.objectKey, width: output.width, height: output.height,
+      url: await imageService.publicUrl(output.objectKey)
+    }))) });
+  });
+
+  app.post("/api/images/watermark", requireAuth, async (request, response) => {
+    const input = watermarkSchema.parse(request.body);
+    const userId = (request as AuthenticatedRequest).userId;
+    if (!(await store.ownsObject(input.object_key, userId))) return response.status(404).json({ error: "Görsel bulunamadı." });
+    const watermarked = await imageService.addTextWatermark(input.object_key, userId, input);
+    await store.registerObject(watermarked.objectKey, userId);
+    await recordCompletedOutput(store, userId, input.object_key, watermarked.objectKey, "watermark");
+    return response.json({ object_key: watermarked.objectKey, preview_url: await imageService.publicUrl(watermarked.objectKey) });
+  });
+
   app.post("/api/images/compose", requireAuth, async (request, response) => {
     const input = composeSchema.parse(request.body);
     const userId = (request as AuthenticatedRequest).userId;
@@ -388,6 +444,32 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     });
     if (workerEnabled) jobWorker.wake();
     response.status(202).json({ job_id: jobId, status: "pending", balance: await store.creditBalance(userId) });
+  });
+
+  app.post("/api/images/batch-compose", requireAuth, async (request, response) => {
+    const input = batchComposeSchema.parse(request.body);
+    const userId = (request as AuthenticatedRequest).userId;
+    const objectKeys = [...new Set(input.object_keys)];
+    if (objectKeys.length !== input.object_keys.length) return response.status(400).json({ error: "Her ürün için farklı bir fotoğraf gönderin." });
+    if (await dailyLimitExceededBy(store, userId, config.AI_JOB_LIMIT_PER_DAY, objectKeys.length)) return response.status(429).json({ error: "Bu toplu işlem günlük yapay zekâ sınırını aşar.", code: "DAILY_AI_LIMIT" });
+    const ownership = await Promise.all(objectKeys.map((key) => store.ownsObject(key, userId)));
+    if (ownership.some((owned) => !owned)) return response.status(404).json({ error: "Ürün fotoğraflarından biri bulunamadı." });
+    const creditCost = objectKeys.length;
+    if (!(await store.consumeCredits(userId, creditCost))) return response.status(402).json({ error: `Bu işlem için ${creditCost} kredi gerekiyor.`, code: "INSUFFICIENT_CREDITS" });
+    const now = new Date().toISOString();
+    const jobs: ImageJob[] = objectKeys.map((objectKey) => ({
+      id: randomUUID(), userId, objectKey, sceneId: input.scene_id, kind: "compose", status: "pending",
+      attempts: 0, maxAttempts: 3, cancellationRequested: false, creditCost: 1, creditRefunded: false,
+      processingMode: "hybrid:batch", createdAt: now, updatedAt: now
+    }));
+    try {
+      for (const job of jobs) await store.saveJob(job);
+    } catch (error) {
+      await store.addCredits(userId, creditCost);
+      throw error;
+    }
+    if (workerEnabled) jobWorker.wake();
+    return response.status(202).json({ job_ids: jobs.map((job) => job.id), status: "pending", balance: await store.creditBalance(userId) });
   });
 
   app.post("/api/images/visualize", requireAuth, async (request, response) => {
@@ -474,7 +556,8 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     response.json({ jobs: await Promise.all(jobs.map(async (job) => ({
       id: job.id, kind: job.kind, status: job.status, scene_id: job.sceneId,
       final_url: job.resultObjectKey ? await imageService.publicUrl(job.resultObjectKey) : job.finalUrl,
-      quality_notice: job.qualityNotice, error: job.error, credit_cost: job.creditCost,
+      result_object_key: job.resultObjectKey,
+      processing_mode: job.processingMode, quality_notice: job.qualityNotice, error: job.error, credit_cost: job.creditCost,
       credit_refunded: job.creditRefunded, created_at: job.createdAt, updated_at: job.updatedAt
     }))) });
   });
@@ -544,6 +627,21 @@ async function dailyLimitReached(store: Store, userId: string, limit: number) {
   const start = new Date();
   start.setUTCHours(0, 0, 0, 0);
   return (await store.countJobsSince(userId, start.toISOString())) >= limit;
+}
+
+async function dailyLimitExceededBy(store: Store, userId: string, limit: number, additionalJobs: number) {
+  const start = new Date();
+  start.setUTCHours(0, 0, 0, 0);
+  return (await store.countJobsSince(userId, start.toISOString())) + additionalJobs > limit;
+}
+
+async function recordCompletedOutput(store: Store, userId: string, sourceObjectKey: string, resultObjectKey: string, processingMode: string) {
+  const now = new Date().toISOString();
+  await store.saveJob({
+    id: randomUUID(), userId, objectKey: sourceObjectKey, resultObjectKey, kind: "compose", status: "completed",
+    attempts: 1, maxAttempts: 1, cancellationRequested: false, creditCost: 0, creditRefunded: false,
+    processingMode, createdAt: now, updatedAt: now
+  });
 }
 
 async function createSession(userId: string, store: Store, config: AppConfig) {
