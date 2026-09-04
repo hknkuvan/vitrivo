@@ -86,14 +86,20 @@ export class SceneGenerationService {
     const provider = this.activeProvider();
 
     const sourceProducts = (Array.isArray(products) ? products : [products]).slice(0, provider === "openai" ? 3 : 1);
-    const normalizedProducts = await Promise.all(sourceProducts.map((product) => sharp(product)
-      .rotate()
-      .resize(1024, 1024, { fit: "inside", withoutEnlargement: true })
-      // JPEG greatly reduces upload time versus PNG while 4:4:4 keeps logos and
-      // fine product edges intact. Transparent legacy cutouts are flattened white.
-      .flatten({ background: "#ffffff" })
-      .jpeg({ quality: 94, chromaSubsampling: "4:4:4" })
-      .toBuffer()));
+    const normalizedProducts: Buffer[] = [];
+    // Decode and encode one reference at a time. libvips native allocations are
+    // outside Node's heap, so Promise.all could OOM a 512 MB instance even though
+    // JavaScript heap metrics looked healthy.
+    for (const product of sourceProducts) {
+      normalizedProducts.push(await sharp(product)
+        .rotate()
+        .resize(1024, 1024, { fit: "inside", withoutEnlargement: true })
+        // JPEG greatly reduces upload time versus PNG while 4:4:4 keeps logos and
+        // fine product edges intact. Transparent legacy cutouts are flattened white.
+        .flatten({ background: "#ffffff" })
+        .jpeg({ quality: 94, chromaSubsampling: "4:4:4" })
+        .toBuffer());
+    }
     const multipleReferences = normalizedProducts.length > 1;
     const prompt = [
       `Re-photograph the exact physical product from ${multipleReferences ? "all supplied reference views" : "the supplied reference"} as a premium commercial ecommerce photograph; do not merely paste it onto a new background.`,

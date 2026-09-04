@@ -97,9 +97,14 @@ export class ImageService {
     if (activeMode !== "local" && (strategy === "perspective" || activeMode === "openai")) {
       // Professional mode uses the original multi-angle photos. The cutout is only
       // a fallback for older clients and must not replace richer identity references.
-      const references = referenceObjectKeys.length > 0
-        ? await Promise.all(referenceObjectKeys.slice(0, 3).map((key) => this.storage.get(key)))
-        : [input];
+      const references: Buffer[] = [];
+      if (referenceObjectKeys.length > 0) {
+        // R2 downloads are intentionally sequential. Three large response buffers
+        // arriving together can exceed the native-memory headroom on Render Free.
+        for (const key of referenceObjectKeys.slice(0, 3)) references.push(await this.storage.get(key));
+      } else {
+        references.push(input);
+      }
       const generated = await this.sceneGeneration.generate(references, sceneId);
       const outputKey = this.objectKey(userId, `${randomUUID()}-${sceneId}-ai.png`);
       await this.storage.put(outputKey, generated, "image/png");

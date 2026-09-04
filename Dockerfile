@@ -8,6 +8,9 @@ RUN npm run build --workspace @aifoto/api
 
 FROM node:22-bookworm-slim AS runtime
 ENV NODE_ENV=production
+ENV MALLOC_ARENA_MAX=2
+ENV UV_THREADPOOL_SIZE=1
+ENV OMP_NUM_THREADS=1
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY apps/api/package.json apps/api/package.json

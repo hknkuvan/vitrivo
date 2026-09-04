@@ -89,7 +89,7 @@ export class BackgroundRemovalService {
       this.localAiSession ??= ort.InferenceSession.create(this.config.LOCAL_BG_MODEL_PATH, {
         executionProviders: ["cpu"],
         graphOptimizationLevel: "all",
-        intraOpNumThreads: 2,
+        intraOpNumThreads: 1,
         interOpNumThreads: 1
       });
       session = await this.localAiSession;

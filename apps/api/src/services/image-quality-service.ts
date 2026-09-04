@@ -101,7 +101,13 @@ export class ImageQualityService {
 
   async enhance(input: Buffer, report: ImageQualityReport) {
     const metadata = await sharp(input).metadata();
-    let pipeline = sharp(input).rotate().toColourspace("srgb");
+    // AI providers receive at most 1024 px references and cutouts are capped at
+    // 2048 px. Keeping a 12–25 MP original in R2 only increases upload, download,
+    // decode memory and latency without improving the generated result.
+    let pipeline = sharp(input)
+      .rotate()
+      .resize({ width: 2560, height: 2560, fit: "inside", withoutEnlargement: true })
+      .toColourspace("srgb");
     let enhanced = false;
 
     if (report.grade !== "retake" && !metadata.hasAlpha) {
