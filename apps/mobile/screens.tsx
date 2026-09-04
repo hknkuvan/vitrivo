@@ -1,4 +1,5 @@
 import { Feather } from '@expo/vector-icons';
+import { GoogleSigninButton } from '@react-native-google-signin/google-signin';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import * as Linking from 'expo-linking';
 import { StatusBar } from 'expo-status-bar';
@@ -10,7 +11,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { appLanguage, formatLocalDate, l } from './localization';
-import { palette, radius, shadow, space } from './theme';
+import { fonts, palette, radius, shadow, space } from './theme';
 import { s } from './legacyStyles';
 import { Shell, TopBar, BottomNav, showError } from './legacyUi';
 import { Button, Card, EmptyState, Field, ListRow, Option, PlanCard, ProgressBar, ScanLine, SectionGroup, T } from './ui';
@@ -36,7 +37,12 @@ export function LaunchScreen({ onFinished }: { onFinished: () => void }) {
       Animated.timing(exit, { toValue: 0, duration: 200, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }),
     ]).start(({ finished }) => { if (finished) onFinished(); });
   }, [exit, onFinished, opacity, scale]);
-  return <Animated.View style={[s.launch, { opacity: exit }]}><StatusBar style="dark" /><Animated.View style={[s.launchBrand, { opacity, transform: [{ scale }] }]}><Image source={require('./assets/splash-icon.png')} style={s.launchMark} /><Text style={s.launchWordmark}>Vitrivo</Text><Text style={s.launchTagline}>{l('Yapay zekâ fotoğraf atölyesi', 'AI photography atelier')}</Text></Animated.View></Animated.View>;
+  return <Animated.View style={[s.launch, { opacity: exit }]}><StatusBar style="dark" /><Animated.View style={[{ width: '100%', flex: 1, paddingHorizontal: 24, paddingTop: 58, paddingBottom: 42 }, { opacity, transform: [{ scale }] }]}>
+    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}><View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: '#5654A8' }} /><T variant="caption" color={palette.accent}>{l('STÜDYO AI CANLI', 'STUDIO AI LIVE')}</T></View><Text style={{ fontFamily: fonts.serifRegular, fontStyle: 'italic', color: palette.inkMuted, fontSize: 13 }}>{l('İlk Gösterim', 'Edition Première')}</Text></View>
+    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><View style={{ width: 92, height: 92, borderRadius: 46, borderWidth: 1, borderColor: palette.accent, backgroundColor: palette.surface, alignItems: 'center', justifyContent: 'center', ...shadow.card }}><Text style={{ fontFamily: fonts.serifMedium, color: palette.accent, fontSize: 34 }}>V</Text></View><View style={{ marginTop: 10, borderRadius: radius.pill, backgroundColor: palette.accent, paddingHorizontal: 12, paddingVertical: 5 }}><T variant="caption" color="#FFF">CALIBRATING</T></View><Text style={[s.launchWordmark, { marginTop: 20 }]}>Vitrivo</Text><Text style={s.launchTagline}>{l('ATELIER NEURAL ENGINE 4.2', 'ATELIER NEURAL ENGINE 4.2')}</Text></View>
+    <View style={{ backgroundColor: palette.surface, borderRadius: radius.lg, padding: 8, borderWidth: 1, borderColor: palette.hairline, ...shadow.card }}><Image source={require('./assets/scenes/result-demo.jpg')} style={{ width: '100%', height: 150, borderRadius: radius.md }} resizeMode="cover" /><View style={{ position: 'absolute', left: 18, bottom: 18, backgroundColor: 'rgba(23,0,64,.74)', borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 5 }}><T variant="caption" color="#FFF">SAMPLE FRAME · CÔTE D’AZUR</T></View></View>
+    <T variant="footnote" color={palette.inkMuted} center style={{ marginTop: space.md }}>{l('Akıllı Ürün Fotoğrafçılığı & Fotorealistik Stüdyo Sahneleri', 'Intelligent Product Photography & Photorealistic Studio Scenes')}</T>
+  </Animated.View></Animated.View>;
 }
 
 /**
@@ -94,38 +100,26 @@ export function RevealImage({ uri, style }: { uri: string; style: ComponentProps
  */
 export function AiDisclosureScreen({ onAccept, onDecline }: { onAccept: () => void; onDecline: () => void }) {
   return <SafeAreaView style={{ flex: 1, backgroundColor: palette.bg }}><StatusBar style="dark" />
-    <ScrollView contentContainerStyle={{ paddingHorizontal: space.xl, paddingTop: space.xl, paddingBottom: space.xxl }}>
-      <View style={{ width: 52, height: 52, borderRadius: radius.md, backgroundColor: palette.accentSoft, alignItems: 'center', justifyContent: 'center', marginBottom: space.lg }}>
-        <Feather name="shield" size={24} color={palette.accent} />
-      </View>
-      <T variant="display">{l('Görselleriniz nasıl işlenir', 'How your images are processed')}</T>
+    <View style={{ height: 56, paddingHorizontal: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}><Pressable onPress={onDecline} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}><Feather name="x" size={22} color={palette.ink} /></Pressable><View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: '#5654A8' }} /><T variant="caption" color={palette.accent}>{l('AI VERİ & GÜVENLİK', 'AI DATA & SAFETY')}</T></View><View style={{ width: 44 }} /></View>
+    <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: space.sm, paddingBottom: 132 }} showsVerticalScrollIndicator={false}>
+      <View style={{ width: 58, height: 58, borderRadius: 29, backgroundColor: palette.accentSoft, alignItems: 'center', justifyContent: 'center', marginBottom: space.md }}><Feather name="shield" size={25} color={palette.accent} /></View>
+      <T variant="display">{l('Veri Güvenliği ve Açık Rıza', 'Data Safety & Explicit Consent')}</T>
       <T variant="body" color={palette.inkMuted} style={{ marginTop: space.sm }}>
         {l(
           'Seçtiğiniz ürün, mekân ve isteğe bağlı kişi veya vücut bölgesi fotoğrafları; arka plan temizleme, sahne ve gerçekçi yerleştirme önizlemesi oluşturma için sunucularımız üzerinden aşağıdaki üçüncü taraf yapay zekâ servislerine gönderilir:',
           'The product, location, and optional person or body-area photos you select are sent through our servers to the following third-party AI services for background removal, scene generation, and realistic placement previews:',
         )}
       </T>
-      <View style={{ marginTop: space.md, marginBottom: space.lg, gap: space.sm }}>
-        {AI_PROVIDERS.map((provider) => (
-          <View key={provider} style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-            <Feather name="check-circle" size={16} color={palette.accent} />
-            <T variant="callout">{provider}</T>
-          </View>
-        ))}
-      </View>
-      <T variant="footnote" color={palette.inkMuted}>
-        {l(
-          'Yalnızca seçtiğiniz fotoğraflar ve ürün bilgileri paylaşılır. Adınız, e-postanız veya ödeme bilgileriniz bu servislere gönderilmez. Fotoğraflar bu sağlayıcılar tarafından model eğitimi için kullanılmaz.',
-          'Only the photos and product details you provide are shared. Your name, email, or payment details are never sent to these services. Photos are not used by these providers to train models.',
-        )}
-      </T>
-      <Text onPress={() => void Linking.openURL(`${API_URL}/privacy`)} style={{ color: palette.accent, fontWeight: '700', marginTop: space.md, fontSize: 14 }}>
-        {l('Gizlilik Politikası', 'Privacy Policy')}
-      </Text>
+      <Card style={{ marginTop: space.lg, marginBottom: space.lg, padding: 0, overflow: 'hidden' }}>
+        {AI_PROVIDERS.map((provider, index) => <View key={provider} style={{ minHeight: 66, paddingHorizontal: space.md, flexDirection: 'row', alignItems: 'center', gap: space.md, borderBottomWidth: index === AI_PROVIDERS.length - 1 ? 0 : StyleSheet.hairlineWidth, borderBottomColor: palette.hairline }}><View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: palette.fill, alignItems: 'center', justifyContent: 'center' }}><Feather name={index === 0 ? 'aperture' : index === 1 ? 'cloud' : index === 2 ? 'cpu' : 'scissors'} size={17} color={palette.accent} /></View><View style={{ flex: 1 }}><T variant="callout">{provider}</T><T variant="footnote" color={palette.inkMuted}>{index === 0 ? l('Görsel üretimi', 'Image generation') : index === 1 ? l('Yedek görsel motoru', 'Fallback image engine') : index === 2 ? l('Görsel işleme altyapısı', 'Image processing') : l('Arka plan ayırma', 'Background separation')}</T></View><View style={{ backgroundColor: palette.accentSoft, borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 4 }}><T variant="caption" color={palette.accent}>{l('GÜVENLİ', 'SECURE')}</T></View></View>)}
+      </Card>
+      <View style={{ flexDirection: 'row', gap: space.md, backgroundColor: palette.accent, borderRadius: radius.lg, padding: space.lg, marginBottom: space.md }}><Feather name="lock" size={21} color="#FFF" /><View style={{ flex: 1 }}><T variant="headline" color="#FFF">{l('Veri İşleme Mantığı', 'Data Processing Policy')}</T><T variant="footnote" color="rgba(255,255,255,.78)" style={{ marginTop: 4 }}>{l('Yalnızca sizin seçtiğiniz fotoğraflar, yalnızca istediğiniz sonucu üretmek için aktarılır.', 'Only photos you select are transferred, solely to create the result you request.')}</T></View></View>
+      <View style={{ flexDirection: 'row', gap: space.md, backgroundColor: palette.surface, borderRadius: radius.lg, padding: space.md, borderWidth: 1, borderColor: palette.hairline }}><Feather name="check-circle" size={19} color={palette.success} /><T variant="footnote" color={palette.inkMuted} style={{ flex: 1 }}>{l('Adınız, e-postanız ve ödeme bilgileriniz yapay zekâ sağlayıcılarına gönderilmez. Fotoğraflar model eğitimi için kullanılmaz.', 'Your name, email and payment details are never sent to AI providers. Photos are not used for model training.')}</T></View>
+      <Pressable onPress={() => void Linking.openURL(`${API_URL}/privacy`)} style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center', marginTop: space.sm }}><T variant="caption" color={palette.accent}>{l('GİZLİLİK POLİTİKASINI İNCELE', 'REVIEW PRIVACY POLICY')}</T></Pressable>
     </ScrollView>
-    <View style={{ paddingHorizontal: space.xl, paddingTop: space.md, paddingBottom: space.lg, gap: space.sm }}>
-      <Button variant="primary" title={l('Kabul Ediyorum ve Devam Et', 'I Agree & Continue')} onPress={onAccept} />
-      <Button variant="plain" title={l('Vazgeç', 'Not Now')} onPress={onDecline} />
+    <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 20, paddingTop: space.md, paddingBottom: space.lg, gap: space.sm, backgroundColor: palette.bg }}>
+      <Button variant="primary" title={l('Onayla ve Devam Et', 'Agree & Continue')} icon="arrow-right" onPress={onAccept} />
+      <Button variant="plain" title={l('Şimdi Değil', 'Not Now')} onPress={onDecline} />
     </View>
   </SafeAreaView>;
 }
@@ -136,55 +130,19 @@ export function AiDisclosureScreen({ onAccept, onDecline }: { onAccept: () => vo
  */
 export function OnboardingScreen({ onComplete }: { onComplete: (answers: Record<string, string>, startWithPhoto: boolean) => void }) {
   const [step, setStep] = useState(0);
-  const [answers, setAnswers] = useState<Record<string, string>>({});
-  const total = ONBOARDING_STEPS.length + 1;
-  const isPhotoStep = step === ONBOARDING_STEPS.length;
-  const current = ONBOARDING_STEPS[step];
-
-  function choose(option: string) {
-    setAnswers((prev) => ({ ...prev, [current!.key]: option }));
-    setStep((s) => s + 1);
-  }
-
-  return <SafeAreaView style={{ flex: 1, backgroundColor: palette.bg }}><StatusBar style="dark" />
-    <View style={{ flex: 1, paddingHorizontal: space.xl }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 40, marginTop: space.sm }}>
-        {step > 0 ? (
-          <Pressable onPress={() => setStep((s) => s - 1)} hitSlop={10} accessibilityRole="button" accessibilityLabel={l('Geri', 'Back')}>
-            <Feather name="chevron-left" size={24} color={palette.ink} />
-          </Pressable>
-        ) : <View style={{ width: 24 }} />}
-      </View>
-      <ProgressBar value={(step + 1) / total} />
-
-      {isPhotoStep ? (
-        <View style={{ flex: 1 }}>
-          <T variant="display">{l('Bir fotoğraftan başla', 'Start from a photo')}</T>
-          <T variant="body" color={palette.inkMuted} style={{ marginTop: space.sm }}>
-            {l('Ürün fotoğrafınızın arka planını saniyeler içinde temizleyin.', 'Clean up your product photo background in seconds.')}
-          </T>
-          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.md }}>
-            <View style={{ width: 132, height: 132, borderRadius: radius.lg, backgroundColor: palette.accentSoft, alignItems: 'center', justifyContent: 'center' }}>
-              <Feather name="image" size={44} color={palette.accent} />
-            </View>
-          </View>
-          <View style={{ gap: space.sm, paddingBottom: space.xl }}>
-            <Button variant="primary" icon="camera" title={l('Bir fotoğraf seç', 'Choose a photo')} onPress={() => onComplete(answers, true)} />
-            <Button variant="plain" title={l('Şimdilik geç', 'Skip for now')} onPress={() => onComplete(answers, false)} />
-          </View>
-        </View>
-      ) : current ? (
-        <ScrollView contentContainerStyle={{ paddingBottom: space.xxl }} showsVerticalScrollIndicator={false}>
-          <T variant="display" style={{ marginTop: space.lg, marginBottom: space.xl }}>{current.question}</T>
-          <View style={{ gap: space.sm }}>
-            {current.options.map((option) => (
-              <Option key={option} label={option} selected={answers[current.key] === option} onPress={() => choose(option)} />
-            ))}
-          </View>
-        </ScrollView>
-      ) : null}
-    </View>
-  </SafeAreaView>;
+  const slides = [
+    { title: l('Pahalı Işık ve Stüdyo Masraflarına Son.', 'End Expensive Lighting and Studio Costs.'), text: l('Akıllı telefonunuzla çektiğiniz sıradan ürün fotoğraflarını saniyeler içinde lüks katalog ve e-ticaret sahnelerine dönüştürün.', 'Turn ordinary phone photos into luxury catalog and commerce scenes in seconds.'), image: require('./assets/scenes/result-demo.jpg') },
+    { title: l('Ürününüzün Kimliğini Koruyun.', 'Keep Your Product Identity Intact.'), text: l('Logo, doku, renk ve ürün formu korunurken yalnızca ışık, kadraj ve sahne profesyonelleştirilir.', 'Preserve logo, texture, color and form while professionalizing light, framing and scene.'), image: require('./assets/scenes/white-studio.jpg') },
+    { title: l('Her Satış Kanalına Hazır.', 'Ready for Every Sales Channel.'), text: l('Tek çekimden mağaza, sosyal medya ve reklam boyutlarında tutarlı bir ürün kataloğu hazırlayın.', 'Build a consistent catalog for stores, social and ads from one shoot.'), image: require('./assets/scenes/wood-table.jpg') },
+  ];
+  const slide = slides[step]!;
+  return <SafeAreaView style={{ flex: 1, backgroundColor: palette.bg }}><StatusBar style="dark" /><ScrollView contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 20, paddingBottom: space.xl }} showsVerticalScrollIndicator={false}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingTop: space.sm }}><View style={{ flex: 1, height: 4, borderRadius: radius.pill, backgroundColor: palette.fill }}><View style={{ width: `${((step + 1) / 3) * 100}%`, height: 4, borderRadius: radius.pill, backgroundColor: palette.accent }} /></View><T variant="caption" color={palette.inkMuted}>{l(`ADIM ${step + 1} / 3`, `STEP ${step + 1} / 3`)}</T></View>
+    <View style={{ marginTop: space.md, height: 330, borderRadius: radius.lg, overflow: 'hidden', backgroundColor: palette.fill }}><View style={{ flex: 1, flexDirection: 'row' }}><View style={{ flex: 1 }}><Image source={require('./assets/scenes/lifestyle-indoor.jpg')} style={{ width: '100%', height: '100%' }} resizeMode="cover" /><View style={{ position: 'absolute', left: 10, bottom: 10, backgroundColor: 'rgba(23,0,64,.75)', borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 5 }}><T variant="caption" color="#FFF">{l('HAM ÇEKİM', 'RAW CAPTURE')}</T></View></View><View style={{ flex: 1 }}><Image source={slide.image} style={{ width: '100%', height: '100%' }} resizeMode="cover" /><View style={{ position: 'absolute', right: 10, bottom: 10, backgroundColor: 'rgba(255,255,255,.9)', borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 5 }}><T variant="caption" color={palette.accent}>{l('KAYDIR & KARŞILAŞTIR', 'SLIDE & COMPARE')}</T></View></View></View><View style={{ position: 'absolute', left: '50%', top: '50%', marginLeft: -18, marginTop: -18, width: 36, height: 36, borderRadius: 18, backgroundColor: '#FFF', alignItems: 'center', justifyContent: 'center', ...shadow.card }}><Feather name="chevrons-left" size={15} color={palette.accent} /></View></View>
+    <View style={{ paddingVertical: space.lg }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}><Feather name="zap" size={15} color="#5654A8" /><T variant="caption" color="#5654A8">{l('ATÖLYE DEVRİMİ', 'ATELIER REVOLUTION')}</T></View><T variant="display" style={{ marginTop: space.sm }}>{slide.title}</T><T variant="body" color={palette.inkMuted} style={{ marginTop: space.sm }}>{slide.text}</T></View>
+    <View style={{ gap: space.sm, marginBottom: space.lg }}>{[{ icon: 'zap' as const, title: l('10× Daha Hızlı Sezon Lansmanı', '10× Faster Season Launch'), text: l('Saatler süren ışık kurulumunu ve kurgu döngüsünü ortadan kaldırın.', 'Remove hours of lighting setup and editing.') }, { icon: 'grid' as const, title: l('Piksel Kayıpsız 4K Doku Koruma', 'Pixel-Perfect 4K Texture Preservation'), text: l('Seramik, tekstil ve kumaş detayları doğal görünür.', 'Ceramic, textile and fabric detail stays natural.') }].map((item) => <View key={item.title} style={{ flexDirection: 'row', gap: space.md, backgroundColor: palette.surface, borderRadius: radius.lg, padding: space.md, borderWidth: 1, borderColor: palette.hairline }}><View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: palette.accentSoft, alignItems: 'center', justifyContent: 'center' }}><Feather name={item.icon} size={18} color={palette.accent} /></View><View style={{ flex: 1 }}><T variant="callout">{item.title}</T><T variant="footnote" color={palette.inkMuted} style={{ marginTop: 2 }}>{item.text}</T></View></View>)}</View>
+    <View style={{ marginTop: 'auto', flexDirection: 'row', alignItems: 'center', gap: space.sm }}><Button variant="plain" title={l('Atla', 'Skip')} onPress={() => onComplete({}, false)} style={{ width: 88 }} /><Button variant="primary" title={step === 2 ? l('Fotoğrafla Başla', 'Start with a Photo') : l('Devam Et', 'Continue')} icon="arrow-right" onPress={() => step === 2 ? onComplete({}, true) : setStep((value) => value + 1)} style={{ flex: 1 }} /></View>
+  </ScrollView></SafeAreaView>;
 }
 
 export function AuthScreen({ busy, onClose, onAuthenticate, onSocialAuthenticate, onVerifyEmail }: {
@@ -273,55 +231,46 @@ export function AuthScreen({ busy, onClose, onAuthenticate, onSocialAuthenticate
   const showPasswordToggle = (
     <Pressable onPress={() => setShowPassword((v) => !v)} hitSlop={8}><T variant="footnote" color={palette.accent}>{showPassword ? l('Gizle', 'Hide') : l('Göster', 'Show')}</T></Pressable>
   );
-  return <SafeAreaView style={{ flex: 1, backgroundColor: palette.bg }}><StatusBar style="dark" /><Animated.View style={[{ flex: 1 }, { opacity: panel, transform: [{ translateY: panel.interpolate({ inputRange: [0, 1], outputRange: [28, 0] }) }] }]}><KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView contentContainerStyle={{ flexGrow: 1, paddingHorizontal: space.xl, paddingTop: space.lg, paddingBottom: space.xxxl, justifyContent: 'center' }} keyboardShouldPersistTaps="handled">
-    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.xxl }}>
-      <View style={{ width: 44, height: 44, borderRadius: radius.md, backgroundColor: palette.accent, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: '#FFF', fontWeight: '800', fontSize: 20 }}>V</Text></View>
-      {isEntry && <Pressable accessibilityRole="button" accessibilityLabel={l('Kapat', 'Close')} onPress={onClose} hitSlop={10}><Feather name="x" size={22} color={palette.inkMuted} /></Pressable>}
+  return <SafeAreaView style={{ flex: 1, backgroundColor: palette.bg }}><StatusBar style="dark" /><Animated.View style={[{ flex: 1 }, { opacity: panel, transform: [{ translateY: panel.interpolate({ inputRange: [0, 1], outputRange: [28, 0] }) }] }]}><KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 20, paddingTop: space.sm, paddingBottom: space.xxl }} keyboardShouldPersistTaps="handled">
+    <View style={{ height: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={l('Kapat', 'Close')} onPress={onClose} hitSlop={10} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}><Feather name="x" size={23} color={palette.ink} /></Pressable>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: '#4F46E5' }} /><T variant="caption" color={palette.accent}>{l('AI ATÖLYE VİZÖR', 'AI ATELIER ACCESS')}</T></View>
+      <View style={{ width: 44 }} />
     </View>
-    <T variant="display">{title}</T>
-    <T variant="body" color={palette.inkMuted} style={{ marginTop: space.sm, marginBottom: space.xl }}>{subtitle}</T>
-
-    {isEntry && <View style={{ gap: space.md, marginBottom: space.lg }}>
-      {GOOGLE_SIGN_IN_ENABLED && Platform.OS !== 'web' && (
-        <Button variant="black" icon="chrome" title={l('Google ile Devam Et', 'Continue with Google')} onPress={() => void signInWithProvider('google')} disabled={busy} />
-      )}
-      {appleAvailable && <AppleAuthentication.AppleAuthenticationButton buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE} buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.BLACK} cornerRadius={radius.lg} style={{ width: '100%', height: 54 }} onPress={() => void signInWithProvider('apple')} />}
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, marginVertical: space.xs }}>
-        <View style={{ flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: palette.hairline }} />
-        <T variant="caption" color={palette.inkFaint}>{l('VEYA', 'OR')}</T>
-        <View style={{ flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: palette.hairline }} />
-      </View>
-    </View>}
-
-    {mode !== 'reset' && mode !== 'verify' && (
-      <Field label={l('E-posta', 'Email')} autoCapitalize="none" autoComplete="email" keyboardType="email-address" value={email} onChangeText={setEmail} placeholder={l('ornek@eposta.com', 'name@example.com')} />
-    )}
-    {mode !== 'forgot' && mode !== 'verify' && (
-      <Field label={l('Şifre', 'Password')} secureTextEntry={!showPassword} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={password} onChangeText={setPassword} placeholder={l('En az 10 karakter', 'At least 10 characters')} right={showPasswordToggle} />
-    )}
-    {mode === 'signup' && <>
-      <Field label={l('Şifreyi tekrar yazın', 'Confirm password')} secureTextEntry={!showPassword} autoComplete="new-password" value={passwordAgain} onChangeText={setPasswordAgain} placeholder={l('Şifrenizi tekrar yazın', 'Enter your password again')} />
-      <T variant="footnote" color={passwordStrong ? palette.success : palette.inkMuted} style={{ marginTop: -space.xs, marginBottom: space.md }}>{passwordStrong ? l('Güçlü parola koşulları tamam', 'Strong password requirements met') : l('10+ karakter · en az 1 harf · en az 1 rakam', '10+ characters · at least 1 letter · at least 1 number')}</T>
-      <Pressable onPress={() => setTermsAccepted((v) => !v)} style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.lg }}>
-        <View style={{ width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, borderColor: termsAccepted ? palette.accent : palette.hairline, backgroundColor: termsAccepted ? palette.accent : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
-          {termsAccepted && <Feather name="check" size={14} color="#FFF" />}
+    <View style={{ flex: 1, justifyContent: 'center' }}>
+      <View style={{ backgroundColor: palette.surface, borderRadius: radius.xl, padding: space.lg, borderWidth: 1, borderColor: 'rgba(228,226,220,.8)', ...shadow.card }}>
+        <View style={{ width: 40, height: 5, borderRadius: radius.pill, backgroundColor: palette.fillActive, alignSelf: 'center', marginBottom: space.md }} />
+        <View style={{ alignItems: 'center', marginBottom: space.md }}>
+          <View style={{ backgroundColor: palette.fill, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 5, marginBottom: space.sm }}><T variant="caption" color={palette.accent}>{l('VITRIVO ATÖLYE ERİŞİMİ', 'VITRIVO ATELIER ACCESS')}</T></View>
+          <T variant="title" center>{title}</T>
+          <T variant="footnote" color={palette.inkMuted} center style={{ marginTop: space.xs, maxWidth: 300 }}>{subtitle}</T>
         </View>
-        <Text style={[{ flex: 1 }, { color: palette.inkMuted, fontSize: 13, lineHeight: 18 }]}>
-          <Text onPress={() => void Linking.openURL(`${API_URL}/terms`)} style={{ color: palette.accent, fontWeight: '700' }}>{l('Kullanım Koşulları', 'Terms of Use')}</Text>
-          {l(' ve ', ' and ')}
-          <Text onPress={() => void Linking.openURL(`${API_URL}/privacy`)} style={{ color: palette.accent, fontWeight: '700' }}>{l('Gizlilik Politikası', 'Privacy Policy')}</Text>
-          {l('’nı kabul ediyorum.', '.')}
-        </Text>
-      </Pressable>
-    </>}
 
-    <Button variant="primary" title={submitTitle} onPress={submit} disabled={submitDisabled} loading={busy && !isEntry} />
+        {isEntry && <View style={{ flexDirection: 'row', backgroundColor: palette.fill, borderRadius: radius.pill, padding: 4, marginBottom: space.lg }}>
+          {(['login', 'signup'] as const).map((entryMode) => <Pressable key={entryMode} onPress={() => setMode(entryMode)} style={{ flex: 1, height: 40, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: mode === entryMode ? palette.surface : 'transparent', ...(mode === entryMode ? shadow.card : {}) }}><T variant="caption" color={mode === entryMode ? palette.accent : palette.inkMuted}>{entryMode === 'login' ? l('GİRİŞ YAP', 'SIGN IN') : l('HESAP OLUŞTUR', 'CREATE ACCOUNT')}</T></Pressable>)}
+        </View>}
 
-    <View style={{ marginTop: space.lg, gap: space.sm, alignItems: 'center' }}>
-      {mode === 'verify' && <Pressable onPress={resendVerification}><T variant="footnote" color={palette.accent}>{l('Doğrulama bağlantısını tekrar gönder', 'Resend verification link')}</T></Pressable>}
-      {mode === 'login' && <Pressable onPress={() => setMode('forgot')}><T variant="footnote" color={palette.accent}>{l('Şifremi unuttum', 'Forgot password')}</T></Pressable>}
-      {isEntry && <Pressable onPress={() => setMode(mode === 'login' ? 'signup' : 'login')}><T variant="footnote" color={palette.accent}>{mode === 'login' ? l('Hesabınız yok mu? Kayıt olun', "Don't have an account? Sign up") : l('Zaten hesabınız var mı? Giriş yapın', 'Already have an account? Sign in')}</T></Pressable>}
-      {(mode === 'forgot' || mode === 'reset' || mode === 'verify') && <Pressable onPress={() => setMode('login')}><T variant="footnote" color={palette.accent}>{l('Giriş ekranına dön', 'Back to sign in')}</T></Pressable>}
+        {isEntry && <View style={{ gap: space.sm, marginBottom: space.lg }}>
+          {appleAvailable && <AppleAuthentication.AppleAuthenticationButton buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE} buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.BLACK} cornerRadius={26} style={{ width: '100%', height: 50 }} onPress={() => void signInWithProvider('apple')} />}
+          {GOOGLE_SIGN_IN_ENABLED && Platform.OS !== 'web' && <View style={{ height: 50, borderRadius: radius.pill, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFF', borderWidth: 1, borderColor: palette.hairline }}><GoogleSigninButton size={GoogleSigninButton.Size.Wide} color={GoogleSigninButton.Color.Light} onPress={() => void signInWithProvider('google')} disabled={busy} style={{ width: '100%', height: 50 }} /></View>}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, marginVertical: space.xs }}><View style={{ flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: palette.hairline }} /><Text style={{ fontFamily: fonts.serifRegular, color: palette.inkFaint, fontSize: 11, letterSpacing: .8 }}>{l('VEYA E-POSTA İLE', 'OR WITH EMAIL')}</Text><View style={{ flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: palette.hairline }} /></View>
+        </View>}
+
+        {mode !== 'reset' && mode !== 'verify' && <Field label={l('E-posta adresi', 'Email address')} autoCapitalize="none" autoComplete="email" keyboardType="email-address" value={email} onChangeText={setEmail} placeholder={l('ornek@eposta.com', 'name@example.com')} />}
+        {mode !== 'forgot' && mode !== 'verify' && <Field label={l('Şifre', 'Password')} secureTextEntry={!showPassword} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={password} onChangeText={setPassword} placeholder={l('En az 10 karakter', 'At least 10 characters')} right={showPasswordToggle} />}
+        {mode === 'signup' && <><Field label={l('Şifreyi tekrar yazın', 'Confirm password')} secureTextEntry={!showPassword} autoComplete="new-password" value={passwordAgain} onChangeText={setPasswordAgain} placeholder={l('Şifrenizi tekrar yazın', 'Enter your password again')} /><T variant="footnote" color={passwordStrong ? palette.success : palette.inkMuted} style={{ marginTop: -space.xs, marginBottom: space.md }}>{passwordStrong ? l('Güçlü parola koşulları tamam', 'Strong password requirements met') : l('10+ karakter · en az 1 harf · en az 1 rakam', '10+ characters · at least 1 letter · at least 1 number')}</T><Pressable onPress={() => setTermsAccepted((v) => !v)} style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.lg }}><View style={{ width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, borderColor: termsAccepted ? palette.accent : palette.hairline, backgroundColor: termsAccepted ? palette.accent : 'transparent', alignItems: 'center', justifyContent: 'center' }}>{termsAccepted && <Feather name="check" size={14} color="#FFF" />}</View><Text style={{ flex: 1, color: palette.inkMuted, fontFamily: fonts.sansRegular, fontSize: 13, lineHeight: 18 }}><Text onPress={() => void Linking.openURL(`${API_URL}/terms`)} style={{ color: palette.accent, fontFamily: fonts.sansBold }}>{l('Kullanım Koşulları', 'Terms of Use')}</Text>{l(' ve ', ' and ')}<Text onPress={() => void Linking.openURL(`${API_URL}/privacy`)} style={{ color: palette.accent, fontFamily: fonts.sansBold }}>{l('Gizlilik Politikası', 'Privacy Policy')}</Text>{l('’nı kabul ediyorum.', '.')}</Text></Pressable></>}
+
+        {mode === 'login' && <Pressable onPress={() => setMode('forgot')} style={{ alignSelf: 'flex-end', marginTop: -space.sm, marginBottom: space.md }}><T variant="caption" color={palette.accent}>{l('ŞİFREMİ UNUTTUM?', 'FORGOT PASSWORD?')}</T></Pressable>}
+        <Button variant="primary" title={submitTitle} icon="arrow-right" onPress={submit} disabled={submitDisabled} loading={busy && !isEntry} />
+
+        <View style={{ marginTop: space.md, gap: space.sm, alignItems: 'center' }}>
+          {mode === 'verify' && <Pressable onPress={resendVerification}><T variant="footnote" color={palette.accent}>{l('Doğrulama bağlantısını tekrar gönder', 'Resend verification link')}</T></Pressable>}
+          {(mode === 'forgot' || mode === 'reset' || mode === 'verify') && <Pressable onPress={() => setMode('login')}><T variant="footnote" color={palette.accent}>{l('Giriş ekranına dön', 'Back to sign in')}</T></Pressable>}
+        </View>
+
+        {isEntry && <View style={{ marginTop: space.md, padding: space.md, backgroundColor: palette.fill, borderRadius: radius.lg, flexDirection: 'row', gap: space.sm }}><View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: '#E2DFFF', alignItems: 'center', justifyContent: 'center' }}><Feather name="shield" size={16} color={palette.accent} /></View><View style={{ flex: 1 }}><T variant="caption">{l('MİSAFİR OLARAK DEVAM ET', 'CONTINUE AS GUEST')}</T><T variant="footnote" color={palette.inkMuted} style={{ marginTop: 2 }}>{l('Giriş yapmadan stüdyoyu deneyebilirsiniz. Hesap oluşturduğunuzda kredileriniz tüm cihazlarda korunur.', 'Try the studio without signing in. Creating an account keeps credits across devices.')}</T></View></View>}
+        {isEntry && <Pressable onPress={onClose} style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center', marginTop: space.sm }}><T variant="callout" color={palette.ink}>{l('Giriş Yapmadan Misafir Olarak Devam Et', 'Continue as Guest')}</T></Pressable>}
+      </View>
     </View>
   </ScrollView></KeyboardAvoidingView></Animated.View></SafeAreaView>;
 }
@@ -358,18 +307,16 @@ export function AccountScreen({ token, email, credits, busy, hasPassword, provid
       { text: l(`${providerName} ile Doğrula ve Sil`, `Verify with ${providerName} & Delete`), style: 'destructive', onPress: () => onDeleteSocial(provider) },
     ]);
   }
-  return <Shell><View style={s.flex}><TopBar credits={credits} onCredits={onBuyCredits} /><ScrollView contentContainerStyle={{ paddingHorizontal: space.xl, paddingTop: space.lg, paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
-    <View style={{ alignItems: 'center', marginBottom: space.xl }}>
-      <View style={{ width: 82, height: 82, borderRadius: radius.pill, backgroundColor: palette.accentSoft, alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: palette.surface, ...shadow.card }}><T variant="display" color={palette.accent}>{email.trim()[0]?.toUpperCase() ?? 'V'}</T></View>
-      <T variant="title" style={{ marginTop: space.md }}>{email.split('@')[0] || l('Vitrivo Üyesi', 'Vitrivo Member')}</T>
-      <T variant="footnote" color={palette.inkMuted} style={{ marginTop: 2 }}>{email}</T>
+  return <Shell><View style={s.flex}><TopBar credits={credits} onCredits={onBuyCredits} /><ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: space.md, paddingBottom: 120 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, marginBottom: space.lg }}>
+      <View style={{ width: 70, height: 70, borderRadius: radius.pill, backgroundColor: palette.accentSoft, alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: palette.surface, ...shadow.card }}><T variant="title" color={palette.accent}>{email.trim()[0]?.toUpperCase() ?? 'V'}</T></View>
+      <View style={{ flex: 1 }}><T variant="caption" color={palette.accent}>{l('VITRIVO ATÖLYE ÜYESİ', 'VITRIVO ATELIER MEMBER')}</T><T variant="title" style={{ marginTop: 2 }}>{email.split('@')[0] || l('Vitrivo Üyesi', 'Vitrivo Member')}</T><T variant="footnote" color={palette.inkMuted}>{email}</T></View>
+      <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: palette.fill, alignItems: 'center', justifyContent: 'center' }}><Feather name="user" size={17} color={palette.accent} /></View>
     </View>
 
-    <Card style={{ marginBottom: space.xl, backgroundColor: palette.surface, padding: space.xl }}>
-      <T variant="caption" color={palette.accent}>{l('MEVCUT KREDİ BAKİYESİ', 'CURRENT CREDIT BALANCE')}</T>
-      <View style={{ flexDirection: 'row', alignItems: 'baseline', marginTop: space.xs }}><T variant="display">{credits}</T><T variant="body" color={palette.inkMuted}> {l('Kredi', 'Credits')}</T></View>
-      <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.xs, marginBottom: space.md }}>{l('Kredileriniz süresizdir ve yalnızca üretim yaptığınızda kullanılır.', 'Credits never expire and are only used when you create.')}</T>
-      <Button variant="primary" icon="plus-circle" title={l('Kredi Satın Al', 'Buy Credits')} onPress={onBuyCredits} />
+    <Card style={{ marginBottom: space.lg, backgroundColor: palette.surface, padding: space.lg }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}><View><T variant="caption" color={palette.accent}>{l('MEVCUT BAKİYE', 'CURRENT BALANCE')}</T><View style={{ flexDirection: 'row', alignItems: 'baseline', marginTop: 2 }}><T variant="display">{credits}</T><T variant="body" color={palette.inkMuted}> {l('Kredi', 'Credits')}</T></View></View><View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: palette.accentSoft, alignItems: 'center', justifyContent: 'center' }}><Feather name="zap" size={22} color={palette.accent} /></View></View>
+      <Button variant="primary" icon="plus-circle" title={l('Kredi Satın Al', 'Buy Credits')} onPress={onBuyCredits} style={{ marginTop: space.md }} />
     </Card>
 
     <SectionGroup header={l('Hesap ve Güvenlik', 'Account & Security')}>
@@ -416,6 +363,7 @@ export function GalleryScreen({ token, credits, onStudio, onTools, onAccount, on
   const [jobs, setJobs] = useState<GalleryJob[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  const [filter, setFilter] = useState<'all' | 'created' | 'active'>('all');
   useEffect(() => {
     let mounted = true;
     const load = () => requestJSON<{ jobs: GalleryJob[] }>('/api/images', {}, token).then((data) => { if (mounted) { setJobs(data.jobs); setError(undefined); } }).catch((reason) => { if (mounted) setError(reason instanceof Error ? reason.message : l('Geçmiş alınamadı.', 'Could not load history.')); }).finally(() => { if (mounted) setLoading(false); });
@@ -426,17 +374,19 @@ export function GalleryScreen({ token, credits, onStudio, onTools, onAccount, on
   const completed = jobs.filter((job) => job.status === 'completed' && job.final_url);
   const activeJobs = jobs.filter((job) => job.status === 'pending' || job.status === 'processing');
   const failedJobs = jobs.filter((job) => job.status === 'failed' || job.status === 'cancelled').slice(0, 3);
+  const visibleCompleted = filter === 'active' ? [] : completed;
   return <Shell><View style={s.flex}><TopBar credits={credits} /><ScrollView contentContainerStyle={{ paddingHorizontal: space.xl, paddingTop: space.md, paddingBottom: 120 }}>
     <T variant="caption" color={palette.accent}>{l('ATÖLYE ARŞİVİ', 'ATELIER ARCHIVE')}</T>
     <T variant="display" style={{ marginTop: space.xs }}>{l('Galeri & Çekimlerim', 'Gallery & Creations')}</T>
-    <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.sm, marginBottom: space.lg }}>{l('Tamamlanan ve devam eden çalışmalarınız burada saklanır.', 'Your completed and active creations are kept here.')}</T>
+    <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.sm, marginBottom: space.md }}>{l('Tamamlanan ve devam eden çalışmalarınız burada saklanır.', 'Your completed and active creations are kept here.')}</T>
+    <View style={{ flexDirection: 'row', alignSelf: 'flex-start', backgroundColor: palette.fill, borderRadius: radius.pill, padding: 4, marginBottom: space.lg }}>{([{ id: 'all', tr: 'Tümü', en: 'All' }, { id: 'created', tr: 'Üretilen', en: 'Created' }, { id: 'active', tr: 'Devam Eden', en: 'In Progress' }] as const).map((item) => <Pressable key={item.id} onPress={() => setFilter(item.id)} style={{ paddingHorizontal: space.md, minHeight: 34, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: filter === item.id ? palette.accent : 'transparent' }}><T variant="caption" color={filter === item.id ? '#FFF' : palette.inkMuted}>{l(item.tr, item.en)}</T></Pressable>)}</View>
     {loading && <ActivityIndicator color={palette.accent} />}
     {error && <T variant="footnote" color={palette.danger}>{error}</T>}
-    {activeJobs.map((job) => <Card key={job.id} style={{ marginBottom: space.md }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}><View style={{ width: 48, height: 48, borderRadius: radius.pill, backgroundColor: palette.accentSoft, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={palette.accent} /></View><View style={{ flex: 1 }}><T variant="caption" color={palette.accent}>{l('İŞLENİYOR', 'PROCESSING')}</T><T variant="headline" style={{ marginTop: 2 }}>{l('Stüdyo sahnesi oluşturuluyor', 'Creating studio scene')}</T><T variant="footnote" color={palette.inkMuted}>{l('Tamamlandığında burada görünecek.', 'It will appear here when complete.')}</T></View></View></Card>)}
+    {filter !== 'created' && activeJobs.map((job) => <Card key={job.id} style={{ marginBottom: space.md, backgroundColor: palette.accentSoft }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}><View style={{ width: 48, height: 48, borderRadius: radius.pill, backgroundColor: palette.surface, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={palette.accent} /></View><View style={{ flex: 1 }}><T variant="caption" color={palette.accent}>{l('İŞLENİYOR', 'PROCESSING')}</T><T variant="headline" style={{ marginTop: 2 }}>{l('Stüdyo Sahnesi Oluşturuluyor', 'Creating Studio Scene')}</T><T variant="footnote" color={palette.inkMuted}>{l('Tamamlandığında bildirim gönderilecek.', 'You will be notified when it is ready.')}</T></View><T variant="caption" color={palette.accent}>AI</T></View></Card>)}
     {failedJobs.map((job) => <Card key={job.id} style={{ marginBottom: space.md }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}><View style={{ width: 48, height: 48, borderRadius: radius.pill, backgroundColor: palette.fill, alignItems: 'center', justifyContent: 'center' }}><Feather name={job.status === 'cancelled' ? 'x' : 'alert-circle'} size={20} color={palette.inkMuted} /></View><View style={{ flex: 1 }}><T variant="caption" color={palette.inkMuted}>{job.status === 'cancelled' ? l('İPTAL EDİLDİ', 'CANCELLED') : l('TAMAMLANAMADI', 'FAILED')}</T><T variant="footnote" color={palette.inkMuted}>{job.credit_refunded ? l('Kullanılan kredi otomatik iade edildi.', 'The used credit was automatically refunded.') : job.error ?? l('Bu işlem kredi kullanmadı.', 'This job did not use credit.')}</T></View></View></Card>)}
-    {!loading && completed.length === 0 && <EmptyState icon="image" title={l('İlk görselinizi oluşturun', 'Create your first image')} message={l('Profesyonel ürün görselleriniz burada görünecek.', 'Your professional product images will appear here.')} action={{ label: l('Stüdyoya Git', 'Go to Studio'), onPress: onStudio }} />}
+    {!loading && visibleCompleted.length === 0 && activeJobs.length === 0 && <EmptyState icon="image" title={l('İlk görselinizi oluşturun', 'Create your first image')} message={l('Profesyonel ürün görselleriniz burada görünecek.', 'Your professional product images will appear here.')} action={{ label: l('Stüdyoya Git', 'Go to Studio'), onPress: onStudio }} />}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.md }}>
-      {completed.map((job, index) => (
+      {visibleCompleted.map((job, index) => (
         <StaggerItem key={job.id} index={index % 6} style={{ width: '47.5%' }}>
           <Pressable onPress={() => onOpen(job)} style={{ borderRadius: radius.md, overflow: 'hidden', borderWidth: 1, borderColor: palette.hairline }}>
             <RevealImage uri={job.final_url!} style={{ width: '100%', aspectRatio: 1, backgroundColor: palette.fill }} />
@@ -464,7 +414,7 @@ export function CreditStoreScreen({ token, userId, credits, onBalance, onBack }:
   const [purchasing, setPurchasing] = useState<string>();
   const [storeError, setStoreError] = useState<string>();
   const [iap, setIap] = useState<typeof import('expo-iap')>();
-  const [selectedProduct, setSelectedProduct] = useState<string>(CREDIT_PRODUCT_IDS[2]);
+  const [selectedProduct, setSelectedProduct] = useState<string>(CREDIT_PRODUCT_IDS[1]);
 
   async function verifyAndFinish(module: typeof import('expo-iap'), purchase: Purchase) {
     if (!purchase.purchaseToken) throw new Error(l('Apple satın alma imzası alınamadı.', 'Could not retrieve the Apple purchase signature.'));

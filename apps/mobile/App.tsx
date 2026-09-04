@@ -1,4 +1,6 @@
 import { Feather } from '@expo/vector-icons';
+import { BodoniModa_400Regular, BodoniModa_500Medium, BodoniModa_600SemiBold } from '@expo-google-fonts/bodoni-moda';
+import { HankenGrotesk_400Regular, HankenGrotesk_500Medium, HankenGrotesk_600SemiBold, HankenGrotesk_700Bold } from '@expo-google-fonts/hanken-grotesk';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as ImagePicker from 'expo-image-picker';
 import * as Linking from 'expo-linking';
@@ -6,6 +8,7 @@ import * as MediaLibrary from 'expo-media-library';
 import * as SecureStore from 'expo-secure-store';
 import * as Sharing from 'expo-sharing';
 import * as SplashScreen from 'expo-splash-screen';
+import { useFonts } from 'expo-font';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Alert, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
@@ -34,6 +37,19 @@ void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 SplashScreen.setOptions({ duration: 300, fade: true });
 
 export default function App() {
+  const [fontsLoaded, fontError] = useFonts({
+    BodoniModa_400Regular,
+    BodoniModa_500Medium,
+    BodoniModa_600SemiBold,
+    HankenGrotesk_400Regular,
+    HankenGrotesk_500Medium,
+    HankenGrotesk_600SemiBold,
+    HankenGrotesk_700Bold,
+  });
+  useEffect(() => {
+    if (fontsLoaded || fontError) void SplashScreen.hideAsync().catch(() => undefined);
+  }, [fontError, fontsLoaded]);
+  if (!fontsLoaded && !fontError) return null;
   return <SafeAreaProvider><ErrorBoundary><VitrivoApp /></ErrorBoundary></SafeAreaProvider>;
 }
 
@@ -137,7 +153,6 @@ function VitrivoApp() {
 
   const transitionDirection = SCREEN_DEPTH[screen] >= SCREEN_DEPTH[previousScreen.current] ? 1 : -1;
   useEffect(() => { previousScreen.current = screen; }, [screen]);
-  useEffect(() => { void SplashScreen.hideAsync().catch(() => undefined); }, []);
   // Render (Free) sunucusu boştayken uykuya dalıyor; açılış animasyonu boyunca
   // sıcak tut ki kullanıcının ilk gerçek isteği cold start'a denk gelmesin.
   useEffect(() => { void fetch(`${API_URL}/health`).catch(() => undefined); }, []);
@@ -737,9 +752,11 @@ function VitrivoApp() {
     );
     const onePhoto = () => withAiConsent(chooseImageSource);
     return <ScreenTransition key="tools" direction={transitionDirection}><Shell><View style={{ flex: 1 }}>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: space.xl, paddingTop: space.lg, paddingBottom: 120 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}><View><T variant="caption" color={palette.accent}>{l('VITRIVO ATÖLYE', 'VITRIVO ATELIER')}</T><T variant="display" style={{ marginTop: space.xs }}>{l('Yapay Zekâ Araçları', 'AI Tools')}</T></View><Pressable onPress={() => token ? setScreen('credits') : openAuthentication('tools')} style={{ backgroundColor: palette.fill, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 9 }}><T variant="footnote">✦ {credits} {l('Kredi', 'Credits')}</T></Pressable></View>
-        <T variant="body" color={palette.inkMuted} style={{ marginTop: space.sm, marginBottom: space.xl }}>{l('Satış görselleri ve gerçekçi ürün önizlemeleri için profesyonel araçlar.', 'Professional tools for sales images and realistic product previews.')}</T>
+      <View style={{ height: 64, paddingHorizontal: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderBottomColor: 'rgba(46,16,101,.05)' }}><T variant="headline" color={palette.accent}>Vitrivo</T><Pressable onPress={() => token ? setScreen('credits') : openAuthentication('tools')} style={{ minHeight: 36, backgroundColor: palette.fill, borderRadius: radius.pill, paddingHorizontal: space.md, flexDirection: 'row', alignItems: 'center', gap: 5 }}><Feather name="zap" size={14} color="#5654A8" /><T variant="caption">{credits} {l('KREDİ', 'CREDITS')}</T></Pressable></View>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: space.md, paddingBottom: 120 }} showsVerticalScrollIndicator={false}>
+        <T variant="caption" color={palette.accent}>{l('VITRIVO ATÖLYE', 'VITRIVO ATELIER')}</T><T variant="title" style={{ marginTop: space.xs }}>{l('Yapay Zekâ Araçları', 'AI Tools')}</T>
+        <T variant="body" color={palette.inkMuted} style={{ marginTop: space.xs, marginBottom: space.md }}>{l('Satış görselleri ve gerçekçi ürün önizlemeleri için profesyonel araçlar.', 'Professional tools for sales images and realistic product previews.')}</T>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingBottom: space.lg }}>{[l('Tümü', 'All'), l('Satış AI', 'Sales AI'), l('Stüdyo', 'Studio'), l('E‑Ticaret', 'Commerce')].map((item, index) => <View key={item} style={{ minHeight: 36, paddingHorizontal: space.lg, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: index === 0 ? palette.accent : palette.fill }}><T variant="caption" color={index === 0 ? '#FFF' : palette.inkMuted}>{item}</T></View>)}</ScrollView>
 
         <T variant="headline" style={{ marginBottom: space.sm }}>{l('Satış Fotoğrafı & Fon', 'Sales Photo & Background')}</T>
         <View style={{ borderRadius: radius.lg, overflow: 'hidden', marginBottom: space.xl, ...shadow.card }}>
@@ -987,29 +1004,33 @@ function VitrivoApp() {
       { icon: 'crop' as const, title: l('Perspektif', 'Perspective'), price: l('Ücretsiz', 'Free'), action: () => withAiConsent(chooseImageSource) },
     ];
     return <ScreenTransition key="upload" direction={transitionDirection}><Shell><View style={{ flex: 1 }}>
-      <View style={{ paddingHorizontal: space.xl, paddingVertical: space.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderBottomColor: palette.hairline }}>
-        <T variant="title" color={palette.ink}>Vitrivo</T>
+      <View style={{ height: 64, paddingHorizontal: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderBottomColor: 'rgba(46,16,101,.05)' }}>
+        <T variant="headline" color={palette.accent}>Vitrivo</T>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-          <Pressable onPress={() => token ? setScreen('credits') : openAuthentication('upload')} style={{ backgroundColor: palette.fill, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 9 }}><T variant="footnote" color={palette.ink}>✦ {credits} {l('Kredi', 'Credits')}</T></Pressable>
-          <Pressable onPress={() => token ? setScreen('account') : openAuthentication('upload')} style={{ width: 38, height: 38, borderRadius: radius.pill, backgroundColor: palette.accent, alignItems: 'center', justifyContent: 'center' }}><Feather name={token ? 'user' : 'log-in'} size={18} color="#FFF" /></Pressable>
+          <Pressable onPress={() => token ? setScreen('credits') : openAuthentication('upload')} style={{ minHeight: 36, backgroundColor: palette.fill, borderRadius: radius.pill, paddingHorizontal: space.md, flexDirection: 'row', alignItems: 'center', gap: 5 }}><Feather name="zap" size={14} color="#5654A8" /><T variant="caption" color={palette.ink}>{credits} {l('KREDİ', 'CREDITS')}</T></Pressable>
+          <Pressable onPress={() => token ? setScreen('account') : openAuthentication('upload')} style={{ width: 36, height: 36, borderRadius: radius.pill, backgroundColor: palette.accent, alignItems: 'center', justifyContent: 'center', ...shadow.card }}><Feather name={token ? 'user' : 'log-in'} size={17} color="#FFF" /></Pressable>
         </View>
       </View>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: space.xl, paddingTop: space.lg, paddingBottom: 120 }}>
-        <T variant="caption" color={palette.accent}>{l('ATÖLYE STÜDYO', 'ATELIER STUDIO')}</T>
-        <T variant="display" style={{ marginTop: space.xs }}>{l('Bugün ne oluşturalım?', 'What shall we create today?')}</T>
-        <T variant="body" color={palette.inkMuted} style={{ marginTop: space.xs, marginBottom: space.lg }}>{l('Ürün fotoğraflarınızı profesyonel satış sahnelerine dönüştürün.', 'Turn product photos into professional sales scenes.')}</T>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: space.md, paddingBottom: 116 }} showsVerticalScrollIndicator={false}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}><View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: '#5654A8' }} /><T variant="caption" color="#5654A8">{l('ATÖLYE STÜDYO MERKEZİ', 'ATELIER STUDIO HUB')}</T></View>
+        <T variant="title" style={{ marginTop: 3 }}>{l('Bugün ne oluşturalım?', 'What shall we create today?')}</T>
+        <T variant="body" color={palette.inkMuted} style={{ marginTop: 3, marginBottom: space.md, maxWidth: 330 }}>{l('Ürün fotoğraflarınızı lüks stüdyo ve editoryal satış sahnelerine dönüştürün.', 'Turn product photos into luxury studio and editorial sales scenes.')}</T>
 
-        <View style={{ backgroundColor: palette.surface, borderRadius: radius.lg, padding: space.md, marginBottom: space.xl, ...shadow.card }}>
-          <Image source={require('./assets/scenes/result-demo.jpg')} style={{ width: '100%', height: 205, borderRadius: radius.md, backgroundColor: palette.fill }} resizeMode="cover" />
+        <View style={{ backgroundColor: palette.surface, borderRadius: radius.lg, padding: space.md, marginBottom: space.xl, borderWidth: 1, borderColor: 'rgba(228,226,220,.8)', ...shadow.card }}>
+          <View style={{ width: '100%', height: 224, borderRadius: radius.md, overflow: 'hidden', backgroundColor: palette.fill }}>
+            <Image source={require('./assets/scenes/result-demo.jpg')} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+            <View style={{ position: 'absolute', left: space.sm, top: space.sm, borderRadius: radius.pill, backgroundColor: 'rgba(255,255,255,.9)', paddingHorizontal: space.sm, paddingVertical: 5, flexDirection: 'row', alignItems: 'center', gap: 5 }}><View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#4F46E5' }} /><T variant="caption" color={palette.accent}>{l('AI STÜDYO', 'AI STUDIO')}</T></View>
+            <View style={{ position: 'absolute', left: space.md, right: space.md, bottom: space.md, backgroundColor: 'rgba(23,0,64,.78)', borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: space.sm }}><T variant="headline" color="#FFF">{l('Profesyonel Ürün Görseli', 'Professional Product Visual')}</T><T variant="caption" color="rgba(255,255,255,.82)" style={{ marginTop: 2 }}>{l('IŞIK · KADRAJ · SAHNE', 'LIGHT · FRAMING · SCENE')}</T></View>
+          </View>
           <T variant="headline" style={{ marginTop: space.md }}>{l('Profesyonel Ürün Görseli Oluştur', 'Create a Professional Product Image')}</T>
           <T variant="footnote" color={palette.inkMuted} style={{ marginTop: 3, marginBottom: space.md }}>{l('Işık, kadraj ve arka plan stüdyo kalitesinde oluşturulsun.', 'Rebuild lighting, framing and background at studio quality.')}</T>
           <Button title={l('Kamerayı Aç', 'Open Camera')} icon="camera" onPress={() => withAiConsent(() => void takePhoto())} />
           <Button title={l('Galeriden Seç', 'Choose from Library')} icon="image" variant="plain" onPress={() => withAiConsent(() => void pickImage())} style={{ marginTop: space.sm }} />
         </View>
 
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.sm }}><T variant="headline">{l('Ürün Fotoğrafı', 'Product Photography')}</T><Pressable onPress={() => setScreen('tools')}><T variant="footnote" color={palette.accent}>{l('Tümü', 'See all')} ›</T></Pressable></View>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginBottom: space.xl }}>
-          {quickTools.map((tool) => <Pressable key={tool.title} onPress={tool.action} style={({ pressed }) => ({ width: '48.5%', minHeight: 112, borderRadius: radius.md, backgroundColor: palette.surface, padding: space.md, justifyContent: 'space-between', borderWidth: 1, borderColor: palette.hairline, opacity: pressed ? 0.78 : 1 })}><View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><View style={{ width: 36, height: 36, borderRadius: radius.pill, backgroundColor: palette.fill, alignItems: 'center', justifyContent: 'center' }}><Feather name={tool.icon} size={17} color={palette.accent} /></View><T variant="caption" color={palette.accent}>{tool.price}</T></View><T variant="footnote" style={{ fontWeight: '600' }}>{tool.title}</T></Pressable>)}
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.sm }}><View><T variant="caption" color={palette.inkFaint}>{l('ÜRÜN FOTOĞRAFI', 'PRODUCT PHOTOGRAPHY')}</T><T variant="headline">{l('En sık kullandığınız araçlar', 'Your essential tools')}</T></View><Pressable onPress={() => setScreen('tools')}><T variant="caption" color={palette.accent}>{l('TÜMÜ', 'SEE ALL')}  →</T></Pressable></View>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: space.sm, marginBottom: space.xl }}>
+          {quickTools.map((tool) => <Pressable key={tool.title} onPress={tool.action} style={({ pressed }) => ({ width: '48.3%', minHeight: 118, borderRadius: radius.md, backgroundColor: palette.surface, padding: space.md, justifyContent: 'space-between', borderWidth: 1, borderColor: palette.hairline, opacity: pressed ? 0.78 : 1 })}><View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}><View style={{ width: 38, height: 38, borderRadius: radius.pill, backgroundColor: palette.fill, alignItems: 'center', justifyContent: 'center' }}><Feather name={tool.icon} size={18} color={palette.accent} /></View><View style={{ backgroundColor: palette.fill, borderRadius: radius.pill, paddingHorizontal: 7, paddingVertical: 4 }}><T variant="caption" color={palette.accent}>{tool.price}</T></View></View><T variant="callout">{tool.title}</T></Pressable>)}
         </View>
 
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.sm }}><View><T variant="headline">{l('Gerçek Hayatta Gör', 'Visualize in Real Life')}</T><T variant="footnote" color={palette.inkMuted}>{l('Ürünü gerçek mekâna entegre edin', 'Place products into real life')}</T></View><Pressable onPress={() => setScreen('tools')}><T variant="footnote" color={palette.accent}>{l('Tümü', 'All')} ›</T></Pressable></View>
@@ -1017,7 +1038,7 @@ function VitrivoApp() {
           {visualizationOptions.map((option, index) => <Pressable key={option.id} onPress={() => openVisualization(option.id)} style={({ pressed }) => ({ width: 178, borderRadius: radius.md, overflow: 'hidden', backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.hairline, opacity: pressed ? 0.85 : 1 })}><Image source={scenes[index % scenes.length]!.image} style={{ width: '100%', height: 116 }} /><View style={{ padding: space.md }}><T variant="callout">{option.title}</T><T variant="caption" color={palette.inkMuted} style={{ marginTop: 3 }}>3 {l('Kredi', 'Credits')}</T></View></Pressable>)}
         </ScrollView>
 
-        <T variant="headline" style={{ marginBottom: space.sm }}>{l('Stüdyo Sahneleri', 'Studio Scenes')}</T>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.sm }}><View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: '#5654A8' }} /><T variant="caption" color={palette.inkFaint}>{l('STÜDYO SAHNELERİ', 'STUDIO SCENES')}</T></View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.md, paddingBottom: space.sm }}>
           {scenes.map((item) => <Pressable key={item.id} onPress={() => { setScene(item); withAiConsent(chooseImageSource); }} style={({ pressed }) => ({ width: 132, opacity: pressed ? 0.82 : 1 })}><Image source={item.image} style={{ width: 132, height: 94, borderRadius: radius.md, backgroundColor: palette.fill }} /><T variant="footnote" style={{ marginTop: space.xs }}>{item.title}</T></Pressable>)}
         </ScrollView>
@@ -1034,15 +1055,10 @@ function VitrivoApp() {
           onBack={() => setScreen(scanReport ? 'package' : 'upload')}
         />
         {image && (
-          <Card style={{ marginBottom: space.md, flexDirection: 'row', alignItems: 'center', gap: space.md }}>
-            <Image source={{ uri: image.uri }} style={{ width: 52, height: 52, borderRadius: radius.sm }} />
-            <View style={{ flex: 1 }}>
-              <T variant="caption" color={palette.inkMuted}>{l('SEÇİLEN ÜRÜN', 'SELECTED PRODUCT')}</T>
-              <T variant="footnote" style={{ marginTop: 2 }}>{image.fileName}</T>
-              <T variant="caption" color={palette.inkFaint}>{image.width} × {image.height} px</T>
-            </View>
-            <Pressable onPress={chooseImageSource}><T variant="footnote" color={palette.accent}>{l('Değiştir', 'Change')}</T></Pressable>
-          </Card>
+          <View style={{ marginBottom: space.md, backgroundColor: palette.surface, borderRadius: radius.lg, padding: space.sm, borderWidth: 1, borderColor: palette.hairline, ...shadow.card }}>
+            <View style={{ height: 260, borderRadius: radius.md, overflow: 'hidden', backgroundColor: palette.fill }}><Image source={{ uri: image.uri }} style={{ width: '100%', height: '100%' }} resizeMode="contain" /><View style={{ position: 'absolute', left: space.sm, top: space.sm, backgroundColor: 'rgba(255,255,255,.92)', borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 6 }}><T variant="caption" color={palette.accent}>{l('ÜRÜN ÖNİZLEME', 'PRODUCT PREVIEW')}</T></View><View style={{ position: 'absolute', right: space.sm, bottom: space.sm, backgroundColor: 'rgba(23,0,64,.82)', borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 6 }}><T variant="caption" color="#FFF">{image.width} × {image.height}</T></View></View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.xs, paddingTop: space.md }}><View style={{ flex: 1 }}><T variant="headline">{image.fileName}</T><T variant="footnote" color={palette.inkMuted}>{l('Yapay zekâ kalite analizi için hazır', 'Ready for AI quality analysis')}</T></View><Pressable onPress={chooseImageSource} style={{ minHeight: 40, paddingHorizontal: space.md, borderRadius: radius.pill, backgroundColor: palette.fill, alignItems: 'center', justifyContent: 'center' }}><T variant="caption" color={palette.accent}>{l('DEĞİŞTİR', 'CHANGE')}</T></Pressable></View>
+          </View>
         )}
         {image && (
           <Card onPress={() => { setPerspectivePoints([]); setScreen('perspective'); }} style={{ marginBottom: space.md, flexDirection: 'row', alignItems: 'center', gap: space.md }}>
@@ -1145,14 +1161,10 @@ function VitrivoApp() {
         <IconButton icon="share-2" onPress={shareResult} accessibilityLabel={l('Paylaş', 'Share')} />
       </View>
       <ScrollView contentContainerStyle={{ paddingHorizontal: space.xl, paddingBottom: space.xl }} keyboardShouldPersistTaps="handled">
-        <View style={{ borderRadius: radius.lg, overflow: 'hidden', backgroundColor: palette.fill, aspectRatio: 1, alignItems: 'center', justifyContent: 'center', ...shadow.card }}>
-          {(showAfter ? resultURL : image?.uri) && <RevealImage uri={(showAfter ? resultURL : image?.uri)!} style={{ width: '100%', height: '100%' }} />}
-          <View style={{ position: 'absolute', bottom: space.md, alignSelf: 'center', flexDirection: 'row', backgroundColor: 'rgba(10,10,10,0.6)', borderRadius: radius.pill, padding: 3 }}>
-            {(['before', 'after'] as const).map((k) => {
-              const on = (k === 'after') === showAfter;
-              return <Pressable key={k} onPress={() => setShowAfter(k === 'after')} style={{ paddingHorizontal: space.lg, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: on ? '#FFF' : 'transparent' }}><Text style={{ fontSize: 12, fontWeight: '700', color: on ? palette.ink : '#FFF' }}>{k === 'before' ? l('Önce', 'Before') : l('Sonra', 'After')}</Text></Pressable>;
-            })}
-          </View>
+        <View style={{ borderRadius: radius.lg, overflow: 'hidden', backgroundColor: palette.fill, aspectRatio: .92, flexDirection: 'row', ...shadow.card }}>
+          <Pressable onPress={() => setShowAfter(false)} style={{ flex: 1, overflow: 'hidden', backgroundColor: palette.fill }}><RevealImage uri={image?.uri ?? resultURL!} style={{ width: '100%', height: '100%' }} /><View style={{ position: 'absolute', left: 10, top: 10, backgroundColor: 'rgba(23,0,64,.72)', borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 5 }}><T variant="caption" color="#FFF">{l('ÖNCE', 'BEFORE')}</T></View></Pressable>
+          <Pressable onPress={() => setShowAfter(true)} style={{ flex: 1, overflow: 'hidden', backgroundColor: palette.fill }}><RevealImage uri={resultURL!} style={{ width: '100%', height: '100%' }} /><View style={{ position: 'absolute', right: 10, top: 10, backgroundColor: 'rgba(255,255,255,.92)', borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 5 }}><T variant="caption" color={palette.accent}>{l('SONRA', 'AFTER')}</T></View></Pressable>
+          <View pointerEvents="none" style={{ position: 'absolute', left: '50%', top: 0, bottom: 0, width: 2, marginLeft: -1, backgroundColor: '#FFF' }}><View style={{ position: 'absolute', top: '50%', left: -18, marginTop: -18, width: 38, height: 38, borderRadius: 19, backgroundColor: '#FFF', alignItems: 'center', justifyContent: 'center', ...shadow.card }}><Feather name="chevrons-left" size={16} color={palette.accent} /></View></View>
         </View>
 
         <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.md }}>{resultURLs.length > 1 ? l('3 satış görseli · kimlik kontrollü', '3 sales images · identity checked') : resultCaption ?? scene.title}</T>

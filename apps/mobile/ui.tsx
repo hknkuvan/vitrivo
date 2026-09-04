@@ -7,7 +7,7 @@ import {
   Text, TextInput, View, type StyleProp, type TextStyle, type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { layout, palette, radius, space, type as typeScale } from './theme';
+import { fonts, layout, palette, radius, shadow, space, type as typeScale } from './theme';
 
 type FeatherName = ComponentProps<typeof Feather>['name'];
 
@@ -92,7 +92,7 @@ export function Button({ title, onPress, variant = 'primary', icon, disabled, lo
       onPress={onPress}
       disabled={disabled || loading}
       style={({ pressed }) => [{
-        minHeight: layout.buttonHeight, borderRadius: radius.lg, backgroundColor: BUTTON_BG[variant],
+        minHeight: layout.buttonHeight, borderRadius: radius.pill, backgroundColor: BUTTON_BG[variant],
         flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm,
         paddingHorizontal: space.lg, opacity: disabled ? 0.4 : pressed ? 0.85 : 1,
       }, style]}
@@ -100,7 +100,7 @@ export function Button({ title, onPress, variant = 'primary', icon, disabled, lo
       {loading ? <ActivityIndicator color={fg} /> : (
         <>
           {icon ? <Feather name={icon} size={18} color={fg} /> : null}
-          <Text style={[typeScale.callout, { color: fg, fontWeight: '700' }]}>{title}</Text>
+          <Text style={[typeScale.callout, { color: fg, fontFamily: fonts.sansSemibold }]}>{title}</Text>
         </>
       )}
     </Pressable>
@@ -125,7 +125,7 @@ export function IconButton({ icon, onPress, size = 40, tint = palette.ink, bg = 
 export function Option({ label, selected, onPress }: { label: string; selected?: boolean; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} style={({ pressed }) => ({
-      minHeight: layout.optionHeight, borderRadius: radius.md, paddingHorizontal: space.lg,
+      minHeight: layout.optionHeight, borderRadius: radius.lg, paddingHorizontal: space.lg,
       backgroundColor: selected ? palette.accentSoft : palette.fill,
       borderWidth: selected ? 1.5 : 0, borderColor: palette.accent,
       flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
@@ -145,7 +145,7 @@ export function Field({ label, error, right, style, ...props }: {
     <View style={[{ marginBottom: space.md }, style]}>
       {label ? <T variant="caption" color={palette.inkMuted} style={{ marginBottom: space.xs }}>{label.toUpperCase()}</T> : null}
       <View style={{
-        minHeight: layout.fieldHeight, borderRadius: radius.md, backgroundColor: palette.fill,
+        minHeight: layout.fieldHeight, borderRadius: radius.pill, backgroundColor: palette.fill,
         flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md,
         borderWidth: error ? 1 : 0, borderColor: palette.danger,
       }}>
@@ -164,7 +164,7 @@ export function Field({ label, error, right, style, ...props }: {
 // ---- Card --------------------------------------------------------
 export function Card({ children, style, onPress }: PropsWithChildren<{ style?: StyleProp<ViewStyle>; onPress?: () => void }>) {
   const inner = (
-    <View style={[{ borderRadius: radius.lg, backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.hairline, padding: space.lg }, style]}>
+    <View style={[{ borderRadius: radius.lg, backgroundColor: palette.surface, borderWidth: 1, borderColor: 'rgba(228,226,220,0.8)', padding: space.lg, ...shadow.card }, style]}>
       {children}
     </View>
   );
@@ -203,7 +203,7 @@ export function ListRow({ label, value, icon, onPress, danger, last }: {
 export function ToolTile({ icon, label, onPress, disabled }: { icon: FeatherName; label: string; onPress: () => void; disabled?: boolean }) {
   return (
     <Pressable onPress={onPress} disabled={disabled} style={({ pressed }) => ({
-      flex: 1, aspectRatio: 1.15, borderRadius: radius.md, backgroundColor: palette.fill,
+      flex: 1, aspectRatio: 1.15, borderRadius: radius.lg, backgroundColor: palette.fill,
       alignItems: 'center', justifyContent: 'center', gap: space.sm, padding: space.sm,
       opacity: disabled ? 0.4 : pressed ? 0.85 : 1,
     })}>
@@ -220,14 +220,14 @@ export function PlanCard({ title, price, unit, badge, selected, onPress }: {
   return (
     <Pressable onPress={onPress} style={{
       borderRadius: radius.md, padding: space.lg, marginBottom: space.md,
-      backgroundColor: selected ? palette.accentSoft : palette.surface,
+      backgroundColor: selected ? palette.accent : palette.surface,
       borderWidth: selected ? 2 : 1, borderColor: selected ? palette.accent : palette.hairline,
       flexDirection: 'row', alignItems: 'center', gap: space.md,
     }}>
-      <Feather name={selected ? 'check-circle' : 'circle'} size={22} color={selected ? palette.accent : palette.inkFaint} />
+      <Feather name={selected ? 'check-circle' : 'circle'} size={22} color={selected ? '#FFFFFF' : palette.inkFaint} />
       <View style={{ flex: 1 }}>
-        <Text style={[typeScale.headline, { color: palette.ink }]}>{title}</Text>
-        {unit ? <Text style={[typeScale.footnote, { color: palette.inkMuted }]}>{unit}</Text> : null}
+        <Text style={[typeScale.headline, { color: selected ? '#FFFFFF' : palette.ink }]}>{title}</Text>
+        {unit ? <Text style={[typeScale.footnote, { color: selected ? 'rgba(255,255,255,.76)' : palette.inkMuted }]}>{unit}</Text> : null}
       </View>
       <View style={{ alignItems: 'flex-end' }}>
         {badge ? (
@@ -235,7 +235,7 @@ export function PlanCard({ title, price, unit, badge, selected, onPress }: {
             <Text style={[typeScale.caption, { color: palette.onAccent }]}>{badge}</Text>
           </View>
         ) : null}
-        <Text style={[typeScale.callout, { color: palette.ink }]}>{price}</Text>
+        <Text style={[typeScale.callout, { color: selected ? '#FFFFFF' : palette.ink }]}>{price}</Text>
       </View>
     </Pressable>
   );

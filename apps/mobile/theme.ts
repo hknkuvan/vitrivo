@@ -2,14 +2,14 @@
 // Kural: bu dosyanın dışında ham renk/spacing/radius yazma. Her ekran bu token'ları kullanır.
 
 export const palette = {
-  bg: '#FBF8FC',
+  bg: '#FAF9F6',
   surface: '#FFFFFF',
-  fill: '#F4F1F6',
-  fillActive: '#EAE7ED',
-  hairline: '#E7E1EA',
-  ink: '#170A2B',
-  inkMuted: '#5D5863',
-  inkFaint: '#918A98',
+  fill: '#F4F2ED',
+  fillActive: '#EAE7EB',
+  hairline: '#E4E2DC',
+  ink: '#18181B',
+  inkMuted: '#52525B',
+  inkFaint: '#71717A',
   accent: '#2E1065',
   accentSoft: '#EEE7FA',
   accentInk: '#4B2A82',
@@ -28,17 +28,27 @@ export const palette = {
 
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32, xxxl: 40 } as const;
 
-export const radius = { sm: 10, md: 16, lg: 24, pill: 999 } as const;
+export const radius = { sm: 8, md: 16, lg: 24, xl: 32, pill: 999 } as const;
 
-// Yerleşik iOS Georgia + sistem sans; ağdan font indirilmez, açılış gecikmez.
+export const fonts = {
+  serifRegular: 'BodoniModa_400Regular',
+  serifMedium: 'BodoniModa_500Medium',
+  serifSemibold: 'BodoniModa_600SemiBold',
+  sansRegular: 'HankenGrotesk_400Regular',
+  sansMedium: 'HankenGrotesk_500Medium',
+  sansSemibold: 'HankenGrotesk_600SemiBold',
+  sansBold: 'HankenGrotesk_700Bold',
+} as const;
+
+// Stitch "Editorial Studio" tipografi ölçeği: Bodoni Moda + Hanken Grotesk.
 export const type = {
-  display: { fontFamily: 'Georgia', fontSize: 30, lineHeight: 37, fontWeight: '600' as const, letterSpacing: -0.5 },
-  title: { fontFamily: 'Georgia', fontSize: 23, lineHeight: 29, fontWeight: '600' as const, letterSpacing: -0.3 },
-  headline: { fontFamily: 'Georgia', fontSize: 18, lineHeight: 23, fontWeight: '600' as const },
-  body: { fontSize: 15, lineHeight: 21, fontWeight: '400' as const },
-  callout: { fontSize: 15, lineHeight: 20, fontWeight: '600' as const, letterSpacing: 0.1 },
-  footnote: { fontSize: 13, lineHeight: 18, fontWeight: '400' as const },
-  caption: { fontSize: 11, lineHeight: 14, fontWeight: '600' as const, letterSpacing: 0.4 },
+  display: { fontFamily: fonts.serifSemibold, fontSize: 32, lineHeight: 38, letterSpacing: -0.32 },
+  title: { fontFamily: fonts.serifMedium, fontSize: 28, lineHeight: 34, letterSpacing: -0.28 },
+  headline: { fontFamily: fonts.serifSemibold, fontSize: 18, lineHeight: 24 },
+  body: { fontFamily: fonts.sansRegular, fontSize: 15, lineHeight: 21, letterSpacing: -0.08 },
+  callout: { fontFamily: fonts.sansSemibold, fontSize: 14, lineHeight: 18, letterSpacing: 0.28 },
+  footnote: { fontFamily: fonts.sansRegular, fontSize: 13, lineHeight: 18 },
+  caption: { fontFamily: fonts.sansBold, fontSize: 11, lineHeight: 14, letterSpacing: 0.66 },
 } as const;
 
 // Tek yumuşak gölge — kart yükseltmesi için. Hairline VEYA shadow, ikisi bir arada değil.
@@ -53,9 +63,9 @@ export const shadow = {
 } as const;
 
 export const layout = {
-  screenPadding: space.xl, // 24 — Photoroom yatay kenar boşluğu
-  tabBarHeight: 60,
-  buttonHeight: 54,
-  fieldHeight: 52,
+  screenPadding: 20,
+  tabBarHeight: 64,
+  buttonHeight: 52,
+  fieldHeight: 48,
   optionHeight: 58,
 } as const;
