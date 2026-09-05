@@ -33,7 +33,12 @@ const socialAuthSchema = z.discriminatedUnion("provider", [
   z.object({ provider: z.literal("google"), identity_token: z.string().min(20), nonce: z.string().min(8).max(256).optional() })
 ]);
 const verificationSchema = z.object({ token: z.string().min(32).max(256) });
-const copySchema = z.object({ product_name: z.string().min(2).max(120), features: z.array(z.string().min(1).max(120)).max(8).default([]), language: z.enum(["tr", "en"]).default("tr") });
+const copySchema = z.object({
+  product_name: z.string().min(2).max(120),
+  features: z.array(z.string().min(1).max(120)).max(8).default([]),
+  language: z.enum(["tr", "en"]).default("tr"),
+  channel: z.enum(["marketplace", "amazon", "social"]).default("marketplace")
+});
 const composeSchema = z.object({
   bg_removed_object_key: z.string().min(1),
   scene_id: z.enum(sceneIds),
@@ -109,6 +114,8 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
   const workerEnabled = options.startWorker ?? true;
   if (workerEnabled) jobWorker.start();
 
+  // Render terminates HTTPS in front of the service. Trust exactly that proxy so
+  // rate limiting uses the real client IP instead of grouping every user together.
   app.set("trust proxy", 1);
   const allowedOrigins = config.CORS_ORIGINS.split(",").map((value) => value.trim()).filter(Boolean);
   app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
@@ -139,7 +146,15 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     if (await store.findUserByEmail(input.email)) return response.status(409).json({ error: "Bu e-posta zaten kayıtlı." });
     const user = { id: randomUUID(), email: input.email, passwordHash: await bcrypt.hash(input.password, 12), createdAt: new Date().toISOString() };
     await store.createUser(user);
-    const verificationToken = await issueEmailVerification(user.id, user.email, store, passwordResetService, input.language);
+    let verificationToken: string;
+    try {
+      verificationToken = await issueEmailVerification(user.id, user.email, store, passwordResetService, input.language, config.NODE_ENV === "production" && config.REQUIRE_EMAIL_VERIFICATION);
+    } catch (error) {
+      // Never leave a production user permanently locked behind an email that
+      // could not be delivered. The user can retry registration after recovery.
+      await store.deleteUser(user.id);
+      throw error;
+    }
     if (!config.REQUIRE_EMAIL_VERIFICATION) {
       await store.markEmailVerified(user.id);
       return response.status(201).json({
@@ -553,10 +568,14 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
   app.get("/api/images", requireAuth, async (request, response) => {
     const userId = (request as AuthenticatedRequest).userId;
     const jobs = await store.listJobsForUser(userId);
-    response.json({ jobs: await Promise.all(jobs.map(async (job) => ({
+    const visibleJobs = (await Promise.all(jobs.map(async (job) => {
+      const outputKey = job.resultObjectKey ?? (job.kind === "remove_background" ? job.bgRemovedObjectKey : undefined);
+      return outputKey && !(await store.ownsObject(outputKey, userId)) ? undefined : job;
+    }))).filter((job): job is ImageJob => Boolean(job));
+    response.json({ jobs: await Promise.all(visibleJobs.map(async (job) => ({
       id: job.id, kind: job.kind, status: job.status, scene_id: job.sceneId,
-      final_url: job.resultObjectKey ? await imageService.publicUrl(job.resultObjectKey) : job.finalUrl,
-      result_object_key: job.resultObjectKey,
+      final_url: job.resultObjectKey ? await imageService.publicUrl(job.resultObjectKey) : job.kind === "remove_background" && job.bgRemovedObjectKey ? await imageService.publicUrl(job.bgRemovedObjectKey) : job.finalUrl,
+      result_object_key: job.resultObjectKey ?? (job.kind === "remove_background" ? job.bgRemovedObjectKey : undefined),
       processing_mode: job.processingMode, quality_notice: job.qualityNotice, error: job.error, credit_cost: job.creditCost,
       credit_refunded: job.creditRefunded, created_at: job.createdAt, updated_at: job.updatedAt
     }))) });
@@ -572,9 +591,9 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     response.status(202).json({ id: jobId, status: job?.status, cancellation_requested: true, balance: await store.creditBalance(userId) });
   });
 
-  app.post("/api/copy/generate", requireAuth, async (request, response) => {
+  app.post("/api/copy/generate", rateLimit(10), requireAuth, async (request, response) => {
     const input = copySchema.parse(request.body);
-    response.json({ text: await copyService.generate(input.product_name, input.features, input.language) });
+    response.json({ text: await copyService.generate(input.product_name, input.features, input.language, input.channel) });
   });
 
   app.get("/api/iap/products", requireAuth, (_request, response) => {
@@ -583,11 +602,15 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
 
   app.get("/api/credits/history", requireAuth, async (request, response) => {
     const userId = (request as AuthenticatedRequest).userId;
-    const transactions = await store.listCreditTransactions(userId);
-    response.json({ transactions: transactions.map((item) => ({
-      id: item.id, product_id: item.productId, transaction_id: item.transactionId,
-      credits_added: item.creditsAdded, created_at: item.createdAt
-    })) });
+    const [transactions, jobs] = await Promise.all([store.listCreditTransactions(userId), store.listJobsForUser(userId)]);
+    const history = [
+      ...transactions.map((item) => ({ id: item.id, type: "purchase" as const, amount: item.creditsAdded, product_id: item.productId, transaction_id: item.transactionId, created_at: item.createdAt })),
+      ...jobs.filter((job) => job.creditCost > 0).flatMap((job) => [
+        { id: `spend-${job.id}`, type: "spend" as const, amount: -job.creditCost, job_id: job.id, created_at: job.createdAt },
+        ...(job.creditRefunded ? [{ id: `refund-${job.id}`, type: "refund" as const, amount: job.creditCost, job_id: job.id, created_at: job.updatedAt }] : [])
+      ])
+    ].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 100);
+    response.json({ transactions: history });
   });
 
   app.post("/api/iap/verify", requireAuth, async (request, response) => {
@@ -655,7 +678,7 @@ function hashResetToken(token: string) {
   return createHash("sha256").update(token).digest("hex");
 }
 
-async function issueEmailVerification(userId: string, email: string, store: Store, emailService: PasswordResetService, language: "tr" | "en" = "tr") {
+async function issueEmailVerification(userId: string, email: string, store: Store, emailService: PasswordResetService, language: "tr" | "en" = "tr", strictDelivery = false) {
   const token = randomBytes(32).toString("hex");
   await store.createEmailVerificationToken({ id: randomUUID(), userId, tokenHash: hashResetToken(token), expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), createdAt: new Date().toISOString() });
   if (emailService.isConfigured()) {
@@ -663,6 +686,7 @@ async function issueEmailVerification(userId: string, email: string, store: Stor
       await emailService.sendVerification(email, token, language);
     } catch (error) {
       console.error("[email-verification] e-posta gönderilemedi", error);
+      if (strictDelivery) throw new Error("Doğrulama e-postası gönderilemedi. Lütfen biraz sonra tekrar deneyin.");
     }
   }
   return token;

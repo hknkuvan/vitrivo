@@ -232,6 +232,10 @@ describe("MVP API", () => {
     const removed = await waitForJob(remove.body.job_id);
     expect(removed.body.status, removed.body.error).toBe("completed");
     expect(removed.body.processing_mode).toBe("local-basic");
+    const removalGallery = await request(app).get("/api/images").set("Authorization", `Bearer ${token}`).expect(200);
+    expect(removalGallery.body.jobs).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: remove.body.job_id, kind: "remove_background", result_object_key: removed.body.bg_removed_object_key })
+    ]));
     const compose = await request(app).post("/api/images/compose").set("Authorization", `Bearer ${token}`).send({ bg_removed_object_key: removed.body.bg_removed_object_key, scene_id: "wood_table" });
     expect(compose.status).toBe(202);
     const composed = await waitForJob(compose.body.job_id);
@@ -256,6 +260,11 @@ describe("MVP API", () => {
     const cancelled = await request(isolated.app).get(`/api/images/${compose.body.job_id}`).set("Authorization", `Bearer ${cancelToken}`);
     expect(cancelled.body.status).toBe("cancelled");
     expect(cancelled.body.credit_refunded).toBe(true);
+    const history = await request(isolated.app).get("/api/credits/history").set("Authorization", `Bearer ${cancelToken}`).expect(200);
+    expect(history.body.transactions).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: `spend-${compose.body.job_id}`, type: "spend", amount: -3 }),
+      expect.objectContaining({ id: `refund-${compose.body.job_id}`, type: "refund", amount: 3 })
+    ]));
   });
 
   it("açı varyasyonu isteği 1 kredi tüketir ve angle_variant iş kaydı oluşturur", async () => {

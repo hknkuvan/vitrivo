@@ -2,11 +2,17 @@ import OpenAI from "openai";
 import type { AppConfig } from "../config.js";
 
 type CopyLanguage = "tr" | "en";
+type CopyChannel = "marketplace" | "amazon" | "social";
 
-function instructionsFor(language: CopyLanguage) {
+function instructionsFor(language: CopyLanguage, channel: CopyChannel) {
+  const channelRule = channel === "amazon"
+    ? "Write a clear product title followed by five factual bullet points. Avoid promotional superlatives and emojis."
+    : channel === "social"
+      ? "Write a short hook, a compact caption, one call to action, and 3-5 relevant hashtags. Use at most 2 emojis."
+      : "Write a searchable marketplace title followed by a concise 80-150 word description. Use at most 2 emojis.";
   return language === "tr"
-    ? "Sen Türk e-ticaret ve Instagram butikleri için satış odaklı ürün açıklaması yazan bir asistansın. Kısa, net, ikna edici ve samimi bir Türkçe kullan. 80-150 kelime yaz, en fazla 3 emoji kullan ve doğrulanmamış özellik uydurma."
-    : "You write sales-focused product descriptions for ecommerce stores and social media boutiques. Use concise, persuasive, friendly English. Write 80-150 words, use no more than 3 emoji, and never invent unverified product features.";
+    ? `Türkçe satış metni yaz. ${channelRule} Yalnızca verilen özellikleri kullan; doğrulanmamış özellik, indirim, garanti veya sağlık iddiası uydurma.`
+    : `Write sales copy in English. ${channelRule} Use only supplied facts; never invent discounts, warranties, specifications, or health claims.`;
 }
 
 function fallbackCopy(productName: string, features: string[], language: CopyLanguage) {
@@ -20,16 +26,16 @@ function fallbackCopy(productName: string, features: string[], language: CopyLan
 export class CopyService {
   constructor(private readonly config: AppConfig) {}
 
-  async generate(productName: string, features: string[], language: CopyLanguage = "tr") {
+  async generate(productName: string, features: string[], language: CopyLanguage = "tr", channel: CopyChannel = "marketplace") {
     if (!this.config.OPENAI_API_KEY) return fallbackCopy(productName, features, language);
 
     const client = new OpenAI({ apiKey: this.config.OPENAI_API_KEY });
     const response = await client.responses.create({
       model: this.config.OPENAI_MODEL,
-      instructions: instructionsFor(language),
+      instructions: instructionsFor(language, channel),
       input: language === "tr"
-        ? `Ürün adı: ${productName}\nÖzellikler: ${features.join(", ") || "Belirtilmedi"}\nSatışa hazır Türkçe ilan açıklamasını yaz.`
-        : `Product name: ${productName}\nFeatures: ${features.join(", ") || "Not provided"}\nWrite a sales-ready English listing description.`,
+        ? `Kanal: ${channel}\nÜrün adı: ${productName}\nÖzellikler: ${features.join(", ") || "Belirtilmedi"}\nSatışa hazır metni yaz.`
+        : `Channel: ${channel}\nProduct name: ${productName}\nFeatures: ${features.join(", ") || "Not provided"}\nWrite sales-ready copy.`,
       max_output_tokens: 300,
       store: false
     });

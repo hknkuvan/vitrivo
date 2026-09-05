@@ -274,7 +274,10 @@ export class SceneGenerationService {
   private activeProvider(): ImageAiProvider {
     if (this.config.IMAGE_AI_PROVIDER === "azure-mai") return "azure-mai";
     if (this.config.IMAGE_AI_PROVIDER === "openai") return "openai";
-    return this.hasAzureMaiConfig() ? "azure-mai" : "openai";
+    // Auto mode prefers the generally available OpenAI route. Azure remains an
+    // explicit opt-in/fallback for accounts that have a deployed image quota;
+    // merely having stale Azure credentials must not break every image request.
+    return this.config.OPENAI_API_KEY ? "openai" : "azure-mai";
   }
 
   private hasAzureMaiConfig() {

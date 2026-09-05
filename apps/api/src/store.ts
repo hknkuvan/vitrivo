@@ -468,14 +468,14 @@ export class PostgresStore implements Store {
 
   async ownsObject(objectKey: string, userId: string) {
     const rows = await this.sql<Array<{ owned: boolean }>>`
-      select exists(select 1 from image_objects where object_key = ${objectKey} and user_id = ${userId}) as owned
+      select exists(select 1 from image_objects where object_key = ${objectKey} and user_id = ${userId} and (expires_at is null or expires_at > now())) as owned
     `;
     return rows[0]?.owned ?? false;
   }
 
   async listObjectsForUser(userId: string) {
     const rows = await this.sql<Array<{ object_key: string }>>`
-      select object_key from image_objects where user_id = ${userId}
+      select object_key from image_objects where user_id = ${userId} and (expires_at is null or expires_at > now())
     `;
     return rows.map((row) => row.object_key);
   }
@@ -538,7 +538,7 @@ export class PostgresStore implements Store {
       with candidate as (
         select id from image_jobs
         where (status = 'pending' and (next_attempt_at is null or next_attempt_at <= now()))
-           or (status = 'processing' and updated_at < now() - interval '2 minutes')
+           or (status = 'processing' and updated_at < now() - interval '8 minutes')
         order by created_at asc
         for update skip locked
         limit 1

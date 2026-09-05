@@ -228,6 +228,7 @@ export class ImageService {
     }
     const providerModel = this.config.IMAGE_AI_PROVIDER === "azure-mai" || (
       this.config.IMAGE_AI_PROVIDER === "auto" &&
+      !this.config.OPENAI_API_KEY &&
       this.config.AZURE_MAI_ENDPOINT &&
       this.config.AZURE_MAI_API_KEY &&
       this.config.AZURE_MAI_DEPLOYMENT

@@ -189,4 +189,29 @@ describe("SceneGenerationService", () => {
     expect(capturedBody).toMatchObject({ model: "mai-image-flash", width: 1024, height: 1024 });
     expect(capturedBody).not.toHaveProperty("quality");
   });
+
+  it("auto modda geçersiz olabilecek Azure ayarları yerine çalışan OpenAI anahtarını önceler", async () => {
+    const generated = await sharp({ create: { width: 1024, height: 1024, channels: 3, background: "white" } }).png().toBuffer();
+    let capturedUrl = "";
+    let capturedHeaders: Headers | undefined;
+    const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      capturedUrl = String(url);
+      capturedHeaders = new Headers(init?.headers);
+      return new Response(JSON.stringify({ data: [{ b64_json: generated.toString("base64") }] }), { status: 200 });
+    }) as typeof fetch;
+    const config = readConfig({
+      NODE_ENV: "test",
+      IMAGE_AI_PROVIDER: "auto",
+      OPENAI_API_KEY: "working-openai-key",
+      AZURE_MAI_ENDPOINT: "https://stale.services.ai.azure.com",
+      AZURE_MAI_API_KEY: "stale-azure-key",
+      AZURE_MAI_DEPLOYMENT: "deployment-without-quota"
+    });
+
+    await new SceneGenerationService(config, fakeFetch).generateBackground("outdoor");
+
+    expect(capturedUrl).toBe("https://api.openai.com/v1/images/generations");
+    expect(capturedHeaders?.get("authorization")).toBe("Bearer working-openai-key");
+    expect(capturedHeaders?.get("api-key")).toBeNull();
+  });
 });
