@@ -2,6 +2,7 @@ import { Feather } from '@expo/vector-icons';
 import { GoogleSigninButton } from '@react-native-google-signin/google-signin';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import * as Linking from 'expo-linking';
+import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import type { Product, Purchase } from 'expo-iap';
 import { Component, useEffect, useRef, useState, type ComponentProps, type ErrorInfo, type PropsWithChildren, type ReactNode } from 'react';
@@ -25,24 +26,84 @@ import type {
 
 export function LaunchScreen({ onFinished }: { onFinished: () => void }) {
   const opacity = useRef(new Animated.Value(0)).current;
-  const scale = useRef(new Animated.Value(.92)).current;
+  const scale = useRef(new Animated.Value(.94)).current;
   const exit = useRef(new Animated.Value(1)).current;
+  const ringRotation = useRef(new Animated.Value(0)).current;
+  const loadingProgress = useRef(new Animated.Value(.24)).current;
   useEffect(() => {
+    const spin = Animated.loop(Animated.timing(ringRotation, {
+      toValue: 1, duration: 1800, easing: Easing.linear, useNativeDriver: true,
+    }));
+    spin.start();
+    Animated.parallel([
+      Animated.timing(opacity, { toValue: 1, duration: 440, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+      Animated.spring(scale, { toValue: 1, damping: 16, stiffness: 115, mass: .8, useNativeDriver: true }),
+      Animated.timing(loadingProgress, { toValue: 1, duration: 2500, easing: Easing.inOut(Easing.cubic), useNativeDriver: false }),
+    ]).start();
     Animated.sequence([
-      Animated.parallel([
-        Animated.timing(opacity, { toValue: 1, duration: 300, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
-        Animated.spring(scale, { toValue: 1, damping: 15, stiffness: 140, mass: .8, useNativeDriver: true }),
-      ]),
-      Animated.delay(220),
-      Animated.timing(exit, { toValue: 0, duration: 200, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }),
+      Animated.delay(2650),
+      Animated.timing(exit, { toValue: 0, duration: 320, easing: Easing.inOut(Easing.cubic), useNativeDriver: true }),
     ]).start(({ finished }) => { if (finished) onFinished(); });
-  }, [exit, onFinished, opacity, scale]);
-  return <Animated.View style={[s.launch, { opacity: exit }]}><StatusBar style="dark" /><Animated.View style={[{ width: '100%', flex: 1, paddingHorizontal: 24, paddingTop: 58, paddingBottom: 42 }, { opacity, transform: [{ scale }] }]}>
-    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}><View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: '#5654A8' }} /><T variant="caption" color={palette.accent}>{l('STÜDYO AI CANLI', 'STUDIO AI LIVE')}</T></View><Text style={{ fontFamily: fonts.serifRegular, fontStyle: 'italic', color: palette.inkMuted, fontSize: 13 }}>{l('İlk Gösterim', 'Edition Première')}</Text></View>
-    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><View style={{ width: 92, height: 92, borderRadius: 46, borderWidth: 1, borderColor: palette.accent, backgroundColor: palette.surface, alignItems: 'center', justifyContent: 'center', ...shadow.card }}><Text style={{ fontFamily: fonts.serifMedium, color: palette.accent, fontSize: 34 }}>V</Text></View><View style={{ marginTop: 10, borderRadius: radius.pill, backgroundColor: palette.accent, paddingHorizontal: 12, paddingVertical: 5 }}><T variant="caption" color="#FFF">CALIBRATING</T></View><Text style={[s.launchWordmark, { marginTop: 20 }]}>Vitrivo</Text><Text style={s.launchTagline}>{l('ATELIER NEURAL ENGINE 4.2', 'ATELIER NEURAL ENGINE 4.2')}</Text></View>
-    <View style={{ backgroundColor: palette.surface, borderRadius: radius.lg, padding: 8, borderWidth: 1, borderColor: palette.hairline, ...shadow.card }}><Image source={require('./assets/scenes/result-demo.jpg')} style={{ width: '100%', height: 150, borderRadius: radius.md }} resizeMode="cover" /><View style={{ position: 'absolute', left: 18, bottom: 18, backgroundColor: 'rgba(23,0,64,.74)', borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 5 }}><T variant="caption" color="#FFF">SAMPLE FRAME · CÔTE D’AZUR</T></View></View>
-    <T variant="footnote" color={palette.inkMuted} center style={{ marginTop: space.md }}>{l('Akıllı Ürün Fotoğrafçılığı & Fotorealistik Stüdyo Sahneleri', 'Intelligent Product Photography & Photorealistic Studio Scenes')}</T>
-  </Animated.View></Animated.View>;
+    return () => spin.stop();
+  }, [exit, loadingProgress, onFinished, opacity, ringRotation, scale]);
+
+  const spin = ringRotation.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
+  const progressWidth = loadingProgress.interpolate({ inputRange: [0, 1], outputRange: ['24%', '100%'] });
+
+  return <Animated.View style={[s.launch, { opacity: exit }]}>
+    <StatusBar style="dark" />
+    <SafeAreaView style={{ flex: 1, width: '100%' }} edges={['top', 'bottom']}>
+      <Animated.View style={[s.launchCanvas, { opacity, transform: [{ scale }] }]}>
+        <View pointerEvents="none" style={s.launchGlowTop} />
+        <View pointerEvents="none" style={s.launchGlowBottom} />
+
+        <View style={s.launchHeader}>
+          <View style={s.launchLivePill}>
+            <View style={s.launchLiveDot} />
+            <Text style={s.launchMicroLabel}>{l('STÜDYO AI CANLI', 'STUDIO AI LIVE')}</Text>
+          </View>
+          <View style={s.launchSparklePill}><Text style={s.launchSparkle}>✣</Text></View>
+        </View>
+
+        <View style={s.launchMain}>
+          <View style={s.launchMarkArea}>
+            <View style={s.launchRingBase} />
+            <Animated.View style={[s.launchRingProgress, { transform: [{ rotate: spin }] }]} />
+            <View style={s.launchMarkInner}>
+              <Text style={s.launchMarkLetter}>V</Text>
+            </View>
+            <View style={s.launchCalibrationPill}>
+              <Text style={s.launchCalibrationText}>{l('KALİBRE EDİLİYOR', 'CALIBRATING')}</Text>
+            </View>
+          </View>
+
+          <Text style={s.launchWordmark}>Vitrivo</Text>
+          <Text style={s.launchTagline}>ATELIER NEURAL ENGINE V4.2</Text>
+
+          <View style={s.launchSampleCard}>
+            <View style={s.launchSampleFrame}>
+              <Image source={require('./assets/scenes/stitch-splash-sample.jpg')} style={StyleSheet.absoluteFillObject} resizeMode="cover" />
+              <LinearGradient colors={['rgba(23,0,64,0)', 'rgba(23,0,64,.72)']} locations={[0, 1]} style={s.launchImageShade} />
+              <View style={s.launchSampleMeta}>
+                <Text style={s.launchSampleLabel}>SAMPLE FRAME: CÔTE D’AZUR</Text>
+                <Text style={s.launchRenderedLabel}>Rendered in 4K</Text>
+              </View>
+            </View>
+            <Text style={s.launchDescription}>{l('Akıllı Ürün Fotoğrafçılığı & Fotorealistik Stüdyo Sahneleme', 'Intelligent Product Photography & Photorealistic Studio Staging')}</Text>
+          </View>
+        </View>
+
+        <View style={s.launchFooter}>
+          <View style={s.launchVersionRow}>
+            <View style={s.launchVersionDot} />
+            <Text style={s.launchVersionText}>{l('Sürüm 2.4.0 (104) · Sanat Direktörlüğü Seviyesinde AI', 'Version 2.4.0 (104) · Art Direction Grade AI')}</Text>
+            <View style={s.launchVersionDot} />
+          </View>
+          <View style={s.launchLoadingTrack}><Animated.View style={[s.launchLoadingFill, { width: progressWidth }]} /></View>
+        </View>
+      </Animated.View>
+    </SafeAreaView>
+  </Animated.View>;
 }
 
 /**
