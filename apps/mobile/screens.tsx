@@ -221,6 +221,7 @@ export function AuthScreen({ busy, onClose, onAuthenticate, onSocialAuthenticate
   const [resetToken, setResetToken] = useState('');
   const [verificationToken, setVerificationToken] = useState('');
   const [appleAvailable, setAppleAvailable] = useState(false);
+  const [emailOpen, setEmailOpen] = useState(false);
   const incomingUrl = Linking.useURL();
   const panel = useRef(new Animated.Value(0)).current;
 
@@ -233,8 +234,8 @@ export function AuthScreen({ busy, onClose, onAuthenticate, onSocialAuthenticate
     const linkToken = Array.isArray(tokenValue) ? tokenValue[0] : tokenValue;
     if (!linkToken) return;
     const destination = `${parsed.hostname ?? ''}/${parsed.path ?? ''}`;
-    if (destination.includes('verify-email')) { setVerificationToken(linkToken); setMode('verify'); }
-    if (destination.includes('reset-password')) { setResetToken(linkToken); setMode('reset'); }
+    if (destination.includes('verify-email')) { setVerificationToken(linkToken); setMode('verify'); setEmailOpen(true); }
+    if (destination.includes('reset-password')) { setResetToken(linkToken); setMode('reset'); setEmailOpen(true); }
   }, [incomingUrl]);
 
   async function submit() {
@@ -291,29 +292,36 @@ export function AuthScreen({ busy, onClose, onAuthenticate, onSocialAuthenticate
   const showPasswordToggle = (
     <Pressable onPress={() => setShowPassword((v) => !v)} hitSlop={8}><T variant="footnote" color={palette.accent}>{showPassword ? l('Gizle', 'Hide') : l('Göster', 'Show')}</T></Pressable>
   );
-  return <SafeAreaView style={{ flex: 1, backgroundColor: palette.bg }}><StatusBar style="dark" /><Animated.View style={[{ flex: 1 }, { opacity: panel, transform: [{ translateY: panel.interpolate({ inputRange: [0, 1], outputRange: [28, 0] }) }] }]}><KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 20, paddingTop: space.sm, paddingBottom: space.xxl }} keyboardShouldPersistTaps="handled">
-    <View style={{ height: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-      <Pressable accessibilityRole="button" accessibilityLabel={l('Kapat', 'Close')} onPress={onClose} hitSlop={10} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}><Feather name="x" size={23} color={palette.ink} /></Pressable>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: '#4F46E5' }} /><T variant="caption" color={palette.accent}>{l('AI ATÖLYE VİZÖR', 'AI ATELIER ACCESS')}</T></View>
-      <View style={{ width: 44 }} />
+  const showProviderChooser = isEntry && !emailOpen;
+  const returnToChooser = () => { setMode('login'); setEmailOpen(false); };
+  return <SafeAreaView style={{ flex: 1, backgroundColor: '#FFFFFF' }}><StatusBar style="dark" /><Animated.View style={[{ flex: 1 }, { opacity: panel, transform: [{ translateY: panel.interpolate({ inputRange: [0, 1], outputRange: [20, 0] }) }] }]}><KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}><ScrollView contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 24, paddingTop: space.sm, paddingBottom: space.xl }} keyboardShouldPersistTaps="handled">
+    <View style={{ minHeight: 70, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={l('Yardım', 'Help')} onPress={() => void Linking.openURL(`${API_URL}/support`)} style={({ pressed }) => ({ width: 52, height: 52, borderRadius: 26, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', opacity: pressed ? .7 : 1, ...shadow.card })}><Feather name="help-circle" size={27} color="#09090B" /></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={l('Ayarlar ve kapat', 'Settings and close')} onPress={onClose} style={({ pressed }) => ({ width: 52, height: 52, borderRadius: 26, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', opacity: pressed ? .7 : 1, ...shadow.card })}><Feather name="settings" size={27} color="#09090B" /></Pressable>
     </View>
-    <View style={{ flex: 1, justifyContent: 'center' }}>
-      <View style={{ backgroundColor: palette.surface, borderRadius: radius.xl, padding: space.lg, borderWidth: 1, borderColor: 'rgba(228,226,220,.8)', ...shadow.card }}>
-        <View style={{ width: 40, height: 5, borderRadius: radius.pill, backgroundColor: palette.fillActive, alignSelf: 'center', marginBottom: space.md }} />
-        <View style={{ alignItems: 'center', marginBottom: space.md }}>
-          <View style={{ backgroundColor: palette.fill, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 5, marginBottom: space.sm }}><T variant="caption" color={palette.accent}>{l('VITRIVO ATÖLYE ERİŞİMİ', 'VITRIVO ATELIER ACCESS')}</T></View>
-          <T variant="title" center>{title}</T>
-          <T variant="footnote" color={palette.inkMuted} center style={{ marginTop: space.xs, maxWidth: 300 }}>{subtitle}</T>
+
+    <View style={{ flex: 1, justifyContent: 'center', paddingTop: 34 }}>
+      <Image source={require('./assets/icon.png')} resizeMode="cover" style={{ width: 72, height: 72, borderRadius: 18, marginBottom: 24 }} />
+      <Text style={{ color: '#050505', fontFamily: fonts.sansBold, fontSize: 34, lineHeight: 40, letterSpacing: -1.15 }}>{showProviderChooser ? l("Vitrivo'da oturum açın", 'Sign in to Vitrivo') : title}</Text>
+      <Text style={{ color: '#6B6B70', fontFamily: fonts.sansRegular, fontSize: 18, lineHeight: 25, marginTop: 14, marginBottom: 34 }}>{showProviderChooser ? l('Görsellerinizi kaydedip düzenlemek için herhangi bir hesapla giriş yapın.', 'Sign in with any account to save and edit your images.') : subtitle}</Text>
+
+      {showProviderChooser ? <>
+        <View style={{ gap: 12 }}>
+          {GOOGLE_SIGN_IN_ENABLED && Platform.OS !== 'web' && <View style={{ height: 58, borderRadius: 29, overflow: 'hidden', backgroundColor: '#000000', justifyContent: 'center' }}><GoogleSigninButton size={GoogleSigninButton.Size.Wide} color={GoogleSigninButton.Color.Dark} onPress={() => void signInWithProvider('google')} disabled={busy} style={{ width: '100%', height: 58 }} /></View>}
+          {appleAvailable && <View style={{ height: 58, borderRadius: 29, overflow: 'hidden', backgroundColor: '#F2F3F7' }}><AppleAuthentication.AppleAuthenticationButton buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE} buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE} cornerRadius={29} style={{ width: '100%', height: 58 }} onPress={() => void signInWithProvider('apple')} /></View>}
+          <Pressable accessibilityRole="button" onPress={() => setEmailOpen(true)} style={({ pressed }) => ({ height: 58, borderRadius: 29, backgroundColor: '#F2F3F7', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', opacity: pressed ? .78 : 1 })}>
+            <Feather name="mail" size={25} color="#8D8D92" style={{ position: 'absolute', left: 24 }} />
+            <Text style={{ color: '#111113', fontFamily: fonts.sansMedium, fontSize: 18 }}>{l('E-posta ile devam et', 'Continue with email')}</Text>
+          </Pressable>
         </View>
 
-        {isEntry && <View style={{ flexDirection: 'row', backgroundColor: palette.fill, borderRadius: radius.pill, padding: 4, marginBottom: space.lg }}>
-          {(['login', 'signup'] as const).map((entryMode) => <Pressable key={entryMode} onPress={() => setMode(entryMode)} style={{ flex: 1, height: 40, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: mode === entryMode ? palette.surface : 'transparent', ...(mode === entryMode ? shadow.card : {}) }}><T variant="caption" color={mode === entryMode ? palette.accent : palette.inkMuted}>{entryMode === 'login' ? l('GİRİŞ YAP', 'SIGN IN') : l('HESAP OLUŞTUR', 'CREATE ACCOUNT')}</T></Pressable>)}
-        </View>}
-
-        {isEntry && <View style={{ gap: space.sm, marginBottom: space.lg }}>
-          {appleAvailable && <AppleAuthentication.AppleAuthenticationButton buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE} buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.BLACK} cornerRadius={26} style={{ width: '100%', height: 50 }} onPress={() => void signInWithProvider('apple')} />}
-          {GOOGLE_SIGN_IN_ENABLED && Platform.OS !== 'web' && <View style={{ height: 50, borderRadius: radius.pill, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFF', borderWidth: 1, borderColor: palette.hairline }}><GoogleSigninButton size={GoogleSigninButton.Size.Wide} color={GoogleSigninButton.Color.Light} onPress={() => void signInWithProvider('google')} disabled={busy} style={{ width: '100%', height: 50 }} /></View>}
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, marginVertical: space.xs }}><View style={{ flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: palette.hairline }} /><Text style={{ fontFamily: fonts.serifRegular, color: palette.inkFaint, fontSize: 11, letterSpacing: .8 }}>{l('VEYA E-POSTA İLE', 'OR WITH EMAIL')}</Text><View style={{ flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: palette.hairline }} /></View>
+        <Text style={{ color: '#6B6B70', fontFamily: fonts.sansRegular, fontSize: 14, lineHeight: 20, marginTop: 34 }}>
+          {l('Devam ederek ', 'By continuing, you agree to our ')}<Text onPress={() => void Linking.openURL(`${API_URL}/terms`)} style={{ color: '#5138EE', fontFamily: fonts.sansBold }}>{l('Koşullarımızı', 'Terms')}</Text>{l(' kabul ediyor ve ', ' and confirm that you have read our ')}<Text onPress={() => void Linking.openURL(`${API_URL}/privacy`)} style={{ color: '#5138EE', fontFamily: fonts.sansBold }}>{l('Gizlilik Politikamızı', 'Privacy Policy')}</Text>{l(' okuduğunu onaylıyorsun.', '.')}
+        </Text>
+        <Pressable onPress={onClose} style={{ minHeight: 48, alignItems: 'center', justifyContent: 'center', marginTop: space.lg }}><Text style={{ color: '#111113', fontFamily: fonts.sansSemibold, fontSize: 15 }}>{l('Giriş yapmadan devam et', 'Continue without signing in')}</Text></Pressable>
+      </> : <View style={{ backgroundColor: '#FFFFFF' }}>
+        {isEntry && <View style={{ flexDirection: 'row', backgroundColor: '#F2F3F7', borderRadius: radius.pill, padding: 4, marginBottom: space.lg }}>
+          {(['login', 'signup'] as const).map((entryMode) => <Pressable key={entryMode} onPress={() => setMode(entryMode)} style={{ flex: 1, height: 42, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: mode === entryMode ? '#FFFFFF' : 'transparent', ...(mode === entryMode ? shadow.card : {}) }}><T variant="caption" color={mode === entryMode ? palette.accent : palette.inkMuted}>{entryMode === 'login' ? l('GİRİŞ YAP', 'SIGN IN') : l('HESAP OLUŞTUR', 'CREATE ACCOUNT')}</T></Pressable>)}
         </View>}
 
         {mode !== 'reset' && mode !== 'verify' && <Field label={l('E-posta adresi', 'Email address')} autoCapitalize="none" autoComplete="email" keyboardType="email-address" value={email} onChangeText={setEmail} placeholder={l('ornek@eposta.com', 'name@example.com')} />}
@@ -321,16 +329,14 @@ export function AuthScreen({ busy, onClose, onAuthenticate, onSocialAuthenticate
         {mode === 'signup' && <><Field label={l('Şifreyi tekrar yazın', 'Confirm password')} secureTextEntry={!showPassword} autoComplete="new-password" value={passwordAgain} onChangeText={setPasswordAgain} placeholder={l('Şifrenizi tekrar yazın', 'Enter your password again')} /><T variant="footnote" color={passwordStrong ? palette.success : palette.inkMuted} style={{ marginTop: -space.xs, marginBottom: space.md }}>{passwordStrong ? l('Güçlü parola koşulları tamam', 'Strong password requirements met') : l('10+ karakter · en az 1 harf · en az 1 rakam', '10+ characters · at least 1 letter · at least 1 number')}</T><Pressable onPress={() => setTermsAccepted((v) => !v)} style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.lg }}><View style={{ width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, borderColor: termsAccepted ? palette.accent : palette.hairline, backgroundColor: termsAccepted ? palette.accent : 'transparent', alignItems: 'center', justifyContent: 'center' }}>{termsAccepted && <Feather name="check" size={14} color="#FFF" />}</View><Text style={{ flex: 1, color: palette.inkMuted, fontFamily: fonts.sansRegular, fontSize: 13, lineHeight: 18 }}><Text onPress={() => void Linking.openURL(`${API_URL}/terms`)} style={{ color: palette.accent, fontFamily: fonts.sansBold }}>{l('Kullanım Koşulları', 'Terms of Use')}</Text>{l(' ve ', ' and ')}<Text onPress={() => void Linking.openURL(`${API_URL}/privacy`)} style={{ color: palette.accent, fontFamily: fonts.sansBold }}>{l('Gizlilik Politikası', 'Privacy Policy')}</Text>{l('’nı kabul ediyorum.', '.')}</Text></Pressable></>}
 
         {mode === 'login' && <Pressable onPress={() => setMode('forgot')} style={{ alignSelf: 'flex-end', marginTop: -space.sm, marginBottom: space.md }}><T variant="caption" color={palette.accent}>{l('ŞİFREMİ UNUTTUM?', 'FORGOT PASSWORD?')}</T></Pressable>}
-        <Button variant="primary" title={submitTitle} icon="arrow-right" onPress={submit} disabled={submitDisabled} loading={busy && !isEntry} />
+        <Button variant="black" title={submitTitle} icon="arrow-right" onPress={submit} disabled={submitDisabled} loading={busy && !isEntry} />
 
         <View style={{ marginTop: space.md, gap: space.sm, alignItems: 'center' }}>
           {mode === 'verify' && <Pressable onPress={resendVerification}><T variant="footnote" color={palette.accent}>{l('Doğrulama bağlantısını tekrar gönder', 'Resend verification link')}</T></Pressable>}
-          {(mode === 'forgot' || mode === 'reset' || mode === 'verify') && <Pressable onPress={() => setMode('login')}><T variant="footnote" color={palette.accent}>{l('Giriş ekranına dön', 'Back to sign in')}</T></Pressable>}
+          {(mode === 'forgot' || mode === 'reset' || mode === 'verify') && <Pressable onPress={returnToChooser}><T variant="footnote" color={palette.accent}>{l('Giriş seçeneklerine dön', 'Back to sign-in options')}</T></Pressable>}
+          {isEntry && <Pressable onPress={returnToChooser} style={{ minHeight: 44, justifyContent: 'center' }}><T variant="footnote" color={palette.accent}>{l('Diğer giriş yöntemleri', 'Other sign-in methods')}</T></Pressable>}
         </View>
-
-        {isEntry && <View style={{ marginTop: space.md, padding: space.md, backgroundColor: palette.fill, borderRadius: radius.lg, flexDirection: 'row', gap: space.sm }}><View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: '#E2DFFF', alignItems: 'center', justifyContent: 'center' }}><Feather name="shield" size={16} color={palette.accent} /></View><View style={{ flex: 1 }}><T variant="caption">{l('MİSAFİR OLARAK DEVAM ET', 'CONTINUE AS GUEST')}</T><T variant="footnote" color={palette.inkMuted} style={{ marginTop: 2 }}>{l('Giriş yapmadan stüdyoyu deneyebilirsiniz. Hesap oluşturduğunuzda kredileriniz tüm cihazlarda korunur.', 'Try the studio without signing in. Creating an account keeps credits across devices.')}</T></View></View>}
-        {isEntry && <Pressable onPress={onClose} style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center', marginTop: space.sm }}><T variant="callout" color={palette.ink}>{l('Giriş Yapmadan Misafir Olarak Devam Et', 'Continue as Guest')}</T></Pressable>}
-      </View>
+      </View>}
     </View>
   </ScrollView></KeyboardAvoidingView></Animated.View></SafeAreaView>;
 }
