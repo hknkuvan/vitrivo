@@ -11,9 +11,9 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useFonts } from 'expo-font';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { Alert, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { appLanguage, l } from './localization';
-import { layout, palette, radius, shadow, space } from './theme';
+import { fonts, layout, palette, radius, shadow, space } from './theme';
 import { C, s } from './legacyStyles';
 import { Shell, BottomNav, showError } from './legacyUi';
 import { Button, Card, Field, IconButton, ScreenHeader, T, ToolTile } from './ui';
@@ -106,6 +106,7 @@ function VitrivoApp() {
   const [visualizationItemKey, setVisualizationItemKey] = useState<string>();
   const [visualizationContextKey, setVisualizationContextKey] = useState<string>();
   const [resultCaption, setResultCaption] = useState<string>();
+  const [toolSearch, setToolSearch] = useState('');
   const requiredCredits = packageKind === 'complete_listing' ? 5 : renderMode === 'perspective' ? 3 : 1;
   const canProcess = useMemo(() => Boolean(image && !busy && (!token || credits >= requiredCredits)), [image, token, credits, requiredCredits, busy]);
 
@@ -732,7 +733,7 @@ function VitrivoApp() {
 
   if (aiConsentPrompt) return <ScreenTransition key="ai-consent" direction={1}><AiDisclosureScreen onAccept={acceptAiConsent} onDecline={declineAiConsent} /></ScreenTransition>;
   if (!token && showAuth) return <ScreenTransition key="auth" direction={1}><AuthScreen busy={Boolean(busy)} onClose={() => setShowAuth(false)} onAuthenticate={authenticate} onSocialAuthenticate={authenticateSocial} onVerifyEmail={verifyEmail} /></ScreenTransition>;
-  if (screen === 'processing') return <ScreenTransition key="processing" direction={1}><Processing step={step} message={busy} onCancel={activeJobId ? cancelActiveJob : undefined} imageUri={image?.uri} /></ScreenTransition>;
+  if (screen === 'processing') return <ScreenTransition key="processing" direction={1}><Processing step={step} message={busy} onCancel={activeJobId ? cancelActiveJob : undefined} onHome={() => setScreen('upload')} imageUri={image?.uri} /></ScreenTransition>;
   if (token && screen === 'credits') return <ScreenTransition key="credits" direction={transitionDirection}><CreditStoreScreen token={token} userId={authProfile.id} credits={credits} onBalance={setCredits} onBack={() => setScreen('account')} /></ScreenTransition>;
   if (token && screen === 'gallery') return <ScreenTransition key="gallery" direction={transitionDirection}><GalleryScreen token={token} credits={credits} onStudio={() => setScreen('upload')} onTools={() => setScreen('tools')} onAccount={() => setScreen('account')} onOpen={(job: GalleryJob) => { if (!job.final_url || !job.result_object_key) return; setResultURL(job.final_url); setResultURLs([job.final_url]); setResultLabels([l('Galeri', 'Gallery')]); setResultObjectKey(job.result_object_key); setResultKeysByUrl({ [job.final_url]: job.result_object_key }); setResultCaption(undefined); setShowAfter(true); setScreen('result'); }} /></ScreenTransition>;
   if (token && screen === 'account') return <ScreenTransition key="account" direction={transitionDirection}><AccountScreen token={token} email={userEmail} credits={credits} busy={Boolean(busy)} hasPassword={authProfile.has_password} providers={authProfile.providers} onStudio={() => setScreen('upload')} onTools={() => setScreen('tools')} onGallery={() => setScreen('gallery')} onBuyCredits={() => setScreen('credits')} onLogout={logout} onDelete={deleteAccount} onDeleteSocial={deleteSocialAccount} /></ScreenTransition>;
@@ -743,7 +744,7 @@ function VitrivoApp() {
   if (token && screen === 'export' && resultURL && resultObjectKey) return <ScreenTransition key="export" direction={transitionDirection}><ExportSizesScreen imageUri={resultURL} busy={Boolean(busy)} onBack={() => setScreen('result')} onExport={exportSizes} /></ScreenTransition>;
   if (token && screen === 'brand-kit' && resultURL && resultObjectKey) return <ScreenTransition key="brand-kit" direction={transitionDirection}><BrandKitScreen imageUri={resultURL} busy={Boolean(busy)} onBack={() => setScreen('result')} onApply={applyWatermark} /></ScreenTransition>;
   if (screen === 'tools') {
-    const toolRow = (icon: React.ComponentProps<typeof Feather>['name'], title: string, subtitle: string, price: string, onPress: () => void, badge?: string) => (
+    const toolRow = (icon: React.ComponentProps<typeof Feather>['name'], title: string, subtitle: string, price: string, onPress: () => void, badge?: string) => !`${title} ${subtitle}`.toLocaleLowerCase().includes(toolSearch.trim().toLocaleLowerCase()) ? null : (
       <Pressable key={title} onPress={onPress} style={({ pressed }) => ({ minHeight: 76, flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.md, backgroundColor: palette.surface, borderBottomWidth: 1, borderBottomColor: palette.hairline, opacity: pressed ? 0.78 : 1 })}>
         <View style={{ width: 44, height: 44, borderRadius: radius.pill, backgroundColor: palette.fill, alignItems: 'center', justifyContent: 'center' }}><Feather name={icon} size={20} color={palette.accent} /></View>
         <View style={{ flex: 1 }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}><T variant="callout">{title}</T>{badge ? <View style={{ backgroundColor: palette.accent, borderRadius: radius.pill, paddingHorizontal: 7, paddingVertical: 2 }}><T variant="caption" color="#FFF">{badge}</T></View> : null}</View><T variant="footnote" color={palette.inkMuted}>{subtitle}</T></View>
@@ -756,6 +757,7 @@ function VitrivoApp() {
       <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: space.md, paddingBottom: 120 }} showsVerticalScrollIndicator={false}>
         <T variant="caption" color={palette.accent}>{l('VITRIVO ATÖLYE', 'VITRIVO ATELIER')}</T><T variant="title" style={{ marginTop: space.xs }}>{l('Yapay Zekâ Araçları', 'AI Tools')}</T>
         <T variant="body" color={palette.inkMuted} style={{ marginTop: space.xs, marginBottom: space.md }}>{l('Satış görselleri ve gerçekçi ürün önizlemeleri için profesyonel araçlar.', 'Professional tools for sales images and realistic product previews.')}</T>
+        <View style={{ height: 46, borderRadius: radius.pill, backgroundColor: palette.fill, paddingHorizontal: space.md, flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.md }}><Feather name="search" size={17} color={palette.inkMuted} /><TextInput value={toolSearch} onChangeText={setToolSearch} placeholder={l('Araç veya mod ara…', 'Search tools or modes…')} placeholderTextColor={palette.inkFaint} style={{ flex: 1, color: palette.ink, fontFamily: fonts.sansRegular, fontSize: 14 }} />{toolSearch ? <Pressable onPress={() => setToolSearch('')}><Feather name="x-circle" size={17} color={palette.inkMuted} /></Pressable> : null}</View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingBottom: space.lg }}>{[l('Tümü', 'All'), l('Satış AI', 'Sales AI'), l('Stüdyo', 'Studio'), l('E‑Ticaret', 'Commerce')].map((item, index) => <View key={item} style={{ minHeight: 36, paddingHorizontal: space.lg, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: index === 0 ? palette.accent : palette.fill }}><T variant="caption" color={index === 0 ? '#FFF' : palette.inkMuted}>{item}</T></View>)}</ScrollView>
 
         <T variant="headline" style={{ marginBottom: space.sm }}>{l('Satış Fotoğrafı & Fon', 'Sales Photo & Background')}</T>
@@ -793,11 +795,12 @@ function VitrivoApp() {
     <ScreenTransition key="scan" direction={transitionDirection}><Shell><View style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={{ paddingHorizontal: layout.screenPadding, paddingBottom: space.xxl }}>
         <ScreenHeader
-          title={l('Ürünü Tara', 'Scan Product')}
+          title={l('3 Açılı Ürün Analizi & Doku', '3-Angle Product & Texture Scan')}
           subtitle={l('Üç referans, yapay zekânın logo, renk, doku ve oranları uydurmasını engeller.', 'Three references help preserve the real logo, color, texture, and proportions.')}
           onBack={() => setScreen('upload')}
           right={<View style={{ backgroundColor: palette.fill, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 6 }}><T variant="caption">{credits} {l('kredi', 'credits')}</T></View>}
         />
+        <View style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: palette.accentSoft, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 6, marginBottom: space.md }}><Feather name="shield" size={13} color={palette.accent} /><T variant="caption" color={palette.accent}>{l('VITRIVO 3D VEKTÖR MATRİSİ · KALİBRASYON AKTİF', 'VITRIVO 3D VECTOR MATRIX · CALIBRATION ACTIVE')}</T></View>
         <View style={{ flexDirection: 'row', gap: space.sm, marginBottom: space.md }}>
           {scanRoles.map((role, index) => {
             const img = scanImages[index];
@@ -998,6 +1001,7 @@ function VitrivoApp() {
     const quickTools = [
       { icon: 'scissors' as const, title: l('Arka Planı Kaldır', 'Remove Background'), price: l('1 Kredi', '1 Credit'), action: () => withAiConsent(chooseImageSource) },
       { icon: 'sun' as const, title: l('Beyaz Fon Oluştur', 'Create White Background'), price: l('1 Kredi', '1 Credit'), action: () => withAiConsent(chooseImageSource) },
+      { icon: 'layers' as const, title: l("3’lü Satış Paketi", '3-Image Sales Pack'), price: l('5 Kredi', '5 Credits'), featured: true, action: () => withAiConsent(() => { setScanImages([]); setUploadedScanImages([]); setScanReport(undefined); setScreen('scan'); }) },
       { icon: 'shield' as const, title: l('Kimliği Koru', 'Preserve Identity'), price: l('1 Kredi', '1 Credit'), action: () => withAiConsent(chooseImageSource) },
       { icon: 'aperture' as const, title: l('Yeniden Çekim', 'Professional Reshoot'), price: l('3 Kredi', '3 Credits'), action: () => withAiConsent(chooseImageSource) },
       { icon: 'camera' as const, title: l('Ürünü Tara', 'Scan Product'), price: l('5 Kredi', '5 Credits'), action: () => withAiConsent(() => { setScanImages([]); setUploadedScanImages([]); setScanReport(undefined); setScreen('scan'); }) },
@@ -1018,7 +1022,7 @@ function VitrivoApp() {
 
         <View style={{ backgroundColor: palette.surface, borderRadius: radius.lg, padding: space.md, marginBottom: space.xl, borderWidth: 1, borderColor: 'rgba(228,226,220,.8)', ...shadow.card }}>
           <View style={{ width: '100%', height: 224, borderRadius: radius.md, overflow: 'hidden', backgroundColor: palette.fill }}>
-            <Image source={require('./assets/scenes/result-demo.jpg')} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+            <Image source={require('./assets/scenes/stitch-home-2.jpg')} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
             <View style={{ position: 'absolute', left: space.sm, top: space.sm, borderRadius: radius.pill, backgroundColor: 'rgba(255,255,255,.9)', paddingHorizontal: space.sm, paddingVertical: 5, flexDirection: 'row', alignItems: 'center', gap: 5 }}><View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#4F46E5' }} /><T variant="caption" color={palette.accent}>{l('AI STÜDYO', 'AI STUDIO')}</T></View>
             <View style={{ position: 'absolute', left: space.md, right: space.md, bottom: space.md, backgroundColor: 'rgba(23,0,64,.78)', borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: space.sm }}><T variant="headline" color="#FFF">{l('Profesyonel Ürün Görseli', 'Professional Product Visual')}</T><T variant="caption" color="rgba(255,255,255,.82)" style={{ marginTop: 2 }}>{l('IŞIK · KADRAJ · SAHNE', 'LIGHT · FRAMING · SCENE')}</T></View>
           </View>
@@ -1030,12 +1034,12 @@ function VitrivoApp() {
 
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.sm }}><View><T variant="caption" color={palette.inkFaint}>{l('ÜRÜN FOTOĞRAFI', 'PRODUCT PHOTOGRAPHY')}</T><T variant="headline">{l('En sık kullandığınız araçlar', 'Your essential tools')}</T></View><Pressable onPress={() => setScreen('tools')}><T variant="caption" color={palette.accent}>{l('TÜMÜ', 'SEE ALL')}  →</T></Pressable></View>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: space.sm, marginBottom: space.xl }}>
-          {quickTools.map((tool) => <Pressable key={tool.title} onPress={tool.action} style={({ pressed }) => ({ width: '48.3%', minHeight: 118, borderRadius: radius.md, backgroundColor: palette.surface, padding: space.md, justifyContent: 'space-between', borderWidth: 1, borderColor: palette.hairline, opacity: pressed ? 0.78 : 1 })}><View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}><View style={{ width: 38, height: 38, borderRadius: radius.pill, backgroundColor: palette.fill, alignItems: 'center', justifyContent: 'center' }}><Feather name={tool.icon} size={18} color={palette.accent} /></View><View style={{ backgroundColor: palette.fill, borderRadius: radius.pill, paddingHorizontal: 7, paddingVertical: 4 }}><T variant="caption" color={palette.accent}>{tool.price}</T></View></View><T variant="callout">{tool.title}</T></Pressable>)}
+          {quickTools.map((tool) => <Pressable key={tool.title} onPress={tool.action} style={({ pressed }) => ({ width: tool.featured ? '100%' : '48.3%', minHeight: tool.featured ? 94 : 118, borderRadius: radius.md, backgroundColor: tool.featured ? palette.accentSoft : palette.surface, padding: space.md, justifyContent: 'space-between', borderWidth: 1, borderColor: tool.featured ? '#A7A5FF' : palette.hairline, opacity: pressed ? 0.78 : 1 })}><View style={{ flexDirection: tool.featured ? 'row' : 'column', justifyContent: 'space-between', alignItems: tool.featured ? 'center' : 'stretch', gap: space.md }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, flex: 1 }}><View style={{ width: 38, height: 38, borderRadius: radius.pill, backgroundColor: tool.featured ? palette.accent : palette.fill, alignItems: 'center', justifyContent: 'center' }}><Feather name={tool.icon} size={18} color={tool.featured ? '#FFF' : palette.accent} /></View>{tool.featured ? <View style={{ flex: 1 }}><T variant="callout">{tool.title}</T><T variant="footnote" color={palette.inkMuted}>{l('Beyaz fon, lifestyle ve sıcak sahne', 'White, lifestyle and warm scenes')}</T></View> : null}</View><View style={{ backgroundColor: tool.featured ? palette.surface : palette.fill, borderRadius: radius.pill, paddingHorizontal: 7, paddingVertical: 4 }}><T variant="caption" color={palette.accent}>{tool.price}</T></View></View>{!tool.featured ? <T variant="callout">{tool.title}</T> : null}</Pressable>)}
         </View>
 
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.sm }}><View><T variant="headline">{l('Gerçek Hayatta Gör', 'Visualize in Real Life')}</T><T variant="footnote" color={palette.inkMuted}>{l('Ürünü gerçek mekâna entegre edin', 'Place products into real life')}</T></View><Pressable onPress={() => setScreen('tools')}><T variant="footnote" color={palette.accent}>{l('Tümü', 'All')} ›</T></Pressable></View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.md, paddingBottom: space.xl }}>
-          {visualizationOptions.map((option, index) => <Pressable key={option.id} onPress={() => openVisualization(option.id)} style={({ pressed }) => ({ width: 178, borderRadius: radius.md, overflow: 'hidden', backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.hairline, opacity: pressed ? 0.85 : 1 })}><Image source={scenes[index % scenes.length]!.image} style={{ width: '100%', height: 116 }} /><View style={{ padding: space.md }}><T variant="callout">{option.title}</T><T variant="caption" color={palette.inkMuted} style={{ marginTop: 3 }}>3 {l('Kredi', 'Credits')}</T></View></Pressable>)}
+          {visualizationOptions.map((option, index) => <Pressable key={option.id} onPress={() => openVisualization(option.id)} style={({ pressed }) => ({ width: 178, borderRadius: radius.md, overflow: 'hidden', backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.hairline, opacity: pressed ? 0.85 : 1 })}><Image source={[require('./assets/scenes/stitch-home-3.jpg'), require('./assets/scenes/stitch-home-4.jpg'), require('./assets/scenes/stitch-home-5.jpg'), require('./assets/scenes/stitch-home-6.jpg')][index]} style={{ width: '100%', height: 116 }} resizeMode="cover" /><View style={{ padding: space.md }}><T variant="callout">{option.title}</T><T variant="caption" color={palette.inkMuted} style={{ marginTop: 3 }}>3 {l('Kredi', 'Credits')}</T></View></Pressable>)}
         </ScrollView>
 
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.sm }}><View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: '#5654A8' }} /><T variant="caption" color={palette.inkFaint}>{l('STÜDYO SAHNELERİ', 'STUDIO SCENES')}</T></View>
@@ -1050,10 +1054,12 @@ function VitrivoApp() {
     <ScreenTransition key="scene" direction={transitionDirection}><Shell><View style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={{ paddingHorizontal: layout.screenPadding, paddingBottom: space.xxl }}>
         <ScreenHeader
-          title={packageKind === 'complete_listing' ? l('Tam Satış Paketi', 'Complete Sales Pack') : l('Kusursuz Sahneyi Seçin', 'Choose the Perfect Scene')}
-          subtitle={packageKind === 'complete_listing' ? l('Beyaz stüdyo, lifestyle ve sıcak ürün sahnesi birlikte üretilecek.', 'A white studio, lifestyle, and warm product scene will be created together.') : l('Ürününüzün hikayesini en iyi anlatan ortamı belirleyin.', 'Choose the setting that tells your product story best.')}
+          title={packageKind === 'complete_listing' ? l('Tam Satış Paketi', 'Complete Sales Pack') : l('Canlı Çekim', 'Live Creation')}
+          subtitle={packageKind === 'complete_listing' ? l('Beyaz stüdyo, lifestyle ve sıcak ürün sahnesi birlikte üretilecek.', 'A white studio, lifestyle, and warm product scene will be created together.') : l('Ürününüzün hikâyesini anlatan ışığı, sahneyi ve kadrajı seçin.', 'Choose the light, scene and framing that tell your product story.')}
           onBack={() => setScreen(scanReport ? 'package' : 'upload')}
+          right={<View style={{ backgroundColor: palette.fill, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 6 }}><T variant="caption" color={palette.accent}>{credits} {l('KREDİ', 'CREDITS')}</T></View>}
         />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: -space.sm, marginBottom: space.md }}><View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: '#5654A8' }} /><T variant="caption" color="#5654A8">{l('ADIM 1 / 2 — STÜDYO HAZIRLIĞI', 'STEP 1 / 2 — STUDIO SETUP')}</T></View>
         {image && (
           <View style={{ marginBottom: space.md, backgroundColor: palette.surface, borderRadius: radius.lg, padding: space.sm, borderWidth: 1, borderColor: palette.hairline, ...shadow.card }}>
             <View style={{ height: 260, borderRadius: radius.md, overflow: 'hidden', backgroundColor: palette.fill }}><Image source={{ uri: image.uri }} style={{ width: '100%', height: '100%' }} resizeMode="contain" /><View style={{ position: 'absolute', left: space.sm, top: space.sm, backgroundColor: 'rgba(255,255,255,.92)', borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 6 }}><T variant="caption" color={palette.accent}>{l('ÜRÜN ÖNİZLEME', 'PRODUCT PREVIEW')}</T></View><View style={{ position: 'absolute', right: space.sm, bottom: space.sm, backgroundColor: 'rgba(23,0,64,.82)', borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 6 }}><T variant="caption" color="#FFF">{image.width} × {image.height}</T></View></View>
