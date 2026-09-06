@@ -33,6 +33,8 @@ Codex ve Claude'un ortak çalışma panosu. **Codex plan yazar, Claude kod yazar
 
 ## Done
 
+- **Kimlik kontrolü gözlemlenebilirliği ve maliyet sınırı** — kod incelemesi maliyet kapağının zaten doğru uygulandığını gösterdi (en fazla 2 ücretli üretim, `IdentityValidationError` worker retry'ını atlıyor); eksik olan yapılandırılmış log (`product_identity_check`: route/attempts/score/outcome, görsel/e-posta/API anahtarı yok) ve uçtan uca regresyon testi eklendi — `tests/identity-observability.test.ts`, 66/66 test yeşil (2026-09-06).
+
 - **Hoş geldin kredisi** — `WELCOME_CREDIT_AMOUNT` (varsayılan 2), signup + yeni sosyal kayıt, 3 test (2026-09-06).
 
 - **Global AI bütçe kapağı** — `AI_GLOBAL_JOB_LIMIT_PER_DAY`, 5 endpoint'te 503 `AI_CAPACITY_REACHED`, 2 test (2026-09-06).

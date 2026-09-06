@@ -8,7 +8,7 @@ import { ImageQualityService } from "./image-quality-service.js";
 import { PerspectiveCorrectionService, type PerspectivePoint } from "./perspective-correction-service.js";
 import { SceneGenerationService } from "./scene-generation-service.js";
 import { ShapeAnalysisService } from "./shape-analysis-service.js";
-import { ProductIdentityService, type ProductIdentityAnalyzer } from "./product-identity-service.js";
+import { ProductIdentityService, type ProductIdentityAnalyzer, type ProductIdentityRoute } from "./product-identity-service.js";
 import { createObjectStorage, type ObjectStorage } from "./object-storage.js";
 
 export const exportPresets = {
@@ -22,6 +22,30 @@ export type ExportPreset = keyof typeof exportPresets;
 export type WatermarkPosition = "northwest" | "northeast" | "center" | "southwest" | "southeast";
 
 export class IdentityValidationError extends Error {}
+
+/**
+ * En fazla 2 ücretli üretim + karşılaştırma denemesi (attempts) bu fonksiyonun çağrıldığı
+ * noktalarda zaten sabit; burada sadece o kararı ve maliyetini gözlemlenebilir kılıyoruz.
+ * Görsel/base64, kullanıcı e-postası veya API anahtarı ASLA loglanmaz — yalnız anonim jobId,
+ * rota, deneme sayısı ve kimlik puanı.
+ */
+function logIdentityCheck(entry: {
+  jobId?: string;
+  route: ProductIdentityRoute;
+  attempts: 0 | 1 | 2;
+  identityScore?: number;
+  outcome: "identity_preserved_route" | "identity_preserved_fallback" | "generated" | "rejected";
+}) {
+  console.log(JSON.stringify({
+    event: "product_identity_check",
+    job_id: entry.jobId ?? null,
+    route: entry.route,
+    generation_attempts: entry.attempts,
+    identity_score: entry.identityScore !== undefined ? Math.round(entry.identityScore) : null,
+    outcome: entry.outcome,
+    timestamp: new Date().toISOString()
+  }));
+}
 
 const sceneBackgrounds: Record<SceneId, string> = {
   white_studio: `<svg width="1200" height="1200"><rect width="1200" height="1200" fill="#fff"/></svg>`,
@@ -190,20 +214,23 @@ export class ImageService {
     return { objectKey: outputKey, mode: "local" as const };
   }
 
-  async composeProfessional(objectKey: string, sceneId: SceneId, userId = "anonymous", referenceObjectKeys: string[] = [], category = "auto") {
+  async composeProfessional(objectKey: string, sceneId: SceneId, userId = "anonymous", referenceObjectKeys: string[] = [], category = "auto", jobId?: string) {
     const sourceKeys = referenceObjectKeys.length > 0 ? referenceObjectKeys.slice(0, 3) : [objectKey];
     const references: Buffer[] = [];
     for (const key of sourceKeys) references.push(await this.storage.get(key));
 
     const assessment = await this.productIdentity.assess(references, category);
     if (assessment.route === "identity_preserved" || !this.productIdentity.available()) {
+      logIdentityCheck({ jobId, route: assessment.route, attempts: 0, outcome: "identity_preserved_route" });
       return this.composeIdentityPreserved(sourceKeys[0]!, sceneId, userId, assessment.reasons);
     }
 
     const anglePolicy = references.length >= 2 ? "reference_supported" as const : "locked" as const;
+    let attempts: 1 | 2 = 1;
     let generated = await this.sceneGeneration.generate(references, sceneId, { anglePolicy });
     let comparison = await this.productIdentity.compare(references, generated, assessment.criticalTextOrLogo);
     if (!comparison.passed) {
+      attempts = 2;
       generated = await this.sceneGeneration.generate(references, sceneId, {
         anglePolicy,
         strictRetry: true,
@@ -213,12 +240,14 @@ export class ImageService {
     }
 
     if (!comparison.passed) {
+      logIdentityCheck({ jobId, route: assessment.route, attempts, identityScore: comparison.overallScore, outcome: "identity_preserved_fallback" });
       return this.composeIdentityPreserved(sourceKeys[0]!, sceneId, userId, [
         "Yapay zekâ sonucu ürün kimliği kontrolünü geçemedi; Kimliği Koru yöntemi kullanıldı.",
         ...comparison.reasons
       ]);
     }
 
+    logIdentityCheck({ jobId, route: assessment.route, attempts, identityScore: comparison.overallScore, outcome: "generated" });
     const outputKey = this.objectKey(userId, `${randomUUID()}-${sceneId}-identity-checked.png`);
     await this.storage.put(outputKey, generated, "image/png");
     return {
@@ -230,7 +259,7 @@ export class ImageService {
   }
 
   /** Generates an alternate camera angle from an existing AI hero image (see compose(strategy: "perspective")). */
-  async composeAngleVariant(heroObjectKey: string, sceneId: SceneId, angleVariant: AngleVariant, userId = "anonymous", referenceObjectKeys: string[] = []) {
+  async composeAngleVariant(heroObjectKey: string, sceneId: SceneId, angleVariant: AngleVariant, userId = "anonymous", referenceObjectKeys: string[] = [], jobId?: string) {
     if (angleVariant !== "close_up" && referenceObjectKeys.length < 2) {
       throw new Error("Gerçek açı değişimi için aynı ürünün en az 2 referans fotoğrafı gerekir.");
     }
@@ -239,13 +268,19 @@ export class ImageService {
     for (const key of referenceObjectKeys.slice(0, 3)) references.push(await this.storage.get(key));
     const identityReferences = references.length > 0 ? references : [hero];
     const assessment = await this.productIdentity.assess(identityReferences);
+    let attempts: 1 | 2 = 1;
     let generated = await this.sceneGeneration.generateAngleVariant(hero, sceneId, angleVariant, [], references);
     let comparison = await this.productIdentity.compare(identityReferences, generated, assessment.criticalTextOrLogo);
     if (!comparison.passed) {
+      attempts = 2;
       generated = await this.sceneGeneration.generateAngleVariant(hero, sceneId, angleVariant, comparison.reasons, references);
       comparison = await this.productIdentity.compare(identityReferences, generated, assessment.criticalTextOrLogo);
     }
-    if (!comparison.passed) throw new IdentityValidationError("Ek açı ürün kimliğini yeterince koruyamadı; sonuç gösterilmedi ve kredi iade edildi.");
+    if (!comparison.passed) {
+      logIdentityCheck({ jobId, route: "generative", attempts, identityScore: comparison.overallScore, outcome: "rejected" });
+      throw new IdentityValidationError("Ek açı ürün kimliğini yeterince koruyamadı; sonuç gösterilmedi ve kredi iade edildi.");
+    }
+    logIdentityCheck({ jobId, route: "generative", attempts, identityScore: comparison.overallScore, outcome: "generated" });
     const outputKey = this.objectKey(userId, `${randomUUID()}-${sceneId}-${angleVariant}.png`);
     await this.storage.put(outputKey, generated, "image/png");
     return { objectKey: outputKey, mode: "openai" as const, qualityNotice: `Kimlik kontrolü geçti: %${Math.round(comparison.overallScore)}.` };

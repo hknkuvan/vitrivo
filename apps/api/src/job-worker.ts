@@ -111,7 +111,7 @@ export class ImageJobWorker {
 
       if (job.kind === "angle_variant") {
         if (!job.angleVariant) throw new Error("Açı seçimi bulunamadı.");
-        const variantResult = await this.images.composeAngleVariant(job.objectKey, job.sceneId, job.angleVariant, job.userId, job.referenceObjectKeys ?? []);
+        const variantResult = await this.images.composeAngleVariant(job.objectKey, job.sceneId, job.angleVariant, job.userId, job.referenceObjectKeys ?? [], job.id);
         if ((await this.store.getJob(job.id))?.cancellationRequested) {
           await this.images.delete(variantResult.objectKey);
           return void await this.cancel(job);
@@ -140,7 +140,7 @@ export class ImageJobWorker {
       const strategy: CompositionStrategy = professional ? "perspective" : "hybrid";
       const category = professional ? job.processingMode?.split(":")[1] ?? "auto" : "auto";
       const result = professional
-        ? await this.images.composeProfessional(compositionObjectKey, job.sceneId, job.userId, job.referenceObjectKeys ?? [], category)
+        ? await this.images.composeProfessional(compositionObjectKey, job.sceneId, job.userId, job.referenceObjectKeys ?? [], category, job.id)
         : await this.images.compose(compositionObjectKey, job.sceneId, job.userId, strategy, job.referenceObjectKeys ?? []);
       if ((await this.store.getJob(job.id))?.cancellationRequested) {
         await this.images.delete(result.objectKey);
