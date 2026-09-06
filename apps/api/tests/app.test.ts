@@ -19,7 +19,8 @@ const config = readConfig({
   GLOBAL_RATE_LIMIT_PER_MINUTE: 1000,
   AUTH_RATE_LIMIT_PER_MINUTE: 1000,
   IMAGE_COMPOSITION_MODE: "local",
-  BACKGROUND_REMOVAL_MODE: "local-basic"
+  BACKGROUND_REMOVAL_MODE: "local-basic",
+  WELCOME_CREDIT_AMOUNT: 0 // bu dosyadaki bakiye varsayımları hoş geldin kredisinden bağımsız — o davranış tests/welcome-credit.test.ts'de.
 });
 const { app, jobWorker } = createApp({ config });
 let token = "";

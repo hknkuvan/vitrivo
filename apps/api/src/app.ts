@@ -159,6 +159,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
       await store.deleteUser(user.id);
       throw error;
     }
+    await grantWelcomeCredit(store, config, user.id);
     if (!config.REQUIRE_EMAIL_VERIFICATION) {
       await store.markEmailVerified(user.id);
       return response.status(201).json({
@@ -195,6 +196,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
       if (!user) {
         user = { id: randomUUID(), email: verified.email, emailVerifiedAt: new Date().toISOString(), createdAt: new Date().toISOString() };
         await store.createUser(user);
+        await grantWelcomeCredit(store, config, user.id);
       } else if (!user.emailVerifiedAt) {
         await store.markEmailVerified(user.id);
         user = { ...user, emailVerifiedAt: new Date().toISOString() };
@@ -660,6 +662,15 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
   });
 
   return { app, store, jobWorker };
+}
+
+/** İdempotent: `welcome:<userId>` transaction_id'si sayesinde aynı kullanıcıya iki kez kredi eklenmez (grantPurchasedCredits'in mevcut unique-conflict korumasını kullanır). */
+async function grantWelcomeCredit(store: Store, config: AppConfig, userId: string) {
+  if (config.WELCOME_CREDIT_AMOUNT <= 0) return;
+  await store.grantPurchasedCredits({
+    id: randomUUID(), userId, productId: "welcome", transactionId: `welcome:${userId}`,
+    creditsAdded: config.WELCOME_CREDIT_AMOUNT, createdAt: new Date().toISOString()
+  });
 }
 
 async function dailyLimitReached(store: Store, userId: string, limit: number) {

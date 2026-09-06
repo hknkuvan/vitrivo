@@ -27,9 +27,9 @@ Codex ve Claude'un ortak çalışma panosu. **Codex plan yazar, Claude kod yazar
 
 ## Doing
 
-- **Hoş geldin kredisi** — Claude çalışıyor.
-
 ## Done
+
+- **Hoş geldin kredisi** — `WELCOME_CREDIT_AMOUNT` (varsayılan 2), signup + yeni sosyal kayıt, 3 test (2026-09-06).
 
 - **Global AI bütçe kapağı** — `AI_GLOBAL_JOB_LIMIT_PER_DAY`, 5 endpoint'te 503 `AI_CAPACITY_REACHED`, 2 test (2026-09-06).
 - **Saklama temizliği görevi** — `Store.purgeExpired()`, worker'a 6 saatlik zamanlayıcı, 3 test (2026-09-06).
