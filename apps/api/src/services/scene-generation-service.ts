@@ -4,6 +4,11 @@ import type { AngleVariant, SceneId, VisualizationMode, VisualizationSubtype } f
 
 export type CompositionMode = "hybrid" | "openai" | "local";
 type ImageAiProvider = "openai" | "azure-mai" | "bfl";
+export type ProfessionalGenerationOptions = {
+  anglePolicy?: "locked" | "reference_supported";
+  identityFeedback?: string[];
+  strictRetry?: boolean;
+};
 
 export class SceneGenerationError extends Error {
   constructor(
@@ -113,7 +118,7 @@ export class SceneGenerationService {
     return this.readImage(response, provider, "generateBackground");
   }
 
-  async generate(products: Buffer | Buffer[], sceneId: SceneId) {
+  async generate(products: Buffer | Buffer[], sceneId: SceneId, options: ProfessionalGenerationOptions = {}) {
     this.assertConfigured();
     const provider = this.activeProvider();
 
@@ -133,16 +138,24 @@ export class SceneGenerationService {
         .toBuffer());
     }
     const multipleReferences = normalizedProducts.length > 1;
+    const anglePolicy = options.anglePolicy ?? (multipleReferences ? "reference_supported" : "locked");
+    const angleInstruction = anglePolicy === "reference_supported"
+      ? "A modest camera-angle change is allowed only where the supplied reference views directly support the newly visible geometry."
+      : "ANGLE LOCK: retain the source camera side, elevation, visible faces, and viewpoint. Correct only mild tilt, keystone and framing; do not rotate the product or reveal a new side.";
+    const retryInstruction = options.strictRetry
+      ? `This is a strict identity-correction retry. The previous candidate was rejected${options.identityFeedback?.length ? ` because: ${options.identityFeedback.join("; ")}` : " for product drift"}. Correct those failures while preserving the exact source product.`
+      : "";
     const standardPrompt = [
       `Re-photograph the exact physical product from ${multipleReferences ? "all supplied reference views" : "the supplied reference"} as a premium commercial ecommerce photograph; do not merely paste it onto a new background.`,
       multipleReferences
-        ? "All images show the same product. Use the first image as the main composition reference and the remaining views only to verify geometry, branding, materials, texture, and details that may be hidden in the first view. Resolve conflicts in favor of details visible most clearly; never combine or duplicate products."
+        ? "All images show the same product. Use the first image as the main composition reference and the additional views only to verify geometry, branding, materials, texture, and details that may be hidden in the first view. Resolve conflicts in favor of details visible most clearly; never combine or duplicate products."
         : "Only one product view is available, so keep any camera-angle change restrained and do not invent hidden geometry.",
       "Infer the product category from the reference and use the professional camera height, focal length, viewpoint, composition, and scale normally chosen by a specialist product photographer for that category.",
-      `Correct an amateur tilted camera, keystone distortion, awkward framing, and weak perspective to a believable front or restrained three-quarter hero view. ${multipleReferences ? "Use the additional views to support an accurate, modest perspective change." : "Keep viewpoint changes conservative."}`,
+      `Correct an amateur tilted camera, keystone distortion, awkward framing, and weak perspective to a believable hero view. ${angleInstruction}`,
       "The reference product is immutable: preserve its identity, silhouette, proportions, color, material, texture, seams, stitching, pattern, logo, label, readable text, buttons, pockets, hardware, wheels, lights, and every other visible design detail.",
       "For garments preserve the exact cut, length, sleeves, neckline, fabric, print and construction. For vehicles preserve the exact body style, model-defining geometry, paint, trim, wheels and lights. For packaged goods preserve all typography and packaging geometry.",
       "Never redesign the product, change its model, remove or add parts, mirror asymmetric details, invent branding, or replace visible text. Do not expose a substantially new side whose details cannot be supported by the reference.",
+      retryInstruction,
       scenePrompts[sceneId],
       "Relight the product naturally for the scene while keeping its true base color. Keep the full product visible, uncropped, correctly scaled, sharply focused, and grounded with coherent perspective, reflections, contact shadow, and depth of field.",
       "No people, hands, duplicate products, floating objects, added text, borders, collage, watermark, or UI. Square composition."
@@ -153,8 +166,9 @@ export class SceneGenerationService {
           "The finished photograph retains the reference product's exact silhouette, width-to-height proportions, transparent and opaque boundaries, material, surface texture, construction, colors, liquid level, contents, stitching, seams and every visible physical feature.",
           "Every existing mark, embossed character, label and logo remains in its original location, size, spelling, letter shapes and orientation. The product is an unchanged real object photographed again, rather than a redesigned or newly manufactured variation.",
           multipleReferences
-            ? "Image 1 controls composition. The additional views clarify hidden geometry and markings while describing the same single product."
-            : "The available view controls product geometry. Use a conservative front three-quarter camera adjustment that keeps visible surfaces familiar and supported by the reference.",
+            ? `Image 1 controls composition. The additional views clarify hidden geometry and markings while describing the same single product. ${angleInstruction}`
+            : `The available view controls product geometry. ${angleInstruction}`,
+          retryInstruction,
           "Show one complete product centered and fully inside the square frame, resting naturally on the support surface with physically accurate scale, contact, shadow, reflections and refraction.",
           scenePrompts[sceneId],
           "Photographed on a Hasselblad X2D with an 80mm product lens at natural eye-level, clean sharp focus across the product, realistic commercial lighting, neutral color science and high material fidelity. The surrounding scene stays visually quiet so the unchanged product is the clear hero."
@@ -194,7 +208,7 @@ export class SceneGenerationService {
    * different camera angle only. Reusing the clean hero as reference means the model
    * doesn't need to re-derive scene, lighting, or color, unlike generate().
    */
-  async generateAngleVariant(heroImage: Buffer, sceneId: SceneId, angleVariant: AngleVariant) {
+  async generateAngleVariant(heroImage: Buffer, sceneId: SceneId, angleVariant: AngleVariant, identityFeedback: string[] = [], sourceReferences: Buffer[] = []) {
     this.assertConfigured();
     const provider = this.activeProvider();
 
@@ -203,20 +217,32 @@ export class SceneGenerationService {
       .resize(1024, 1024, { fit: "contain", background: { r: 255, g: 255, b: 255, alpha: 0 } })
       .png()
       .toBuffer();
+    const normalizedReferences: Buffer[] = [];
+    if (provider !== "azure-mai") {
+      for (const reference of sourceReferences.slice(0, 3)) {
+        normalizedReferences.push(await sharp(reference).rotate().resize(1024, 1024, { fit: "inside", withoutEnlargement: true })
+          .flatten({ background: "#ffffff" }).jpeg({ quality: 92, chromaSubsampling: "4:4:4" }).toBuffer());
+      }
+    }
     const prompt = [
       "This reference image is an already-finished, correctly lit and correctly colored premium ecommerce product photograph. Re-photograph the exact same product in the exact same scene from a different camera angle only.",
       angleVariantPrompts[angleVariant],
+      normalizedReferences.length > 0 ? "The remaining images are original reference views of this exact product. Use them only to verify newly visible geometry, materials, logos and markings; never merge or duplicate them." : "",
       "Keep the scene, background, lighting direction, color grading, and product identity completely unchanged from the reference. The reference product is immutable: preserve its identity, silhouette, proportions, color, material, texture, seams, stitching, pattern, logo, label, readable text, and every other visible design detail exactly.",
       "Never redesign the product, change its model, remove or add parts, invent branding, or replace visible text. Do not expose a substantially new side whose details cannot be supported by the reference.",
+      identityFeedback.length > 0 ? `This is a strict correction retry. The previous result was rejected because: ${identityFeedback.join("; ")}. Correct every listed identity failure.` : "",
       "Sharp focus, coherent perspective, reflections, contact shadow, and depth of field consistent with the reference scene.",
       "No people, hands, duplicate products, added text, borders, collage, watermark, or UI. Square composition."
     ].join(" ");
 
-    if (provider === "bfl") return this.generateWithBfl(prompt, [normalizedHero], "generateAngleVariant");
+    if (provider === "bfl") return this.generateWithBfl(prompt, [normalizedHero, ...normalizedReferences], "generateAngleVariant");
 
     const form = new FormData();
     form.append("model", provider === "azure-mai" ? this.config.AZURE_MAI_DEPLOYMENT! : this.config.OPENAI_IMAGE_MODEL);
     form.append(provider === "azure-mai" ? "image" : "image[]", new Blob([new Uint8Array(normalizedHero)], { type: "image/png" }), "hero.png");
+    for (const [index, reference] of normalizedReferences.entries()) {
+      form.append("image[]", new Blob([new Uint8Array(reference)], { type: "image/jpeg" }), `source-reference-${index + 1}.jpg`);
+    }
     form.append("prompt", prompt);
     if (provider === "openai") {
       form.append("quality", this.config.OPENAI_IMAGE_QUALITY);

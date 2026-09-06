@@ -494,9 +494,9 @@ function VitrivoApp() {
         setStep(1); setBusy(l('Profesyonel ana görsel hazırlanıyor (1/3)', 'Creating professional hero image (1/3)'));
         const heroComposition = await requestJSON<{ job_id: string }>('/api/images/compose', {
           method: 'POST',
-          body: JSON.stringify({ bg_removed_object_key: objectKey, scene_id: scenes[0].id, mode: 'perspective', reference_object_keys: heroReferences }),
+          body: JSON.stringify({ bg_removed_object_key: objectKey, scene_id: scenes[0].id, mode: 'perspective', reference_object_keys: heroReferences, product_category: category }),
         }, token);
-        await saveActiveJob({ stage: 'compose', jobId: heroComposition.job_id, sceneId: scenes[0].id, renderMode: 'perspective', referenceObjectKeys: heroReferences });
+        await saveActiveJob({ stage: 'compose', jobId: heroComposition.job_id, sceneId: scenes[0].id, renderMode: 'perspective', referenceObjectKeys: heroReferences, productCategory: category });
         const hero = await waitForJob(heroComposition.job_id, token);
         if (!hero.final_url || !hero.result_object_key) throw new Error(l('Profesyonel ana görsel alınamadı.', 'Could not retrieve the professional hero image.'));
         const heroURL = hero.final_url.replace('localhost', API_HOST);
@@ -539,9 +539,9 @@ function VitrivoApp() {
         return;
       }
       let cutoutKey = preparedCutoutKey;
-      // A professional reshoot can use the original multi-angle references directly;
-      // skipping segmentation makes this path faster and preserves fine product detail.
-      if (!cutoutKey && packageKind === 'pro_reshoot' && referenceObjectKeys.length > 0) {
+      // Professional reshoot sends the original photo(s) to backend risk analysis.
+      // Segmenting first could destroy glass edges or critical label details before routing.
+      if (!cutoutKey && packageKind === 'pro_reshoot') {
         cutoutKey = objectKey;
       } else if (!cutoutKey) {
         setStep(1); setBusy(l('Arka plan temizleniyor', 'Removing background'));
@@ -553,8 +553,8 @@ function VitrivoApp() {
         setBasicMode(removed.processing_mode === 'local-basic');
       }
       setStep(2); setBusy(l('Ürün sahneye yerleştiriliyor', 'Placing product in scene'));
-      const composition = await requestJSON<{ job_id: string }>('/api/images/compose', { method: 'POST', body: JSON.stringify({ bg_removed_object_key: cutoutKey, scene_id: scene.id, mode: renderMode, reference_object_keys: referenceObjectKeys }) }, token);
-      await saveActiveJob({ stage: 'compose', jobId: composition.job_id, sceneId: scene.id, renderMode, referenceObjectKeys });
+      const composition = await requestJSON<{ job_id: string }>('/api/images/compose', { method: 'POST', body: JSON.stringify({ bg_removed_object_key: cutoutKey, scene_id: scene.id, mode: renderMode, reference_object_keys: referenceObjectKeys, product_category: category }) }, token);
+      await saveActiveJob({ stage: 'compose', jobId: composition.job_id, sceneId: scene.id, renderMode, referenceObjectKeys, productCategory: category });
       const composed = await waitForJob(composition.job_id, token);
       await showCompletedJob(composed, token);
     } catch (error) {
@@ -636,8 +636,8 @@ function VitrivoApp() {
       if (!current.bg_removed_object_key) throw new Error(l('Arka plan sonucu alınamadı.', 'Could not retrieve the background removal result.'));
       if (!active.sceneId) throw new Error(l('Sahne seçimi bulunamadı.', 'Scene selection was not found.'));
       setBasicMode(current.processing_mode === 'local-basic'); setStep(2); setBusy(l('Ürün sahneye yerleştiriliyor', 'Placing product in scene'));
-      const composition = await requestJSON<{ job_id: string }>('/api/images/compose', { method: 'POST', body: JSON.stringify({ bg_removed_object_key: current.bg_removed_object_key, scene_id: active.sceneId, mode: resumedRenderMode, reference_object_keys: active.referenceObjectKeys ?? [] }) }, authToken);
-      await saveActiveJob({ stage: 'compose', jobId: composition.job_id, sceneId: active.sceneId, renderMode: resumedRenderMode, referenceObjectKeys: active.referenceObjectKeys });
+      const composition = await requestJSON<{ job_id: string }>('/api/images/compose', { method: 'POST', body: JSON.stringify({ bg_removed_object_key: current.bg_removed_object_key, scene_id: active.sceneId, mode: resumedRenderMode, reference_object_keys: active.referenceObjectKeys ?? [], product_category: active.productCategory ?? 'auto' }) }, authToken);
+      await saveActiveJob({ stage: 'compose', jobId: composition.job_id, sceneId: active.sceneId, renderMode: resumedRenderMode, referenceObjectKeys: active.referenceObjectKeys, productCategory: active.productCategory });
       await showCompletedJob(await waitForJob(composition.job_id, authToken), authToken);
     } catch (error) {
       await SecureStore.deleteItemAsync(ACTIVE_JOB_KEY); setActiveJobId(undefined); setScreen(active?.stage === 'visualize' ? 'visualize' : 'scene'); showError(error);
@@ -703,7 +703,7 @@ function VitrivoApp() {
     setBusy(l('Ek açı üretiliyor…', 'Generating another angle…'));
     try {
       const request = await requestJSON<{ job_id: string }>('/api/images/angle-variant', {
-        method: 'POST', body: JSON.stringify({ object_key: resultObjectKey, scene_id: scene.id, angle }),
+        method: 'POST', body: JSON.stringify({ object_key: resultObjectKey, scene_id: scene.id, angle, reference_object_keys: professionalReferenceKeys.slice(0, 3) }),
       }, token);
       const job = await waitForJob(request.job_id, token);
       if (!job.final_url) throw new Error(l('Ek açı görseli alınamadı. Krediniz iade edildi.', 'The additional angle could not be created. Your credit was refunded.'));
@@ -1234,10 +1234,10 @@ function VitrivoApp() {
         {!resultCaption && packageKind !== 'complete_listing' && compositionMode === 'openai' && resultObjectKey && (
           <Card style={{ marginTop: space.md }}>
             <T variant="headline">{l('Farklı açı ekle', 'Add another angle')}</T>
-            <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.xs, marginBottom: space.md }}>{l('Aynı ürün, aynı sahne — yalnızca kamera açısı değişir.', 'Same product, same scene — only the camera angle changes.')}</T>
+            <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.xs, marginBottom: space.md }}>{professionalReferenceKeys.length >= 2 ? l('Aynı ürün, aynı sahne — açı yalnızca referansların desteklediği kadar değişir.', 'Same product and scene — the angle changes only as far as the references support it.') : l('Yeni açı için 2–3 referans gerekir. Tek fotoğrafla yalnızca yakın plan oluşturabilirsiniz.', 'A new angle requires 2–3 references. With one photo, only a close-up is available.')}</T>
             <View style={{ flexDirection: 'row', gap: space.sm }}>
               {(['three_quarter_left', 'high_angle', 'close_up'] as AngleVariant[]).map((angle) => (
-                <Pressable key={angle} onPress={() => requestAngleVariant(angle)} disabled={Boolean(busy) || credits < 1} style={{ flex: 1, borderRadius: radius.sm, backgroundColor: palette.fill, paddingVertical: space.md, alignItems: 'center', gap: 2, opacity: (Boolean(busy) || credits < 1) ? 0.4 : 1 }}>
+                <Pressable key={angle} onPress={() => requestAngleVariant(angle)} disabled={Boolean(busy) || credits < 1 || (angle !== 'close_up' && professionalReferenceKeys.length < 2)} style={{ flex: 1, borderRadius: radius.sm, backgroundColor: palette.fill, paddingVertical: space.md, alignItems: 'center', gap: 2, opacity: (Boolean(busy) || credits < 1 || (angle !== 'close_up' && professionalReferenceKeys.length < 2)) ? 0.4 : 1 }}>
                   <Text style={{ fontSize: 11, fontWeight: '600', color: palette.ink, textAlign: 'center' }}>{angleLabels[angle]}</Text>
                   <Text style={{ fontSize: 10, color: palette.inkMuted }}>1 {l('kredi', 'credit')}</Text>
                 </Pressable>

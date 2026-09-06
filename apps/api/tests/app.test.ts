@@ -274,14 +274,31 @@ describe("MVP API", () => {
     await request(isolated.app).post("/api/dev/credits").set("Authorization", `Bearer ${angleToken}`).send({ amount: 1 }).expect(200);
     const image = await sharp({ create: { width: 20, height: 20, channels: 4, background: "#fff" } }).png().toBuffer();
     const upload = await request(isolated.app).post("/api/images/upload").set("Authorization", `Bearer ${angleToken}`).attach("image", image, "hero.png");
+    const referenceTwo = await request(isolated.app).post("/api/images/upload").set("Authorization", `Bearer ${angleToken}`).attach("image", image, "side.png");
     const variant = await request(isolated.app).post("/api/images/angle-variant").set("Authorization", `Bearer ${angleToken}`).send({
-      object_key: upload.body.object_key, scene_id: "white_studio", angle: "three_quarter_left"
+      object_key: upload.body.object_key, scene_id: "white_studio", angle: "three_quarter_left",
+      reference_object_keys: [upload.body.object_key, referenceTwo.body.object_key]
     });
     expect(variant.status).toBe(202);
     expect(variant.body.balance).toBe(0);
     const job = await request(isolated.app).get(`/api/images/${variant.body.job_id}`).set("Authorization", `Bearer ${angleToken}`);
     expect(job.body.kind).toBe("angle_variant");
     expect(job.body.angle).toBe("three_quarter_left");
+    expect(job.body.reference_count).toBe(2);
+  });
+
+  it("gerçek açı değişimini iki referans olmadan ve kredi harcamadan reddeder", async () => {
+    const isolated = createApp({ config: readConfig({ ...config, IMAGE_COMPOSITION_MODE: "openai", OPENAI_API_KEY: "test-key" }), startWorker: false });
+    const signup = await signupAndVerify(isolated.app, "angle-guard@example.com");
+    const auth = { Authorization: `Bearer ${signup.accessToken}` };
+    await request(isolated.app).post("/api/dev/credits").set(auth).send({ amount: 1 }).expect(200);
+    const image = await sharp({ create: { width: 20, height: 20, channels: 4, background: "#fff" } }).png().toBuffer();
+    const upload = await request(isolated.app).post("/api/images/upload").set(auth).attach("image", image, "hero.png");
+    const variant = await request(isolated.app).post("/api/images/angle-variant").set(auth).send({
+      object_key: upload.body.object_key, scene_id: "white_studio", angle: "high_angle", reference_object_keys: [upload.body.object_key]
+    }).expect(400);
+    expect(variant.body.code).toBe("ANGLE_REFERENCES_REQUIRED");
+    expect((await request(isolated.app).get("/api/credits").set(auth)).body.balance).toBe(1);
   });
 
   it("editör, filigran ve çoklu boyut çıktısını kullanıcıya ait gerçek objeler olarak üretir", async () => {

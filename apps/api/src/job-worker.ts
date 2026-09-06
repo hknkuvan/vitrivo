@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { parseVisualizationProcessingMode, type CompositionStrategy, type ImageJob } from "./domain.js";
-import type { ImageService } from "./services/image-service.js";
+import { IdentityValidationError, type ImageService } from "./services/image-service.js";
 import type { Store } from "./store.js";
 
 export class ImageJobWorker {
@@ -92,7 +92,7 @@ export class ImageJobWorker {
 
       if (job.kind === "angle_variant") {
         if (!job.angleVariant) throw new Error("Açı seçimi bulunamadı.");
-        const variantResult = await this.images.composeAngleVariant(job.objectKey, job.sceneId, job.angleVariant, job.userId);
+        const variantResult = await this.images.composeAngleVariant(job.objectKey, job.sceneId, job.angleVariant, job.userId, job.referenceObjectKeys ?? []);
         if ((await this.store.getJob(job.id))?.cancellationRequested) {
           await this.images.delete(variantResult.objectKey);
           return void await this.cancel(job);
@@ -102,6 +102,7 @@ export class ImageJobWorker {
           ...job,
           resultObjectKey: variantResult.objectKey,
           processingMode: variantResult.mode,
+          qualityNotice: variantResult.qualityNotice,
           status: "completed",
           error: undefined,
           updatedAt: new Date().toISOString()
@@ -116,24 +117,41 @@ export class ImageJobWorker {
         await this.store.registerObject(cutout.objectKey, job.userId);
         await this.store.saveJob({ ...job, bgRemovedObjectKey: cutout.objectKey, updatedAt: new Date().toISOString() });
       }
-      const strategy: CompositionStrategy = job.processingMode === "perspective" ? "perspective" : "hybrid";
-      const result = await this.images.compose(compositionObjectKey, job.sceneId, job.userId, strategy, job.referenceObjectKeys ?? []);
+      const professional = job.processingMode?.startsWith("perspective") ?? false;
+      const strategy: CompositionStrategy = professional ? "perspective" : "hybrid";
+      const category = professional ? job.processingMode?.split(":")[1] ?? "auto" : "auto";
+      const result = professional
+        ? await this.images.composeProfessional(compositionObjectKey, job.sceneId, job.userId, job.referenceObjectKeys ?? [], category)
+        : await this.images.compose(compositionObjectKey, job.sceneId, job.userId, strategy, job.referenceObjectKeys ?? []);
       if ((await this.store.getJob(job.id))?.cancellationRequested) {
         await this.images.delete(result.objectKey);
         return void await this.cancel(job);
       }
+      const intermediateObjectKey = "intermediateObjectKey" in result && typeof result.intermediateObjectKey === "string"
+        ? result.intermediateObjectKey
+        : undefined;
+      const qualityNotice = "qualityNotice" in result && typeof result.qualityNotice === "string"
+        ? result.qualityNotice
+        : undefined;
+      if (intermediateObjectKey) await this.store.registerObject(intermediateObjectKey, job.userId);
       await this.store.registerObject(result.objectKey, job.userId);
       await this.store.saveJob({
         ...job,
-        bgRemovedObjectKey: compositionObjectKey === job.objectKey ? job.bgRemovedObjectKey : compositionObjectKey,
+        bgRemovedObjectKey: intermediateObjectKey ?? (compositionObjectKey === job.objectKey ? job.bgRemovedObjectKey : compositionObjectKey),
         resultObjectKey: result.objectKey,
         processingMode: result.mode,
+        qualityNotice,
         status: "completed",
         error: undefined,
         updatedAt: new Date().toISOString()
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : "İşlem başarısız";
+      if (error instanceof IdentityValidationError) {
+        await this.store.saveJob({ ...job, status: "failed", error: message, updatedAt: new Date().toISOString() });
+        await this.store.refundJobCredit(job.id);
+        return;
+      }
       if (job.attempts < job.maxAttempts) {
         const delaySeconds = Math.min(30, 2 ** job.attempts);
         await this.store.saveJob({

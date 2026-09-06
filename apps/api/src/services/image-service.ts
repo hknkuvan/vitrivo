@@ -8,6 +8,7 @@ import { ImageQualityService } from "./image-quality-service.js";
 import { PerspectiveCorrectionService, type PerspectivePoint } from "./perspective-correction-service.js";
 import { SceneGenerationService } from "./scene-generation-service.js";
 import { ShapeAnalysisService } from "./shape-analysis-service.js";
+import { ProductIdentityService, type ProductIdentityAnalyzer } from "./product-identity-service.js";
 import { createObjectStorage, type ObjectStorage } from "./object-storage.js";
 
 export const exportPresets = {
@@ -19,6 +20,8 @@ export const exportPresets = {
 
 export type ExportPreset = keyof typeof exportPresets;
 export type WatermarkPosition = "northwest" | "northeast" | "center" | "southwest" | "southeast";
+
+export class IdentityValidationError extends Error {}
 
 const sceneBackgrounds: Record<SceneId, string> = {
   white_studio: `<svg width="1200" height="1200"><rect width="1200" height="1200" fill="#fff"/></svg>`,
@@ -34,6 +37,7 @@ export class ImageService {
   private readonly imageQuality = new ImageQualityService();
   private readonly perspectiveCorrection = new PerspectiveCorrectionService();
   private readonly shapeAnalysis = new ShapeAnalysisService();
+  private readonly productIdentity: ProductIdentityAnalyzer;
   private readonly storage: ObjectStorage;
   private readonly backgroundRequests = new Map<SceneId, Promise<Buffer>>();
 
@@ -41,11 +45,13 @@ export class ImageService {
     private readonly config: AppConfig,
     backgroundRemoval?: BackgroundRemovalService,
     sceneGeneration?: SceneGenerationService,
-    storage?: ObjectStorage
+    storage?: ObjectStorage,
+    productIdentity?: ProductIdentityAnalyzer
   ) {
     this.backgroundRemoval = backgroundRemoval ?? new BackgroundRemovalService(config);
     this.sceneGeneration = sceneGeneration ?? new SceneGenerationService(config);
     this.storage = storage ?? createObjectStorage(config);
+    this.productIdentity = productIdentity ?? new ProductIdentityService(config);
   }
 
   backgroundRemovalMode() {
@@ -184,13 +190,65 @@ export class ImageService {
     return { objectKey: outputKey, mode: "local" as const };
   }
 
+  async composeProfessional(objectKey: string, sceneId: SceneId, userId = "anonymous", referenceObjectKeys: string[] = [], category = "auto") {
+    const sourceKeys = referenceObjectKeys.length > 0 ? referenceObjectKeys.slice(0, 3) : [objectKey];
+    const references: Buffer[] = [];
+    for (const key of sourceKeys) references.push(await this.storage.get(key));
+
+    const assessment = await this.productIdentity.assess(references, category);
+    if (assessment.route === "identity_preserved" || !this.productIdentity.available()) {
+      return this.composeIdentityPreserved(sourceKeys[0]!, sceneId, userId, assessment.reasons);
+    }
+
+    const anglePolicy = references.length >= 2 ? "reference_supported" as const : "locked" as const;
+    let generated = await this.sceneGeneration.generate(references, sceneId, { anglePolicy });
+    let comparison = await this.productIdentity.compare(references, generated, assessment.criticalTextOrLogo);
+    if (!comparison.passed) {
+      generated = await this.sceneGeneration.generate(references, sceneId, {
+        anglePolicy,
+        strictRetry: true,
+        identityFeedback: comparison.reasons
+      });
+      comparison = await this.productIdentity.compare(references, generated, assessment.criticalTextOrLogo);
+    }
+
+    if (!comparison.passed) {
+      return this.composeIdentityPreserved(sourceKeys[0]!, sceneId, userId, [
+        "Yapay zekâ sonucu ürün kimliği kontrolünü geçemedi; Kimliği Koru yöntemi kullanıldı.",
+        ...comparison.reasons
+      ]);
+    }
+
+    const outputKey = this.objectKey(userId, `${randomUUID()}-${sceneId}-identity-checked.png`);
+    await this.storage.put(outputKey, generated, "image/png");
+    return {
+      objectKey: outputKey,
+      mode: "openai" as const,
+      qualityNotice: `Kimlik kontrolü geçti: %${Math.round(comparison.overallScore)}.`,
+      identityScore: comparison.overallScore
+    };
+  }
+
   /** Generates an alternate camera angle from an existing AI hero image (see compose(strategy: "perspective")). */
-  async composeAngleVariant(heroObjectKey: string, sceneId: SceneId, angleVariant: AngleVariant, userId = "anonymous") {
+  async composeAngleVariant(heroObjectKey: string, sceneId: SceneId, angleVariant: AngleVariant, userId = "anonymous", referenceObjectKeys: string[] = []) {
+    if (angleVariant !== "close_up" && referenceObjectKeys.length < 2) {
+      throw new Error("Gerçek açı değişimi için aynı ürünün en az 2 referans fotoğrafı gerekir.");
+    }
     const hero = await this.storage.get(heroObjectKey);
-    const generated = await this.sceneGeneration.generateAngleVariant(hero, sceneId, angleVariant);
+    const references: Buffer[] = [];
+    for (const key of referenceObjectKeys.slice(0, 3)) references.push(await this.storage.get(key));
+    const identityReferences = references.length > 0 ? references : [hero];
+    const assessment = await this.productIdentity.assess(identityReferences);
+    let generated = await this.sceneGeneration.generateAngleVariant(hero, sceneId, angleVariant, [], references);
+    let comparison = await this.productIdentity.compare(identityReferences, generated, assessment.criticalTextOrLogo);
+    if (!comparison.passed) {
+      generated = await this.sceneGeneration.generateAngleVariant(hero, sceneId, angleVariant, comparison.reasons, references);
+      comparison = await this.productIdentity.compare(identityReferences, generated, assessment.criticalTextOrLogo);
+    }
+    if (!comparison.passed) throw new IdentityValidationError("Ek açı ürün kimliğini yeterince koruyamadı; sonuç gösterilmedi ve kredi iade edildi.");
     const outputKey = this.objectKey(userId, `${randomUUID()}-${sceneId}-${angleVariant}.png`);
     await this.storage.put(outputKey, generated, "image/png");
-    return { objectKey: outputKey, mode: "openai" as const };
+    return { objectKey: outputKey, mode: "openai" as const, qualityNotice: `Kimlik kontrolü geçti: %${Math.round(comparison.overallScore)}.` };
   }
 
   async visualize(itemObjectKey: string, contextObjectKey: string, mode: VisualizationMode, subtype: VisualizationSubtype, userId = "anonymous") {
@@ -220,6 +278,28 @@ export class ImageService {
       ])
       .jpeg({ quality: 90 })
       .toBuffer();
+  }
+
+  private async composeIdentityPreserved(sourceObjectKey: string, sceneId: SceneId, userId: string, reasons: string[]) {
+    const source = await this.storage.get(sourceObjectKey);
+    const metadata = await sharp(source).metadata();
+    let cutout = source;
+    let cutoutObjectKey: string | undefined;
+    if (!metadata.hasAlpha) {
+      const removed = await this.removeBackground(sourceObjectKey, userId);
+      cutoutObjectKey = removed.objectKey;
+      cutout = await this.storage.get(removed.objectKey);
+    }
+    const background = await this.hybridBackground(sceneId);
+    const output = await this.hybridComposition.compose(cutout, background, sceneId);
+    const outputKey = this.objectKey(userId, `${randomUUID()}-${sceneId}-identity-preserved.png`);
+    await this.storage.put(outputKey, output, "image/png");
+    return {
+      objectKey: outputKey,
+      mode: "hybrid" as const,
+      intermediateObjectKey: cutoutObjectKey,
+      qualityNotice: reasons.filter(Boolean).slice(0, 3).join(" ") || "Ürün pikselleri Kimliği Koru yöntemiyle korundu."
+    };
   }
 
   private async hybridBackground(sceneId: SceneId) {

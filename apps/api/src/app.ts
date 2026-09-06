@@ -43,7 +43,8 @@ const composeSchema = z.object({
   bg_removed_object_key: z.string().min(1),
   scene_id: z.enum(sceneIds),
   mode: z.enum(["hybrid", "perspective"]).default("hybrid"),
-  reference_object_keys: z.array(z.string().min(1)).max(3).default([])
+  reference_object_keys: z.array(z.string().min(1)).max(3).default([]),
+  product_category: z.enum(["auto", "fashion", "cosmetics", "food", "jewelry", "home", "vehicle", "other"]).default("auto")
 });
 const visualizationSchema = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("clothing"), subtype: z.enum(["top", "bottom", "dress", "outerwear"]), item_object_key: z.string().min(1), context_object_key: z.string().min(1) }),
@@ -58,7 +59,8 @@ const removeBgSchema = z.object({
 const angleVariantSchema = z.object({
   object_key: z.string().min(1),
   scene_id: z.enum(sceneIds),
-  angle: z.enum(angleVariants)
+  angle: z.enum(angleVariants),
+  reference_object_keys: z.array(z.string().min(1)).max(3).default([])
 });
 const fixPerspectiveSchema = z.object({
   object_key: z.string().min(1),
@@ -456,7 +458,8 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     await store.saveJob({
       id: jobId, userId, objectKey: input.bg_removed_object_key, referenceObjectKeys, sceneId: input.scene_id,
       kind: "compose", status: "pending", attempts: 0, maxAttempts: 3,
-      cancellationRequested: false, creditCost, creditRefunded: false, processingMode: input.mode,
+      cancellationRequested: false, creditCost, creditRefunded: false,
+      processingMode: input.mode === "perspective" ? `perspective:${input.product_category}` : input.mode,
       createdAt: now, updatedAt: now
     });
     if (workerEnabled) jobWorker.wake();
@@ -526,17 +529,23 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     const input = angleVariantSchema.parse(request.body);
     const userId = (request as AuthenticatedRequest).userId;
     const creditCost = 1;
+    const referenceObjectKeys = [...new Set(input.reference_object_keys)];
+    if (input.angle !== "close_up" && referenceObjectKeys.length < 2) {
+      return response.status(400).json({ error: "Gerçek açı değişimi için aynı ürünün 2–3 referans fotoğrafını yükleyin.", code: "ANGLE_REFERENCES_REQUIRED" });
+    }
     if (imageService.compositionMode() === "local") {
       return response.status(503).json({ error: "AI açı üretimi için görsel sağlayıcısı yapılandırılmamış.", code: "IMAGE_PROVIDER_NOT_CONFIGURED" });
     }
     if (await dailyLimitReached(store, userId, config.AI_JOB_LIMIT_PER_DAY)) return response.status(429).json({ error: "Günlük yapay zekâ işlem sınırına ulaştınız.", code: "DAILY_AI_LIMIT" });
     if ((await store.creditBalance(userId)) < creditCost) return response.status(402).json({ error: `Bu işlem için en az ${creditCost} kredi gerekiyor.`, code: "INSUFFICIENT_CREDITS" });
     if (!(await store.ownsObject(input.object_key, userId))) return response.status(404).json({ error: "Görsel bulunamadı." });
+    const referenceOwnership = await Promise.all(referenceObjectKeys.map((key) => store.ownsObject(key, userId)));
+    if (referenceOwnership.some((owned) => !owned)) return response.status(404).json({ error: "Referans görsellerden biri bulunamadı." });
     if (!(await store.consumeCredits(userId, creditCost))) return response.status(402).json({ error: `Bu işlem için en az ${creditCost} kredi gerekiyor.`, code: "INSUFFICIENT_CREDITS" });
     const jobId = randomUUID();
     const now = new Date().toISOString();
     await store.saveJob({
-      id: jobId, userId, objectKey: input.object_key, sceneId: input.scene_id, angleVariant: input.angle,
+      id: jobId, userId, objectKey: input.object_key, referenceObjectKeys, sceneId: input.scene_id, angleVariant: input.angle,
       kind: "angle_variant", status: "pending", attempts: 0, maxAttempts: 3,
       cancellationRequested: false, creditCost, creditRefunded: false,
       createdAt: now, updatedAt: now

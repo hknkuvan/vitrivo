@@ -119,6 +119,7 @@ describe("SceneGenerationService", () => {
     expect(capturedForm?.get("quality")).toBe("medium");
     expect(String(capturedForm?.get("prompt"))).toContain("The reference product is immutable");
     expect(String(capturedForm?.get("prompt"))).toContain("professional camera height, focal length, viewpoint");
+    expect(String(capturedForm?.get("prompt"))).toContain("ANGLE LOCK");
     expect(String(capturedForm?.get("prompt"))).toContain("warm oak tabletop");
     expect((await sharp(result).metadata()).width).toBe(1024);
   });

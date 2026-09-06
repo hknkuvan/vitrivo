@@ -9,6 +9,7 @@ const schema = z.object({
   JWT_SECRET: z.string().min(16).default("development-secret-change-me"),
   OPENAI_API_KEY: z.string().optional(),
   OPENAI_MODEL: z.string().default("gpt-4.1-mini"),
+  PRODUCT_IDENTITY_MIN_SCORE: z.coerce.number().min(70).max(98).default(84),
   OPENAI_IMAGE_MODEL: z.string().default("gpt-image-2"),
   OPENAI_IMAGE_QUALITY: z.enum(["low", "medium", "high"]).default("medium"),
   OPENAI_BACKGROUND_QUALITY: z.enum(["low", "medium", "high"]).default("low"),
