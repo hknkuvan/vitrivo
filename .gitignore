@@ -13,3 +13,7 @@ xcuserdata/
 
 # local-only helper scripts
 apps/api/scripts/qa-cost-test.ts
+
+# local app-icon design candidates (production icon assets remain tracked)
+apps/mobile/assets/icon-candidate-*.png
+apps/mobile/assets/icon-source-v2.png
