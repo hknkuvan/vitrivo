@@ -17,7 +17,7 @@ import { s } from './legacyStyles';
 import { Shell, TopBar, BottomNav, showError } from './legacyUi';
 import { Button, Card, EmptyState, Field, ListRow, Option, PlanCard, ProgressBar, ScanLine, SectionGroup, T } from './ui';
 import {
-  API_URL, AI_PROVIDERS, GOOGLE_SIGN_IN_ENABLED, CREDIT_PRODUCT_IDS, CREDIT_AMOUNTS, ONBOARDING_STEPS, scenes,
+  API_URL, AI_PROVIDERS, GOOGLE_SIGN_IN_ENABLED, PASSWORD_RESET_ENABLED, CREDIT_PRODUCT_IDS, CREDIT_AMOUNTS, ONBOARDING_STEPS, scenes,
   requestJSON, requestSocialCredential,
 } from './lib';
 import type {
@@ -328,7 +328,7 @@ export function AuthScreen({ busy, onClose, onAuthenticate, onSocialAuthenticate
         {mode !== 'forgot' && mode !== 'verify' && <Field label={l('Şifre', 'Password')} secureTextEntry={!showPassword} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={password} onChangeText={setPassword} placeholder={l('En az 10 karakter', 'At least 10 characters')} right={showPasswordToggle} />}
         {mode === 'signup' && <><Field label={l('Şifreyi tekrar yazın', 'Confirm password')} secureTextEntry={!showPassword} autoComplete="new-password" value={passwordAgain} onChangeText={setPasswordAgain} placeholder={l('Şifrenizi tekrar yazın', 'Enter your password again')} /><T variant="footnote" color={passwordStrong ? palette.success : palette.inkMuted} style={{ marginTop: -space.xs, marginBottom: space.md }}>{passwordStrong ? l('Güçlü parola koşulları tamam', 'Strong password requirements met') : l('10+ karakter · en az 1 harf · en az 1 rakam', '10+ characters · at least 1 letter · at least 1 number')}</T><Pressable onPress={() => setTermsAccepted((v) => !v)} style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.lg }}><View style={{ width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, borderColor: termsAccepted ? palette.accent : palette.hairline, backgroundColor: termsAccepted ? palette.accent : 'transparent', alignItems: 'center', justifyContent: 'center' }}>{termsAccepted && <Feather name="check" size={14} color="#FFF" />}</View><Text style={{ flex: 1, color: palette.inkMuted, fontFamily: fonts.sansRegular, fontSize: 13, lineHeight: 18 }}><Text onPress={() => void Linking.openURL(`${API_URL}/terms`)} style={{ color: palette.accent, fontFamily: fonts.sansBold }}>{l('Kullanım Koşulları', 'Terms of Use')}</Text>{l(' ve ', ' and ')}<Text onPress={() => void Linking.openURL(`${API_URL}/privacy`)} style={{ color: palette.accent, fontFamily: fonts.sansBold }}>{l('Gizlilik Politikası', 'Privacy Policy')}</Text>{l('’nı kabul ediyorum.', '.')}</Text></Pressable></>}
 
-        {mode === 'login' && <Pressable onPress={() => setMode('forgot')} style={{ alignSelf: 'flex-end', marginTop: -space.sm, marginBottom: space.md }}><T variant="caption" color={palette.accent}>{l('ŞİFREMİ UNUTTUM?', 'FORGOT PASSWORD?')}</T></Pressable>}
+        {mode === 'login' && PASSWORD_RESET_ENABLED && <Pressable onPress={() => setMode('forgot')} style={{ alignSelf: 'flex-end', marginTop: -space.sm, marginBottom: space.md }}><T variant="caption" color={palette.accent}>{l('ŞİFREMİ UNUTTUM?', 'FORGOT PASSWORD?')}</T></Pressable>}
         <Button variant="black" title={submitTitle} icon="arrow-right" onPress={submit} disabled={submitDisabled} loading={busy && !isEntry} />
 
         <View style={{ marginTop: space.md, gap: space.sm, alignItems: 'center' }}>

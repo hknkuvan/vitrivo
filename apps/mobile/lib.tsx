@@ -39,6 +39,8 @@ export const ONBOARDING_STEPS: { key: string; question: string; options: string[
 export const AI_PROVIDERS = ['OpenAI', 'Microsoft Azure OpenAI', 'Black Forest Labs (FLUX)', 'FASHN', 'fal.ai', 'Photoroom'] as const;
 export const API_HOST = API_URL.replace(/^https?:\/\//, '').split(':')[0];
 export const GOOGLE_SIGN_IN_ENABLED = Boolean(process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID && process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID);
+/** Resend domain doğrulanana kadar sunucu 503 döner; buton o zamana dek gizli. `EXPO_PUBLIC_PASSWORD_RESET_ENABLED=false` ile kapatılır. */
+export const PASSWORD_RESET_ENABLED = process.env.EXPO_PUBLIC_PASSWORD_RESET_ENABLED !== 'false';
 
 
 export type Screen = 'upload' | 'tools' | 'visualize' | 'scan' | 'scan-review' | 'package' | 'scene' | 'perspective' | 'processing' | 'result' | 'account' | 'credits' | 'gallery' | 'editor' | 'export' | 'brand-kit' | 'batch' | 'copy-generator' | 'camera-guide';
