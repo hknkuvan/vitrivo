@@ -116,7 +116,7 @@ describe("Kimliği Koru + Profesyonel Yeniden Çekim — zorunlu gpt-image-2", (
     expect(sentQuality).toBe("high");
   });
 
-  it("Profesyonel Yeniden Çekim: tek referansta ANGLE LOCK talimatı gönderilir, büyük açı serbest bırakılmaz", async () => {
+  it("Profesyonel Yeniden Çekim: tek referansta kontrollü perspektif düzeltmesi yapılır, görünmeyen yüzler serbest bırakılmaz", async () => {
     const source = await sharp({ create: { width: 500, height: 500, channels: 4, background: "#cc5533" } }).png().toBuffer();
     const generated = await sharp({ create: { width: 1024, height: 1024, channels: 3, background: "#eeeeee" } }).png().toBuffer();
     const storage = new MemoryStorage(); storage.objects.set("shoe.png", source);
@@ -136,7 +136,9 @@ describe("Kimliği Koru + Profesyonel Yeniden Çekim — zorunlu gpt-image-2", (
 
     await service.composeProfessional("shoe.png", "white_studio", "user", [], "fashion");
 
-    expect(sentPrompt).toContain("ANGLE LOCK");
+    expect(sentPrompt).toContain("VIEWPOINT GUARD");
+    expect(sentPrompt).toContain("allowing restrained lens, camera-height, tilt, keystone and framing corrections");
+    expect(sentPrompt).toContain("Do not reveal a new side or invent hidden geometry");
   });
 
   it("Profesyonel Yeniden Çekim: ikinci kimlik hatasında worker ekstra üretim yapmadan işi başarısız sayar ve krediyi iade eder", async () => {

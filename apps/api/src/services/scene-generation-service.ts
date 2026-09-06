@@ -60,7 +60,7 @@ const PROFESSIONAL_RESHOOT_PROMPT = `You are an expert commercial product photog
 
 The supplied reference images define the product's true identity. Preserve its exact design, dimensions, proportions, construction, colors, materials, textures, stitching, edges, accessories, logos, labels and typography. Never invent, remove, replace or distort product features.
 
-If only one product reference is supplied, keep the original camera angle, product orientation and perspective. Improve only composition, framing, lighting, sharpness, background, grounding and commercial presentation.
+If only one product reference is supplied, preserve the visible sides and all supported geometry, but correct an amateur camera tilt, keystone distortion, weak perspective, poor lens choice and awkward framing into a restrained professional hero viewpoint. A small optical viewpoint correction is allowed; never rotate far enough to reveal an unsupported side or invent hidden geometry.
 
 If multiple views of the same product are supplied, create only the requested controlled viewpoint using details supported by those references. Do not invent unseen product geometry.
 
@@ -340,7 +340,7 @@ export class SceneGenerationService {
     const anglePolicy = options.anglePolicy ?? (multipleReferences ? "reference_supported" : "locked");
     const angleInstruction = anglePolicy === "reference_supported"
       ? "A modest camera-angle change is allowed only where the supplied reference views directly support the newly visible geometry."
-      : "ANGLE LOCK: keep the original camera angle, product orientation and perspective exactly as supplied in the single reference; do not rotate the product or reveal a new side.";
+      : "VIEWPOINT GUARD: preserve the same visible product sides and orientation, while allowing restrained lens, camera-height, tilt, keystone and framing corrections needed for a convincing professional hero photograph. Do not reveal a new side or invent hidden geometry.";
     const retryInstruction = options.strictRetry
       ? `This is a strict identity-correction retry. The previous candidate was rejected${options.identityFeedback?.length ? ` because: ${options.identityFeedback.join("; ")}` : " for product drift"}. Correct those failures while preserving the exact reference product.`
       : "";

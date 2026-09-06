@@ -263,7 +263,10 @@ export class ImageService {
 
   async composeProfessional(objectKey: string, sceneId: SceneId, userId = "anonymous", referenceObjectKeys: string[] = [], category = "auto", jobId?: string, quality: OpenAiQuality = "medium") {
     const sourceKeys = referenceObjectKeys.length > 0 ? referenceObjectKeys.slice(0, 3) : [objectKey];
-    const guarded = await this.generateWithIdentityGuard(sourceKeys, sceneId, category, jobId, quality);
+    // Professional Reshoot must remain a real GPT image edit. Risk assessment still
+    // strengthens post-generation identity validation, but must not silently turn
+    // this paid mode into the pixel-composite "Kimliği Koru" route.
+    const guarded = await this.generateWithIdentityGuard(sourceKeys, sceneId, category, jobId, quality, true);
     if (guarded.kind === "identity_preserved") {
       return this.composeIdentityPreserved(guarded.sourceKey, sceneId, userId, guarded.reasons, quality);
     }
@@ -275,7 +278,7 @@ export class ImageService {
       provider: "openai" as const,
       model: "gpt-image-2",
       quality,
-      qualityNotice: `Kimlik kontrolü geçti: %${Math.round(guarded.identityScore)}.`,
+      qualityNotice: `GPT Image 2 · ${quality === "high" ? "Yüksek" : quality === "medium" ? "Orta" : "Düşük"} kalite · Kimlik eşleşmesi %${Math.round(guarded.identityScore)}`,
       identityScore: guarded.identityScore
     };
   }
@@ -285,7 +288,7 @@ export class ImageService {
    * BUNU çağırır — sağlayıcı ayarı (`IMAGE_COMPOSITION_MODE=openai` dahil) bu kontrolü atlayamaz.
    * En fazla 2 ücretli üretim + karşılaştırma denemesi yapar (bkz. logIdentityCheck).
    */
-  private async generateWithIdentityGuard(sourceKeys: string[], sceneId: SceneId, category: string, jobId?: string, quality: OpenAiQuality = "medium"): Promise<
+  private async generateWithIdentityGuard(sourceKeys: string[], sceneId: SceneId, category: string, jobId?: string, quality: OpenAiQuality = "medium", forceGenerative = false): Promise<
     | { kind: "identity_preserved"; sourceKey: string; reasons: string[]; generationAttempts: number }
     | { kind: "generated"; buffer: Buffer; identityScore: number; generationAttempts: number }
   > {
@@ -293,7 +296,7 @@ export class ImageService {
     for (const key of sourceKeys) references.push(await this.storage.get(key));
 
     const assessment = await this.productIdentity.assess(references, category);
-    if (assessment.route === "identity_preserved" || !this.productIdentity.available()) {
+    if ((!forceGenerative && assessment.route === "identity_preserved") || !this.productIdentity.available()) {
       logIdentityCheck({ jobId, route: assessment.route, attempts: 0, outcome: "identity_preserved_route" });
       return { kind: "identity_preserved", sourceKey: sourceKeys[0]!, reasons: assessment.reasons, generationAttempts: 0 };
     }

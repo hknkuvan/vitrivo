@@ -50,25 +50,27 @@ describe("profesyonel çekim güvenli yönlendirmesi", () => {
     expect(result.qualityNotice).toContain("%91");
   });
 
-  it("cam veya logolu ürünü Klein'a göndermeden Kimliği Koru ile işler", async () => {
-    const source = await sharp({ create: { width: 500, height: 500, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
-      .composite([{ input: Buffer.from('<svg width="260" height="330"><rect width="260" height="330" rx="30" fill="#bb7755"/></svg>'), left: 120, top: 80 }]).png().toBuffer();
-    const storage = new MemoryStorage(); storage.objects.set("glass.png", source);
+  it("Profesyonel Yeniden Çekim riskli üründe de GPT düzenlemesi yapar ve kimlik doğrular", async () => {
+    const source = await sharp({ create: { width: 500, height: 500, channels: 4, background: "#cc5533" } }).png().toBuffer();
+    const generated = await sharp({ create: { width: 1024, height: 1024, channels: 3, background: "#eeeeee" } }).png().toBuffer();
+    const storage = new MemoryStorage(); storage.objects.set("branded-glass.png", source);
     let generationCalls = 0;
-    const fakeFetch = (async () => { generationCalls += 1; throw new Error("must not generate"); }) as typeof fetch;
+    const fakeFetch = (async () => {
+      generationCalls += 1;
+      return new Response(JSON.stringify({ data: [{ b64_json: generated.toString("base64") }] }), { status: 200 });
+    }) as typeof fetch;
     const analyzer: ProductIdentityAnalyzer = {
       available: () => true,
       assess: async () => ({ route: "identity_preserved", productKind: "other", transparentOrGlass: true, criticalTextOrLogo: true, reasons: ["glass", "logo"] }),
       compare: async () => passed
     };
-    const config = readConfig({ NODE_ENV: "test", IMAGE_AI_PROVIDER: "openai", IMAGE_COMPOSITION_MODE: "openai", OPENAI_API_KEY: "test-key" });
+    const config = readConfig({ NODE_ENV: "test", IMAGE_AI_PROVIDER: "bfl", BFL_API_KEY: "unused", OPENAI_API_KEY: "test-key" });
     const service = new ImageService(config, undefined, new SceneGenerationService(config, fakeFetch), storage, analyzer);
 
-    const result = await service.composeProfessional("glass.png", "white_studio", "user");
+    const result = await service.composeProfessional("branded-glass.png", "white_studio", "user");
 
-    expect(generationCalls).toBe(0);
-    expect(result.mode).toBe("hybrid");
-    expect(result.qualityNotice).toContain("glass");
-    expect(storage.objects.has(result.objectKey)).toBe(true);
+    expect(generationCalls).toBe(1);
+    expect(result.mode).toBe("openai");
+    expect(result.qualityNotice).toContain("GPT Image 2");
   });
 });
