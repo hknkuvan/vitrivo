@@ -1,5 +1,4 @@
 import { Feather } from '@expo/vector-icons';
-import { GoogleSigninButton } from '@react-native-google-signin/google-signin';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import * as Linking from 'expo-linking';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -17,7 +16,7 @@ import { s } from './legacyStyles';
 import { Shell, TopBar, BottomNav, showError } from './legacyUi';
 import { Button, Card, EmptyState, Field, ListRow, Option, PlanCard, ProgressBar, ScanLine, SectionGroup, T } from './ui';
 import {
-  API_URL, AI_PROVIDERS, GOOGLE_SIGN_IN_ENABLED, PASSWORD_RESET_ENABLED, CREDIT_PRODUCT_IDS, CREDIT_AMOUNTS, ONBOARDING_STEPS, scenes,
+  API_URL, AI_PROVIDERS, PASSWORD_RESET_ENABLED, CREDIT_PRODUCT_IDS, CREDIT_AMOUNTS, ONBOARDING_STEPS, scenes,
   requestJSON, requestSocialCredential,
 } from './lib';
 import type {
@@ -307,7 +306,6 @@ export function AuthScreen({ busy, onClose, onAuthenticate, onSocialAuthenticate
 
       {showProviderChooser ? <>
         <View style={{ gap: 12 }}>
-          {GOOGLE_SIGN_IN_ENABLED && Platform.OS !== 'web' && <View style={{ height: 58, borderRadius: 29, overflow: 'hidden', backgroundColor: '#000000', justifyContent: 'center' }}><GoogleSigninButton size={GoogleSigninButton.Size.Wide} color={GoogleSigninButton.Color.Dark} onPress={() => void signInWithProvider('google')} disabled={busy} style={{ width: '100%', height: 58 }} /></View>}
           {appleAvailable && <View style={{ height: 58, borderRadius: 29, overflow: 'hidden', backgroundColor: '#F2F3F7' }}><AppleAuthentication.AppleAuthenticationButton buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE} buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE} cornerRadius={29} style={{ width: '100%', height: 58 }} onPress={() => void signInWithProvider('apple')} /></View>}
           <Pressable accessibilityRole="button" onPress={() => setEmailOpen(true)} style={({ pressed }) => ({ height: 58, borderRadius: 29, backgroundColor: '#F2F3F7', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', opacity: pressed ? .78 : 1 })}>
             <Feather name="mail" size={25} color="#8D8D92" style={{ position: 'absolute', left: 24 }} />
