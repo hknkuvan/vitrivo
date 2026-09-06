@@ -1,4 +1,4 @@
-import postgres, { type Sql } from "postgres";
+import postgres, { type Sql, type TransactionSql } from "postgres";
 import type { AppConfig } from "./config.js";
 import type { AuthIdentity, AuthProvider, AuthSession, CreditTransaction, EmailVerificationToken, ImageJob, PasswordResetToken, User } from "./domain.js";
 
@@ -38,9 +38,16 @@ export interface Store {
   countJobsSince(userId: string, since: string): Promise<number>;
   /** Tüm kullanıcılar toplamında, belirtilen zamandan beri oluşturulmuş iş sayısı — global bütçe kapağı için. */
   countAllJobsSince(since: string): Promise<number>;
+  /** V04: kredi düşümü + iş kaydı atomik. false = yetersiz bakiye, kredi düşmedi, iş kaydedilmedi. */
+  consumeCreditsAndSaveJob(userId: string, amount: number, job: ImageJob): Promise<boolean>;
+  /** V04 batch: tek kredi düşümü + birden fazla iş kaydı, tümü ya da hiçbiri. */
+  consumeCreditsAndSaveJobs(userId: string, amount: number, jobs: ImageJob[]): Promise<boolean>;
   /** Deletes object-ownership rows past their retention window and terminal jobs older than it. R2/local file bytes are not touched here — R2 lifecycle rules handle those. */
   purgeExpired(): Promise<{ objectsDeleted: number; jobsDeleted: number }>;
 }
+
+/** Yalnız consumeCreditsAndSaveJob(s) transaction'ını rollback'e sokmak için kullanılan yerel sinyal. */
+class InsufficientCreditsError extends Error {}
 
 export class MemoryStore implements Store {
   constructor(private readonly retentionDays = 30) {}
@@ -255,6 +262,21 @@ export class MemoryStore implements Store {
   async countJobsSince(userId: string, since: string) {
     const start = new Date(since);
     return [...this.jobs.values()].filter((job) => job.userId === userId && new Date(job.createdAt) >= start).length;
+  }
+
+  // MemoryStore işlemleri arasında await yok — tek event-loop tur içinde zaten atomik,
+  // ama Postgres varyantıyla aynı davranışı (false = kredi düşmedi) garanti etmek için
+  // yine de consumeCredits+saveJob birincil metodlarını kullanır.
+  async consumeCreditsAndSaveJob(userId: string, amount: number, job: ImageJob) {
+    if (!(await this.consumeCredits(userId, amount))) return false;
+    await this.saveJob(job);
+    return true;
+  }
+
+  async consumeCreditsAndSaveJobs(userId: string, amount: number, jobs: ImageJob[]) {
+    if (!(await this.consumeCredits(userId, amount))) return false;
+    for (const job of jobs) await this.saveJob(job);
+    return true;
   }
 
   async countAllJobsSince(since: string) {
@@ -518,14 +540,14 @@ export class PostgresStore implements Store {
     return rows.map((row) => row.object_key);
   }
 
-  async saveJob(job: ImageJob) {
-    await this.sql`
+  async saveJob(job: ImageJob, sql: Sql | TransactionSql = this.sql) {
+    await sql`
       insert into image_jobs (
         id, user_id, object_key, reference_object_keys, bg_removed_object_key, result_object_key, final_url, scene_id, kind, status,
         attempts, max_attempts, next_attempt_at, cancellation_requested, credit_cost, credit_refunded,
         processing_mode, quality_notice, error, created_at, updated_at
       ) values (
-        ${job.id}, ${job.userId}, ${job.objectKey}, ${this.sql.json(job.referenceObjectKeys ?? [])}, ${job.bgRemovedObjectKey ?? null},
+        ${job.id}, ${job.userId}, ${job.objectKey}, ${sql.json(job.referenceObjectKeys ?? [])}, ${job.bgRemovedObjectKey ?? null},
         ${job.resultObjectKey ?? null}, ${job.finalUrl ?? null}, ${job.sceneId ?? null}, ${job.kind}, ${job.status},
         ${job.attempts}, ${job.maxAttempts}, ${job.nextAttemptAt ?? null}, ${job.cancellationRequested}, ${job.creditCost}, ${job.creditRefunded},
         ${job.processingMode ?? null}, ${job.qualityNotice ?? null}, ${job.error ?? null}, ${job.createdAt}, ${job.updatedAt}
@@ -549,6 +571,47 @@ export class PostgresStore implements Store {
         error = excluded.error,
         updated_at = excluded.updated_at
     `;
+  }
+
+  /**
+   * V04: kredi düşümü + iş kaydı tek Postgres transaction'ında. Eskiden `consumeCredits` ve
+   * `saveJob` ayrı çağrılıyordu — aradaki bir hata (ağ kopması, INSERT hatası) krediyi düşüp
+   * iş kaydı bırakmadan başarısız olabiliyordu. Yetersiz bakiyede transaction rollback olur,
+   * kredi hiç düşmez.
+   */
+  async consumeCreditsAndSaveJob(userId: string, amount: number, job: ImageJob) {
+    try {
+      await this.sql.begin(async (sql) => {
+        const rows = await sql<Array<{ credit_balance: number }>>`
+          update app_users set credit_balance = credit_balance - ${amount}
+          where id = ${userId} and ${amount} >= 1 and credit_balance >= ${amount} returning credit_balance
+        `;
+        if (!rows[0]) throw new InsufficientCreditsError();
+        await this.saveJob(job, sql);
+      });
+      return true;
+    } catch (error) {
+      if (error instanceof InsufficientCreditsError) return false;
+      throw error;
+    }
+  }
+
+  /** V04 batch varyantı: tek kredi düşümü + birden fazla iş kaydı tek transaction'da, tümü ya da hiçbiri. */
+  async consumeCreditsAndSaveJobs(userId: string, amount: number, jobs: ImageJob[]) {
+    try {
+      await this.sql.begin(async (sql) => {
+        const rows = await sql<Array<{ credit_balance: number }>>`
+          update app_users set credit_balance = credit_balance - ${amount}
+          where id = ${userId} and ${amount} >= 1 and credit_balance >= ${amount} returning credit_balance
+        `;
+        if (!rows[0]) throw new InsufficientCreditsError();
+        for (const job of jobs) await this.saveJob(job, sql);
+      });
+      return true;
+    } catch (error) {
+      if (error instanceof InsufficientCreditsError) return false;
+      throw error;
+    }
   }
 
   async getJob(jobId: string) {

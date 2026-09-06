@@ -456,16 +456,16 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     if (!(await store.ownsObject(input.bg_removed_object_key, userId))) return response.status(404).json({ error: "Görsel bulunamadı." });
     const referenceOwnership = await Promise.all(referenceObjectKeys.map((key) => store.ownsObject(key, userId)));
     if (referenceOwnership.some((owned) => !owned)) return response.status(404).json({ error: "Referans görsellerden biri bulunamadı." });
-    if (!(await store.consumeCredits(userId, creditCost))) return response.status(402).json({ error: `Bu işlem için en az ${creditCost} kredi gerekiyor.`, code: "INSUFFICIENT_CREDITS" });
     const jobId = randomUUID();
     const now = new Date().toISOString();
-    await store.saveJob({
+    // V04: kredi düşümü + iş kaydı tek transaction'da — aradaki bir hata krediyi düşüp iş kaydı bırakmaz.
+    if (!(await store.consumeCreditsAndSaveJob(userId, creditCost, {
       id: jobId, userId, objectKey: input.bg_removed_object_key, referenceObjectKeys, sceneId: input.scene_id,
       kind: "compose", status: "pending", attempts: 0, maxAttempts: 3,
       cancellationRequested: false, creditCost, creditRefunded: false,
       processingMode: input.mode === "perspective" ? `perspective:${input.product_category}` : input.mode,
       createdAt: now, updatedAt: now
-    });
+    }))) return response.status(402).json({ error: `Bu işlem için en az ${creditCost} kredi gerekiyor.`, code: "INSUFFICIENT_CREDITS" });
     if (workerEnabled) jobWorker.wake();
     response.status(202).json({ job_id: jobId, status: "pending", balance: await store.creditBalance(userId) });
   });
@@ -480,18 +480,15 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     const ownership = await Promise.all(objectKeys.map((key) => store.ownsObject(key, userId)));
     if (ownership.some((owned) => !owned)) return response.status(404).json({ error: "Ürün fotoğraflarından biri bulunamadı." });
     const creditCost = objectKeys.length;
-    if (!(await store.consumeCredits(userId, creditCost))) return response.status(402).json({ error: `Bu işlem için ${creditCost} kredi gerekiyor.`, code: "INSUFFICIENT_CREDITS" });
     const now = new Date().toISOString();
     const jobs: ImageJob[] = objectKeys.map((objectKey) => ({
       id: randomUUID(), userId, objectKey, sceneId: input.scene_id, kind: "compose", status: "pending",
       attempts: 0, maxAttempts: 3, cancellationRequested: false, creditCost: 1, creditRefunded: false,
       processingMode: "hybrid:batch", createdAt: now, updatedAt: now
     }));
-    try {
-      for (const job of jobs) await store.saveJob(job);
-    } catch (error) {
-      await store.addCredits(userId, creditCost);
-      throw error;
+    // V04: kredi düşümü + tüm iş kayıtları tek transaction'da — kısmi kaydedip sonra iade etme deseni yerine tümü ya da hiçbiri.
+    if (!(await store.consumeCreditsAndSaveJobs(userId, creditCost, jobs))) {
+      return response.status(402).json({ error: `Bu işlem için ${creditCost} kredi gerekiyor.`, code: "INSUFFICIENT_CREDITS" });
     }
     if (workerEnabled) jobWorker.wake();
     return response.status(202).json({ job_ids: jobs.map((job) => job.id), status: "pending", balance: await store.creditBalance(userId) });
@@ -508,10 +505,10 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     if (input.item_object_key === input.context_object_key) return response.status(400).json({ error: "Ürün ve yerleştirme için iki farklı fotoğraf gönderin." });
     if (!(await store.ownsObject(input.item_object_key, userId))) return response.status(404).json({ error: "Ürün fotoğrafı bulunamadı." });
     if (!(await store.ownsObject(input.context_object_key, userId))) return response.status(404).json({ error: "Yerleştirme fotoğrafı bulunamadı." });
-    if (!(await store.consumeCredits(userId, creditCost))) return response.status(402).json({ error: `Bu işlem için en az ${creditCost} kredi gerekiyor.`, code: "INSUFFICIENT_CREDITS" });
     const jobId = randomUUID();
     const now = new Date().toISOString();
-    await store.saveJob({
+    // V04: kredi düşümü + iş kaydı tek transaction'da.
+    if (!(await store.consumeCreditsAndSaveJob(userId, creditCost, {
       id: jobId,
       userId,
       objectKey: input.item_object_key,
@@ -526,7 +523,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
       processingMode: `visualize:${input.mode}:${input.subtype}`,
       createdAt: now,
       updatedAt: now
-    });
+    }))) return response.status(402).json({ error: `Bu işlem için en az ${creditCost} kredi gerekiyor.`, code: "INSUFFICIENT_CREDITS" });
     if (workerEnabled) jobWorker.wake();
     response.status(202).json({ job_id: jobId, status: "pending", balance: await store.creditBalance(userId) });
   });
@@ -548,15 +545,15 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     if (!(await store.ownsObject(input.object_key, userId))) return response.status(404).json({ error: "Görsel bulunamadı." });
     const referenceOwnership = await Promise.all(referenceObjectKeys.map((key) => store.ownsObject(key, userId)));
     if (referenceOwnership.some((owned) => !owned)) return response.status(404).json({ error: "Referans görsellerden biri bulunamadı." });
-    if (!(await store.consumeCredits(userId, creditCost))) return response.status(402).json({ error: `Bu işlem için en az ${creditCost} kredi gerekiyor.`, code: "INSUFFICIENT_CREDITS" });
     const jobId = randomUUID();
     const now = new Date().toISOString();
-    await store.saveJob({
+    // V04: kredi düşümü + iş kaydı tek transaction'da.
+    if (!(await store.consumeCreditsAndSaveJob(userId, creditCost, {
       id: jobId, userId, objectKey: input.object_key, referenceObjectKeys, sceneId: input.scene_id, angleVariant: input.angle,
       kind: "angle_variant", status: "pending", attempts: 0, maxAttempts: 3,
       cancellationRequested: false, creditCost, creditRefunded: false,
       createdAt: now, updatedAt: now
-    });
+    }))) return response.status(402).json({ error: `Bu işlem için en az ${creditCost} kredi gerekiyor.`, code: "INSUFFICIENT_CREDITS" });
     if (workerEnabled) jobWorker.wake();
     response.status(202).json({ job_id: jobId, status: "pending", balance: await store.creditBalance(userId) });
   });
