@@ -1,6 +1,21 @@
 import { randomUUID } from "node:crypto";
 import { parseVisualizationProcessingMode, type CompositionStrategy, type ImageJob } from "./domain.js";
 import { BudgetExceededError, IdentityValidationError, type ImageService } from "./services/image-service.js";
+import { BackgroundRemovalError } from "./services/background-removal-service.js";
+
+/**
+ * V28: yeniden denemenin çözemeyeceği arka plan hataları — yanlış/eksik anahtar,
+ * kota/ödeme, doğrulamayı geçemeyen kesim. Bunlarda worker retry döngüsüne girmez,
+ * sessizce düşük kaliteli yerel kesime düşmez; işi başarısız işaretleyip krediyi iade eder.
+ */
+const PERMANENT_BACKGROUND_CODES = new Set([
+  "BACKGROUND_PROVIDER_NOT_CONFIGURED",
+  "BACKGROUND_PROVIDER_AUTH_FAILED",
+  "BACKGROUND_PROVIDER_QUOTA_EXCEEDED",
+  "CUTOUT_SUBJECT_NOT_FOUND",
+  "CUTOUT_BACKGROUND_NOT_REMOVED",
+  "CUTOUT_MASK_FRAGMENTED"
+]);
 import type { OpenAiQuality } from "./services/scene-generation-service.js";
 import type { Store } from "./store.js";
 
@@ -174,7 +189,11 @@ export class ImageJobWorker {
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : "İşlem başarısız";
-      if (error instanceof IdentityValidationError || error instanceof BudgetExceededError) {
+      if (
+        (error instanceof BackgroundRemovalError && PERMANENT_BACKGROUND_CODES.has(error.code)) ||
+        error instanceof IdentityValidationError ||
+        error instanceof BudgetExceededError
+      ) {
         // V05: bütçe kapağı da kimlik reddi gibi ele alınır — worker genel hata-yeniden-deneme
         // döngüsüne girip ikinci bir ücretli üretim denemez, direkt iade eder.
         await this.store.saveJob({ ...job, status: "failed", error: message, updatedAt: new Date().toISOString() });

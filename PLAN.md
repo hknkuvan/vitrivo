@@ -208,6 +208,17 @@ Kaynaklar: [BFL fiyatlandırma](https://bfl.ai/pricing?category=flux.2), [BFL AP
 
 ## Done
 
+- **V28 — Beyaz fonu üretken modelden bağımsız, yüksek çözünürlüklü segmentasyonla düzelt** — commit `PENDING` (2026-09-06).
+  - `REMOVE_BG_API_KEY` yalnız env'den okunuyor (config.ts, zod optional); koda/PLAN'a/loga yazılmıyor. `.env.example` ve `render.yaml`'da boş/`sync:false` olarak tanımlı.
+  - `BACKGROUND_REMOVAL_MODE` enum'ına `removebg` eklendi. `BackgroundRemovalService`: yeni `removeWithRemoveBg()` — `https://api.remove.bg/v1.0/removebg`, `X-Api-Key`, form `type=product` + `size=auto` + `format=png`, 45sn timeout. `activeMode()` anahtar varsa (auto dahil) `removebg`'yi Fal'dan önce seçer; düz beyaz fon yine ücretsiz yerelde kalır.
+  - `assertCutoutQuality()`: sağlayıcı çıktısı gösterilmeden önce foreground oranı, kenar sızıntısı ve bağlı-bileşen kontrolü. Geçmezse `CUTOUT_SUBJECT_NOT_FOUND` / `CUTOUT_BACKGROUND_NOT_REMOVED` / `CUTOUT_MASK_FRAGMENTED` (422). Ayrı parçalara izin verir (en büyük iki bileşen ≥ %80).
+  - Hata haritası: 401/403 → `BACKGROUND_PROVIDER_AUTH_FAILED`, 402/429 → `BACKGROUND_PROVIDER_QUOTA_EXCEEDED`, timeout/ağ → `BACKGROUND_PROVIDER_UNAVAILABLE`. Anahtar yoksa `removebg` modu `BACKGROUND_PROVIDER_NOT_CONFIGURED` (503) — sessizce local-basic'e düşmez.
+  - `job-worker`: kalıcı arka plan hataları retry'siz `failed` + kredi iadesi (`IdentityValidationError` deseni).
+  - `ImageService.removeBackground()`: doğrulanmış `removebg` kesimi `system/cutouts/<segmentation-version>-<sha256>.png` altında cache'leniyor.
+  - `/health` `background_removal` alanı artık `removebg:<segmentation-version>`.
+  - `tests/background-removal.test.ts` +7 test; 93/93 API testi yeşil, `tsc --noEmit` temiz.
+  - **Not:** Ücretsiz remove.bg kotası preview çözünürlüğü ile sınırlı; tam çözünürlük ücretli plan gerektirir. Yerel yüksek kaliteli model adayı karşılaştırması ayrı iş.
+
 - **Kimliği Koru + Profesyonel Yeniden Çekim → zorunlu gpt-image-2** — Hakan'ın bu oturumdaki doğrudan/ayrıntılı talimatı (exact prompt metinleriyle). **ÇELİŞKİ NOTU (Codex/Hakan netleştirmeli):** V26 "Hakan kararı: FLUX.2 Pro" diyor, bu talimatla çelişiyor — canlı/güncel talimat esas alındı.
   - Kimliği Koru (`compose`, mode:'hybrid', 1 kredi): artık boş sahneyi HER ZAMAN `identityLockScene()` ile gpt-image-2'den alıyor (BFL/Azure'a asla düşmez, anahtar yoksa 503); ürün pikselleri bu çağrıya hiç girmiyor (açı/logo yapı gereği değişemez), local Sharp kompoziti değişmedi. Metadata: provider/model/quality.
   - Profesyonel Yeniden Çekim (`composeProfessional`, 3 kredi): yeni `professionalReshootGenerate()` — Hakan'ın verdiği tam prompt, HER ZAMAN gpt-image-2 Images Edit API. Tek referansta ANGLE LOCK, 2-3 referansla kontrollü açı (korundu). **Davranış değişikliği:** ikinci kimlik hatasında artık Kimliği Koru'ya sessiz düşmüyor — `IdentityValidationError` fırlatıp krediyi iade ediyor (composeAngleVariant'la aynı desen). Yeni `premium_quality` alanı (`POST /api/images/compose`, varsayılan false→medium, true→high).

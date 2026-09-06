@@ -3,7 +3,10 @@ import sharp from "sharp";
 import * as ort from "onnxruntime-node";
 import type { AppConfig } from "../config.js";
 
-export type BackgroundRemovalMode = "fal-birefnet" | "photoroom" | "local-ai" | "local-basic";
+export type BackgroundRemovalMode = "removebg" | "fal-birefnet" | "photoroom" | "local-ai" | "local-basic";
+
+/** V28: aynı kaynak+segmentasyon sürümü için doğrulanmış kesimi tekrar üretmemek üzere sürüm etiketi. */
+export const SEGMENTATION_VERSION = "removebg-product-v1";
 
 export type BackgroundRemovalResult = {
   buffer: Buffer;
@@ -29,11 +32,21 @@ export class BackgroundRemovalService {
 
   activeMode(): BackgroundRemovalMode {
     if (this.config.BACKGROUND_REMOVAL_MODE === "local-basic") return "local-basic";
+    if (this.config.BACKGROUND_REMOVAL_MODE === "removebg") return "removebg";
     if (this.config.BACKGROUND_REMOVAL_MODE === "photoroom") return "photoroom";
     if (this.config.BACKGROUND_REMOVAL_MODE === "fal-birefnet") return "fal-birefnet";
     if (this.config.BACKGROUND_REMOVAL_MODE === "local-ai") return "local-ai";
+    // V28: yüksek çözünürlüklü segmentasyon için tercih edilen sağlayıcı remove.bg'dir.
+    if (this.config.REMOVE_BG_API_KEY) return "removebg";
     if (this.config.FAL_KEY) return "fal-birefnet";
     return existsSync(this.config.LOCAL_BG_MODEL_PATH) ? "local-ai" : "local-basic";
+  }
+
+  /** V28: /health'in sağlayıcı adını anahtarı sızdırmadan bildirmesi için. */
+  providerLabel(): string {
+    const mode = this.activeMode();
+    if (mode === "removebg") return `removebg:${SEGMENTATION_VERSION}`;
+    return mode;
   }
 
   async remove(input: Buffer, filename: string, preferredMode?: "local-basic"): Promise<BackgroundRemovalResult> {
@@ -42,11 +55,14 @@ export class BackgroundRemovalService {
     if (preferredMode === "local-basic") return this.removeLocally(input);
     if (this.config.BACKGROUND_REMOVAL_MODE === "auto") {
       if (await this.hasSimpleBackground(input)) return this.removeLocally(input);
+      // V28: karmaşık fonda önce yüksek çözünürlüklü segmentasyon sağlayıcısı.
+      if (this.config.REMOVE_BG_API_KEY) return this.removeWithRemoveBg(input, filename);
       if (this.config.FAL_KEY) return this.removeWithFal(input);
       if (existsSync(this.config.LOCAL_BG_MODEL_PATH)) return this.removeWithLocalAi(input);
       return this.removeLocally(input);
     }
     const mode = this.activeMode();
+    if (mode === "removebg") return this.removeWithRemoveBg(input, filename);
     if (mode === "photoroom") return this.removeWithPhotoRoom(input, filename);
     if (mode === "fal-birefnet") return this.removeWithFal(input);
     if (mode === "local-ai") return this.removeWithLocalAi(input);
@@ -164,6 +180,55 @@ export class BackgroundRemovalService {
       buffer: await sharp(original.data, { raw: original.info }).png({ compressionLevel: 9 }).toBuffer(),
       mode: "local-ai"
     };
+  }
+
+  private async removeWithRemoveBg(input: Buffer, filename: string): Promise<BackgroundRemovalResult> {
+    const apiKey = this.config.REMOVE_BG_API_KEY;
+    if (!apiKey) {
+      // V28: anahtar yoksa sessizce düşük kaliteli yerel kesime düşme — açıkça unavailable.
+      throw new BackgroundRemovalError(
+        "Yüksek çözünürlüklü arka plan servisi şu anda yapılandırılmamış.",
+        503,
+        "BACKGROUND_PROVIDER_NOT_CONFIGURED"
+      );
+    }
+
+    // 25 MP / 12 MB sağlayıcı sınırının altında kalmak için kaynağı sınırla; oran korunur.
+    const normalized = await sharp(input)
+      .rotate()
+      .resize({ width: 4000, height: 4000, fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: 95, chromaSubsampling: "4:4:4" })
+      .toBuffer();
+
+    const form = new FormData();
+    form.append("image_file", new Blob([new Uint8Array(normalized)]), filename || "product.jpg");
+    form.append("size", "auto");
+    form.append("type", "product");
+    form.append("format", "png");
+    form.append("crop", "false");
+
+    let response: Response;
+    try {
+      response = await this.fetchImpl("https://api.remove.bg/v1.0/removebg", {
+        method: "POST",
+        headers: { "X-Api-Key": apiKey },
+        body: form,
+        signal: AbortSignal.timeout(45_000)
+      });
+    } catch (error) {
+      throw providerConnectionError(error, "remove.bg");
+    }
+
+    if (!response.ok) throw await providerResponseError(response, "remove.bg");
+
+    const result = Buffer.from(await response.arrayBuffer());
+    const metadata = await sharp(result).metadata().catch(() => undefined);
+    if (!metadata?.width || !metadata.height || !metadata.hasAlpha) {
+      throw new BackgroundRemovalError("Arka plan servisi şeffaf bir görsel döndürmedi.", 502, "INVALID_PROVIDER_OUTPUT");
+    }
+
+    await assertCutoutQuality(result);
+    return { buffer: result, mode: "removebg" };
   }
 
   private async removeWithFal(input: Buffer): Promise<BackgroundRemovalResult> {
@@ -438,6 +503,102 @@ export class BackgroundRemovalService {
       qualityNotice: "Temel silme modu düz ve tek renkli arka planlar için optimize edilmiştir."
     };
   }
+}
+
+/**
+ * V28: sağlayıcı kesimini kullanıcıya göstermeden önce doğrular. Geçmezse sonuç
+ * yayımlanmaz; kullanıcıdan daha iyi bir fotoğraf istenir (kredi düşülmez).
+ * Ayrı parçalı ürünlere (bir çift ayakkabı, saplı çanta) izin verir; yalnızca
+ * tamamen boş, aşırı dolu veya paramparça maskeleri reddeder.
+ */
+async function assertCutoutQuality(png: Buffer) {
+  const size = 512;
+  const { data, info } = await sharp(png)
+    .resize(size, size, { fit: "inside", withoutEnlargement: true })
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const { width, height, channels } = info;
+  const pixelCount = width * height;
+
+  const solid = new Uint8Array(pixelCount);
+  let foreground = 0;
+  let borderOpaque = 0;
+  let borderTotal = 0;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const index = y * width + x;
+      const opaque = data[index * channels + 3]! >= 128;
+      if (opaque) {
+        solid[index] = 1;
+        foreground += 1;
+      }
+      if (x === 0 || y === 0 || x === width - 1 || y === height - 1) {
+        borderTotal += 1;
+        if (opaque) borderOpaque += 1;
+      }
+    }
+  }
+
+  const foregroundRatio = foreground / pixelCount;
+  if (foregroundRatio < 0.004) {
+    throw new BackgroundRemovalError(
+      "Fotoğrafta arka plandan ayrılabilen net bir ürün bulunamadı. Ürünü kadraja tam sığdıran, kontrastlı bir fotoğraf deneyin.",
+      422,
+      "CUTOUT_SUBJECT_NOT_FOUND"
+    );
+  }
+  if (foregroundRatio > 0.93 || borderOpaque / Math.max(borderTotal, 1) > 0.4) {
+    throw new BackgroundRemovalError(
+      "Arka plan bu fotoğrafta güvenli biçimde ayrılamadı. Ürünün etrafında biraz boşluk bırakan bir fotoğraf deneyin.",
+      422,
+      "CUTOUT_BACKGROUND_NOT_REMOVED"
+    );
+  }
+
+  const components = connectedComponentSizes(solid, width, height);
+  components.sort((a, b) => b - a);
+  const largest = components[0] ?? 0;
+  const topTwo = largest + (components[1] ?? 0);
+  if (largest / foreground < 0.25 || topTwo / foreground < 0.8) {
+    throw new BackgroundRemovalError(
+      "Ürün maskesi parçalı çıktı; ince sap, askı veya kenar ayrıntıları kaybolmuş olabilir. Daha net ve iyi aydınlatılmış bir fotoğraf deneyin.",
+      422,
+      "CUTOUT_MASK_FRAGMENTED"
+    );
+  }
+}
+
+function connectedComponentSizes(solid: Uint8Array, width: number, height: number): number[] {
+  const labels = new Int32Array(width * height).fill(-1);
+  const queue = new Int32Array(width * height);
+  const sizes: number[] = [];
+  for (let start = 0; start < solid.length; start += 1) {
+    if (solid[start] !== 1 || labels[start] !== -1) continue;
+    let head = 0;
+    let tail = 0;
+    labels[start] = sizes.length;
+    queue[tail++] = start;
+    while (head < tail) {
+      const current = queue[head++]!;
+      const x = current % width;
+      const y = Math.floor(current / width);
+      for (let dy = -1; dy <= 1; dy += 1) {
+        for (let dx = -1; dx <= 1; dx += 1) {
+          if (dx === 0 && dy === 0) continue;
+          const nextX = x + dx;
+          const nextY = y + dy;
+          if (nextX < 0 || nextX >= width || nextY < 0 || nextY >= height) continue;
+          const next = nextY * width + nextX;
+          if (solid[next] !== 1 || labels[next] !== -1) continue;
+          labels[next] = sizes.length;
+          queue[tail++] = next;
+        }
+      }
+    }
+    sizes.push(tail);
+  }
+  return sizes;
 }
 
 function retainPrimaryForeground(mask: Buffer, width: number, height: number) {

@@ -24,7 +24,12 @@ const schema = z.object({
   FAL_KEY: z.string().optional(),
   FASHN_API_KEY: z.string().optional(),
   VIRTUAL_TRYON_MODE: z.enum(["performance", "balanced", "quality"]).default("quality"),
-  BACKGROUND_REMOVAL_MODE: z.enum(["auto", "fal-birefnet", "photoroom", "local-ai", "local-basic"]).default("auto"),
+  BACKGROUND_REMOVAL_MODE: z.enum(["auto", "removebg", "fal-birefnet", "photoroom", "local-ai", "local-basic"]).default("auto"),
+  /**
+   * V28: remove.bg segmentasyon anahtarı. Yalnız bu env değişkeninden okunur;
+   * Git'e, PLAN'a veya loglara yazılmaz. Yoksa removebg modu açıkça "unavailable" döner.
+   */
+  REMOVE_BG_API_KEY: z.string().optional(),
   LOCAL_BG_MODEL_PATH: z.string().default("models/u2netp.onnx"),
   LOCAL_BG_TOLERANCE: z.coerce.number().int().min(20).max(120).default(58),
   DATA_RETENTION_DAYS: z.coerce.number().int().positive().default(30),

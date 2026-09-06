@@ -141,7 +141,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
   app.get("/health", (_request, response) => response.json({
     ok: true,
     service: "vitrivo-api",
-    background_removal: imageService.backgroundRemovalMode(),
+    background_removal: imageService.backgroundRemovalProviderLabel(),
     scene_generation: imageService.compositionMode(),
     scene_provider: config.IMAGE_AI_PROVIDER,
     scene_quality: config.IMAGE_AI_PROVIDER === "bfl" ? config.BFL_IMAGE_MODEL : imageService.compositionMode() === "hybrid" ? config.OPENAI_BACKGROUND_QUALITY : imageService.compositionMode() === "openai" ? config.OPENAI_IMAGE_QUALITY : "local",

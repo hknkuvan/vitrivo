@@ -40,6 +40,9 @@ services:
         sync: false
       - key: AZURE_MAI_DEPLOYMENT
         sync: false
+      # V28: remove.bg anahtarı yalnız Render panelinden girilir; repoda/loglarda tutulmaz.
+      - key: REMOVE_BG_API_KEY
+        sync: false
       - key: PHOTOROOM_API_KEY
         sync: false
       - key: FAL_KEY

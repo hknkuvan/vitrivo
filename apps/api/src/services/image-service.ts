@@ -1,8 +1,8 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import sharp from "sharp";
 import type { AppConfig } from "../config.js";
 import type { AngleVariant, CompositionStrategy, SceneId, VisualizationMode, VisualizationSubtype } from "../domain.js";
-import { BackgroundRemovalService } from "./background-removal-service.js";
+import { BackgroundRemovalService, SEGMENTATION_VERSION } from "./background-removal-service.js";
 import { HybridCompositionService } from "./hybrid-composition-service.js";
 import { ImageQualityService } from "./image-quality-service.js";
 import { PerspectiveCorrectionService, type PerspectivePoint } from "./perspective-correction-service.js";
@@ -100,6 +100,11 @@ export class ImageService {
     return this.backgroundRemoval.activeMode();
   }
 
+  /** V28: /health için sağlayıcı adı + segmentasyon sürümü (anahtar sızdırmadan). */
+  backgroundRemovalProviderLabel() {
+    return this.backgroundRemoval.providerLabel();
+  }
+
   compositionMode() {
     return this.sceneGeneration.activeMode();
   }
@@ -135,7 +140,28 @@ export class ImageService {
   async removeBackground(objectKey: string, userId = "anonymous", preferredMode?: "local-basic") {
     const input = await this.storage.get(objectKey);
     const outputKey = this.objectKey(userId, `${randomUUID()}-cutout.png`);
+
+    // V28: aynı kaynak + segmentasyon sürümü için doğrulanmış kesimi tekrar üretme;
+    // ücretli/kotalı sağlayıcı çağrısını tekrarlama. Yerel modlar (preferredMode)
+    // zaten deterministik ve ücretsiz olduğundan cache'lenmez.
+    const cacheKey = preferredMode
+      ? undefined
+      : `system/cutouts/${SEGMENTATION_VERSION}-${createHash("sha256").update(input).digest("hex")}.png`;
+    if (cacheKey) {
+      try {
+        const cached = await this.storage.get(cacheKey);
+        await this.storage.put(outputKey, cached, "image/png");
+        const shape = await this.shapeAnalysis.analyze(cached);
+        return { objectKey: outputKey, mode: "removebg" as const, qualityNotice: undefined, freeCorrectionSuggested: shape.isPlanar };
+      } catch {
+        // cache miss — sağlayıcıyı çağır.
+      }
+    }
+
     const result = await this.backgroundRemoval.remove(input, objectKey, preferredMode);
+    if (cacheKey && result.mode === "removebg") {
+      await this.storage.put(cacheKey, result.buffer, "image/png").catch(() => undefined);
+    }
     await this.storage.put(outputKey, result.buffer, "image/png");
     const shape = await this.shapeAnalysis.analyze(result.buffer);
     return { objectKey: outputKey, mode: result.mode, qualityNotice: result.qualityNotice, freeCorrectionSuggested: shape.isPlanar };
