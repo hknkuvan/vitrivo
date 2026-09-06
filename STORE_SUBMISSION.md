@@ -7,7 +7,7 @@ Apple app id: `6807395380` · Bundle: `com.hakankuvan.vitrivo` · Team: `PGF7YFS
 
 ## 0. 2026-09-03 uyumluluk düzeltmeleri (kod tarafı — yeni build şart)
 
-- **Üçüncü taraf AI rıza ekranı** (Guideline 5.1.2(i), Kasım 2025 zorunlu): ilk fotoğraf akışından önce `AiDisclosureScreen` gösteriliyor; sağlayıcıları adıyla belirtiyor (OpenAI, Microsoft Azure OpenAI, fal.ai, Photoroom) ve açık onay alıyor. Onay `SecureStore`'da saklanıyor.
+- **Üçüncü taraf AI rıza ekranı** (Guideline 5.1.2(i), Kasım 2025 zorunlu): ilk fotoğraf akışından önce `AiDisclosureScreen` gösteriliyor; sağlayıcıları adıyla belirtiyor (OpenAI, Microsoft Azure OpenAI, Black Forest Labs, FASHN, fal.ai, Photoroom) ve açık onay alıyor. Onay `SecureStore`'da saklanıyor.
 - **Gizlilik Politikası** artık bu sağlayıcıları açıkça sayıyor (`/privacy` — Render deploy'u ile canlıya çıkar).
 - **Hesap silme** (5.1.1(v)): depolama silme hatası artık hesap silmeyi bloke etmiyor (`Promise.allSettled`).
 - **Tasarım:** kalıcı çerçeve (TopBar/BottomNav/Launch) beyaz + `#5B4BFF` tasarım sistemine taşındı; özel font yüklemesi kaldırıldı (daha hızlı açılış).
@@ -51,7 +51,7 @@ Toplanan veriler (backend Supabase + R2):
 - **Tracking (ATT):** Yok. Üçüncü taraf reklam/analitik SDK yok.
 - **Data used to track you:** Hiçbiri.
 - Her veri için "Data linked to you" = Evet, "Used for tracking" = Hayır.
-- **Üçüncü taraf paylaşımı:** "Kullanıcı içeriği — ürün fotoğrafları" ve "Ürün kullanımı" verileri, işleme için üçüncü taraf AI sağlayıcılarına (OpenAI, Microsoft Azure OpenAI, fal.ai, Photoroom) aktarılır. Apple bu veriler için "shared with third parties" sorusuna **Evet** işaretlenmeli; amaç yine yalnızca **App Functionality**. Uygulama içi rıza ekranı bu paylaşımdan önce açık onay alır (5.1.2(i)).
+- **Üçüncü taraf paylaşımı:** "Kullanıcı içeriği — ürün fotoğrafları" ve "Ürün kullanımı" verileri, işleme için üçüncü taraf AI sağlayıcılarına (OpenAI, Microsoft Azure OpenAI, Black Forest Labs, FASHN, fal.ai, Photoroom) aktarılır. Apple bu veriler için "shared with third parties" sorusuna **Evet** işaretlenmeli; amaç yine yalnızca **App Functionality**. Uygulama içi rıza ekranı bu paylaşımdan önce açık onay alır (5.1.2(i)).
 
 ---
 
@@ -161,7 +161,7 @@ Review notes hazır. Ürünler "Ready to Submit" olunca sürümle birlikte revie
     ```
   - Not: "Credits were granted to the review account manually; in-app purchases can also be tested via the sandbox."
 - **Review Notes'a ekle (AI açıklaması için):**
-  > "On first launch the app shows a consent screen naming the third-party AI providers (OpenAI, Microsoft Azure OpenAI, fal.ai, Photoroom) that process uploaded product photos for background removal and scene generation. Photos are only sent after the user taps 'I Agree'. No personal identifiers (name, email, payment) are sent to these providers. See Privacy Policy → 'Third-party AI processing'."
+  > "On first launch the app shows a consent screen naming the third-party AI providers (OpenAI, Microsoft Azure OpenAI, Black Forest Labs, FASHN, fal.ai, Photoroom) that process uploaded photos for background removal, scene generation, and virtual try-on. Photos are only sent after the user taps 'I Agree'. No personal identifiers (name, email, payment) are sent to these providers. See Privacy Policy → 'Third-party AI processing'."
 - **Content Rights:** "No"
 - **Age Rating:** anket → muhtemelen 4+
 - **Kategori:** Primary = Photo & Video, Secondary = Business
