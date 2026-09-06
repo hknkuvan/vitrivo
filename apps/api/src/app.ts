@@ -134,7 +134,8 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     service: "vitrivo-api",
     background_removal: imageService.backgroundRemovalMode(),
     scene_generation: imageService.compositionMode(),
-    scene_quality: imageService.compositionMode() === "hybrid" ? config.OPENAI_BACKGROUND_QUALITY : imageService.compositionMode() === "openai" ? config.OPENAI_IMAGE_QUALITY : "local",
+    scene_provider: config.IMAGE_AI_PROVIDER,
+    scene_quality: config.IMAGE_AI_PROVIDER === "bfl" ? config.BFL_IMAGE_MODEL : imageService.compositionMode() === "hybrid" ? config.OPENAI_BACKGROUND_QUALITY : imageService.compositionMode() === "openai" ? config.OPENAI_IMAGE_QUALITY : "local",
     copy_generation: config.OPENAI_API_KEY ? "openai" : "local-template",
     database: config.DATABASE_URL ? "supabase-postgres" : "memory",
     storage: imageService.storageMode()
@@ -491,7 +492,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     const input = visualizationSchema.parse(request.body);
     const userId = (request as AuthenticatedRequest).userId;
     const creditCost = 3;
-    if (!config.OPENAI_API_KEY) return response.status(503).json({ error: "Gerçek hayatta gör modu için görsel sağlayıcısı yapılandırılmamış.", code: "VISUALIZATION_PROVIDER_NOT_CONFIGURED" });
+    if (!config.OPENAI_API_KEY && !config.BFL_API_KEY) return response.status(503).json({ error: "Gerçek hayatta gör modu için görsel sağlayıcısı yapılandırılmamış.", code: "VISUALIZATION_PROVIDER_NOT_CONFIGURED" });
     if (await dailyLimitReached(store, userId, config.AI_JOB_LIMIT_PER_DAY)) return response.status(429).json({ error: "Günlük yapay zekâ işlem sınırına ulaştınız.", code: "DAILY_AI_LIMIT" });
     if ((await store.creditBalance(userId)) < creditCost) return response.status(402).json({ error: `Bu işlem için en az ${creditCost} kredi gerekiyor.`, code: "INSUFFICIENT_CREDITS" });
     if (input.item_object_key === input.context_object_key) return response.status(400).json({ error: "Ürün ve yerleştirme için iki farklı fotoğraf gönderin." });

@@ -11,7 +11,7 @@ describe("SceneGenerationService", () => {
       capturedForm = init?.body as FormData;
       return new Response(JSON.stringify({ data: [{ b64_json: generated.toString("base64") }] }), { status: 200 });
     }) as typeof fetch;
-    const config = readConfig({ NODE_ENV: "test", OPENAI_API_KEY: "test-key", OPENAI_IMAGE_MODEL: "gpt-image-2", OPENAI_IMAGE_QUALITY: "medium" });
+    const config = readConfig({ NODE_ENV: "test", IMAGE_AI_PROVIDER: "openai", OPENAI_API_KEY: "test-key", OPENAI_IMAGE_MODEL: "gpt-image-2", OPENAI_IMAGE_QUALITY: "medium" });
     const item = await sharp({ create: { width: 300, height: 300, channels: 3, background: "#cc3355" } }).png().toBuffer();
     const room = await sharp({ create: { width: 600, height: 400, channels: 3, background: "#dddddd" } }).png().toBuffer();
 
@@ -41,6 +41,7 @@ describe("SceneGenerationService", () => {
     }) as typeof fetch;
     const config = readConfig({
       NODE_ENV: "test",
+      IMAGE_AI_PROVIDER: "openai",
       OPENAI_API_KEY: "test-key",
       IMAGE_COMPOSITION_MODE: "hybrid",
       OPENAI_BACKGROUND_QUALITY: "low"
@@ -67,6 +68,7 @@ describe("SceneGenerationService", () => {
     }) as typeof fetch;
     const config = readConfig({
       NODE_ENV: "test",
+      IMAGE_AI_PROVIDER: "openai",
       OPENAI_API_KEY: "test-key",
       OPENAI_IMAGE_MODEL: "gpt-image-2",
       OPENAI_IMAGE_QUALITY: "medium",
@@ -92,6 +94,7 @@ describe("SceneGenerationService", () => {
     }) as typeof fetch;
     const config = readConfig({
       NODE_ENV: "test",
+      IMAGE_AI_PROVIDER: "openai",
       OPENAI_API_KEY: "test-key",
       OPENAI_IMAGE_MODEL: "gpt-image-2",
       OPENAI_IMAGE_QUALITY: "medium",
@@ -121,6 +124,7 @@ describe("SceneGenerationService", () => {
     }) as typeof fetch;
     const config = readConfig({
       NODE_ENV: "test",
+      IMAGE_AI_PROVIDER: "openai",
       OPENAI_API_KEY: "test-key",
       OPENAI_IMAGE_MODEL: "gpt-image-2",
       IMAGE_COMPOSITION_MODE: "openai"
@@ -213,5 +217,46 @@ describe("SceneGenerationService", () => {
     expect(capturedUrl).toBe("https://api.openai.com/v1/images/generations");
     expect(capturedHeaders?.get("authorization")).toBe("Bearer working-openai-key");
     expect(capturedHeaders?.get("api-key")).toBeNull();
+  });
+
+  it("FLUX.2 Klein 9B düzenleme isteğini çoklu referansla yollar, sonucu bekler ve indirir", async () => {
+    const generated = await sharp({ create: { width: 1024, height: 1024, channels: 3, background: "#f4f4f4" } }).png().toBuffer();
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), init });
+      if (calls.length === 1) {
+        return new Response(JSON.stringify({ id: "flux-task-1", polling_url: "https://api.bfl.ai/v1/get_result?id=flux-task-1", cost: 4.5 }), { status: 200 });
+      }
+      if (calls.length === 2) {
+        return new Response(JSON.stringify({ status: "Ready", result: { sample: "https://delivery.example/result.png" } }), { status: 200 });
+      }
+      return new Response(generated, { status: 200, headers: { "content-type": "image/png" } });
+    }) as typeof fetch;
+    const config = readConfig({
+      NODE_ENV: "test",
+      IMAGE_AI_PROVIDER: "bfl",
+      BFL_API_KEY: "bfl-test-key",
+      BFL_IMAGE_MODEL: "flux-2-klein-9b",
+      IMAGE_COMPOSITION_MODE: "openai"
+    });
+    const references = await Promise.all(["#d22f4f", "#2f5fd2"].map((background) =>
+      sharp({ create: { width: 640, height: 800, channels: 3, background } }).jpeg().toBuffer()
+    ));
+
+    const result = await new SceneGenerationService(config, fakeFetch).generate(references, "wood_table");
+
+    expect(calls[0]?.url).toBe("https://api.bfl.ai/v1/flux-2-klein-9b");
+    expect(new Headers(calls[0]?.init?.headers).get("x-key")).toBe("bfl-test-key");
+    const body = JSON.parse(String(calls[0]?.init?.body)) as Record<string, unknown>;
+    expect(body.input_image).toEqual(expect.any(String));
+    expect(body.input_image_2).toEqual(expect.any(String));
+    expect(body.width).toBe(1024);
+    expect(body.height).toBe(1024);
+    expect(body.prompt_upsampling).toBe(false);
+    expect(String(body.prompt)).toContain("Image 1 is the source of truth");
+    expect(String(body.prompt)).toContain("images 2 and 3 are additional views");
+    expect(calls[1]?.url).toContain("get_result");
+    expect(calls[2]?.url).toBe("https://delivery.example/result.png");
+    expect((await sharp(result).metadata()).width).toBe(1024);
   });
 });

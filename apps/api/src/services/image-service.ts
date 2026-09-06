@@ -226,15 +226,17 @@ export class ImageService {
     if (sceneId === "white_studio") {
       return sharp({ create: { width: 1024, height: 1024, channels: 3, background: "#ffffff" } }).png().toBuffer();
     }
-    const providerModel = this.config.IMAGE_AI_PROVIDER === "azure-mai" || (
+    const providerModel = this.config.IMAGE_AI_PROVIDER === "bfl"
+      ? `bfl-${this.config.BFL_IMAGE_MODEL}`
+      : this.config.IMAGE_AI_PROVIDER === "azure-mai" || (
       this.config.IMAGE_AI_PROVIDER === "auto" &&
       !this.config.OPENAI_API_KEY &&
       this.config.AZURE_MAI_ENDPOINT &&
       this.config.AZURE_MAI_API_KEY &&
       this.config.AZURE_MAI_DEPLOYMENT
     )
-      ? `azure-${this.config.AZURE_MAI_DEPLOYMENT}`
-      : `openai-${this.config.OPENAI_IMAGE_MODEL}-${this.config.OPENAI_BACKGROUND_QUALITY}`;
+        ? `azure-${this.config.AZURE_MAI_DEPLOYMENT}`
+        : `openai-${this.config.OPENAI_IMAGE_MODEL}-${this.config.OPENAI_BACKGROUND_QUALITY}`;
     const cacheKey = `system/scenes/hybrid-v2-${providerModel}-${sceneId}.png`;
     try {
       return await this.storage.get(cacheKey);

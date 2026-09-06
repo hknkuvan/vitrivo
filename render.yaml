@@ -29,7 +29,11 @@ services:
       - key: OPENAI_API_KEY
         sync: false
       - key: IMAGE_AI_PROVIDER
-        value: auto
+        value: bfl
+      - key: BFL_API_KEY
+        sync: false
+      - key: BFL_IMAGE_MODEL
+        value: flux-2-klein-9b
       - key: AZURE_MAI_ENDPOINT
         sync: false
       - key: AZURE_MAI_API_KEY
