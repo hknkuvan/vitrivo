@@ -14,7 +14,7 @@ import { ImageJobWorker } from "./job-worker.js";
 import { rateLimit } from "./rate-limit.js";
 import { CopyService } from "./services/copy-service.js";
 import { BackgroundRemovalError } from "./services/background-removal-service.js";
-import { exportPresets, ImageService } from "./services/image-service.js";
+import { exportPresets, ImageService, type BudgetGuard } from "./services/image-service.js";
 import { PasswordResetService } from "./services/password-reset-service.js";
 import { SceneGenerationError } from "./services/scene-generation-service.js";
 import { PerspectiveCorrectionError } from "./services/perspective-correction-service.js";
@@ -105,7 +105,13 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
   const config = options.config ?? readConfig();
   const store = options.store ?? createStore(config);
   const copyService = new CopyService(config);
-  const imageService = new ImageService(config);
+  // V05: gerçek Store'u ImageService'in beklediği ince BudgetGuard arayüzüne sarar.
+  const budgetGuard: BudgetGuard = {
+    reserve: (provider, operation, estimatedUsd) => store.reserveBudget(provider, operation, estimatedUsd, config.AI_DAILY_BUDGET_USD),
+    settle: (reservationId, actualUsd) => store.settleBudget(reservationId, actualUsd),
+    release: (reservationId) => store.releaseBudget(reservationId)
+  };
+  const imageService = new ImageService(config, undefined, undefined, undefined, undefined, budgetGuard);
   const jobWorker = new ImageJobWorker(store, imageService);
   const passwordResetService = new PasswordResetService(config);
   const socialVerifier = options.socialVerifier ?? new SocialIdentityService(config);

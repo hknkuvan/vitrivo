@@ -47,6 +47,8 @@ const schema = z.object({
   AI_JOB_LIMIT_PER_DAY: z.coerce.number().int().min(1).max(10000).default(100),
   /** Tüm kullanıcılar toplamında günlük AI iş kapağı. Tanımsızsa devre dışı — sağlayıcı maliyetini sınırlamak için Render'da ayarlanır. */
   AI_GLOBAL_JOB_LIMIT_PER_DAY: z.coerce.number().int().positive().optional(),
+  /** V05: iş sayısına ek, tüm sağlayıcılar toplamında gerçek günlük USD harcama kapağı. Hakan onayı: $5/gün (2026-09-06). */
+  AI_DAILY_BUDGET_USD: z.coerce.number().positive().default(5),
   /** Yeni hesaba kayıtta tek seferlik hediye kredi. 0 = kapalı. */
   WELCOME_CREDIT_AMOUNT: z.coerce.number().int().min(0).max(50).default(2),
   APPLE_BUNDLE_ID: z.string().min(3).default("com.hakankuvan.vitrivo"),

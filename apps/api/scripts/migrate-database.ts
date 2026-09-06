@@ -14,7 +14,8 @@ try {
     "202609010004_durable_image_jobs.sql",
     "202609010005_social_and_verified_auth.sql",
     "202609010006_allow_angle_variant_jobs.sql",
-    "202609040007_multi_reference_jobs.sql"
+    "202609040007_multi_reference_jobs.sql",
+    "202609060008_ai_budget_ledger.sql"
   ];
   for (const migration of migrations) {
     await sql.file(path.resolve(process.cwd(), `../../supabase/migrations/${migration}`));

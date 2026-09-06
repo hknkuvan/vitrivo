@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { parseVisualizationProcessingMode, type CompositionStrategy, type ImageJob } from "./domain.js";
-import { IdentityValidationError, type ImageService } from "./services/image-service.js";
+import { BudgetExceededError, IdentityValidationError, type ImageService } from "./services/image-service.js";
 import type { Store } from "./store.js";
 
 const PURGE_INTERVAL_MS = 6 * 60 * 60 * 1_000; // 6 saat — retention süresi günler mertebesinde, sık çalışmasına gerek yok.
@@ -166,7 +166,9 @@ export class ImageJobWorker {
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : "İşlem başarısız";
-      if (error instanceof IdentityValidationError) {
+      if (error instanceof IdentityValidationError || error instanceof BudgetExceededError) {
+        // V05: bütçe kapağı da kimlik reddi gibi ele alınır — worker genel hata-yeniden-deneme
+        // döngüsüne girip ikinci bir ücretli üretim denemez, direkt iade eder.
         await this.store.saveJob({ ...job, status: "failed", error: message, updatedAt: new Date().toISOString() });
         await this.store.refundJobCredit(job.id);
         return;

@@ -22,6 +22,22 @@ export type ExportPreset = keyof typeof exportPresets;
 export type WatermarkPosition = "northwest" | "northeast" | "center" | "southwest" | "southeast";
 
 export class IdentityValidationError extends Error {}
+/** V05: günlük USD kapağı dolduğunda fırlatılır — job-worker bunu IdentityValidationError gibi ele alır (retry yok, direkt iade). */
+export class BudgetExceededError extends Error {}
+
+/** V05: ImageService'in Store'a doğrudan bağımlılığı olmasın diye ince arayüz. app.ts gerçek Store'u buna sarar. */
+export interface BudgetGuard {
+  reserve(provider: string, operation: string, estimatedUsd: number): Promise<{ reserved: boolean; reservationId?: string }>;
+  settle(reservationId: string, actualUsd: number): Promise<void>;
+  release(reservationId: string): Promise<void>;
+}
+
+/** Bütçe kapağı yapılandırılmadığında (ör. mevcut testler) davranış değişmesin diye varsayılan: her zaman izin verir. */
+export const NO_OP_BUDGET_GUARD: BudgetGuard = {
+  async reserve() { return { reserved: true, reservationId: undefined }; },
+  async settle() {},
+  async release() {}
+};
 
 /**
  * En fazla 2 ücretli üretim + karşılaştırma denemesi (attempts) bu fonksiyonun çağrıldığı
@@ -70,7 +86,8 @@ export class ImageService {
     backgroundRemoval?: BackgroundRemovalService,
     sceneGeneration?: SceneGenerationService,
     storage?: ObjectStorage,
-    productIdentity?: ProductIdentityAnalyzer
+    productIdentity?: ProductIdentityAnalyzer,
+    private readonly budget: BudgetGuard = NO_OP_BUDGET_GUARD
   ) {
     this.backgroundRemoval = backgroundRemoval ?? new BackgroundRemovalService(config);
     this.sceneGeneration = sceneGeneration ?? new SceneGenerationService(config);
@@ -84,6 +101,11 @@ export class ImageService {
 
   compositionMode() {
     return this.sceneGeneration.activeMode();
+  }
+
+  /** V05: rezervasyon öncesi tahmini maliyet — job-worker bunu store.reserveBudget'e geçirir. */
+  estimateGenerationCostUsd(referenceCount: number) {
+    return this.sceneGeneration.estimateGenerationCostUsd(referenceCount);
   }
 
   storageMode() {
@@ -234,8 +256,8 @@ export class ImageService {
    * En fazla 2 ücretli üretim + karşılaştırma denemesi yapar (bkz. logIdentityCheck).
    */
   private async generateWithIdentityGuard(sourceKeys: string[], sceneId: SceneId, category: string, jobId?: string): Promise<
-    | { kind: "identity_preserved"; sourceKey: string; reasons: string[] }
-    | { kind: "generated"; buffer: Buffer; identityScore: number }
+    | { kind: "identity_preserved"; sourceKey: string; reasons: string[]; generationAttempts: number }
+    | { kind: "generated"; buffer: Buffer; identityScore: number; generationAttempts: number }
   > {
     const references: Buffer[] = [];
     for (const key of sourceKeys) references.push(await this.storage.get(key));
@@ -243,27 +265,27 @@ export class ImageService {
     const assessment = await this.productIdentity.assess(references, category);
     if (assessment.route === "identity_preserved" || !this.productIdentity.available()) {
       logIdentityCheck({ jobId, route: assessment.route, attempts: 0, outcome: "identity_preserved_route" });
-      return { kind: "identity_preserved", sourceKey: sourceKeys[0]!, reasons: assessment.reasons };
+      return { kind: "identity_preserved", sourceKey: sourceKeys[0]!, reasons: assessment.reasons, generationAttempts: 0 };
     }
 
     const anglePolicy = references.length >= 2 ? "reference_supported" as const : "locked" as const;
     let attempts: 1 | 2 = 1;
-    let generated = await this.sceneGeneration.generate(references, sceneId, { anglePolicy });
+    let generated = await this.generateWithBudget(references, sceneId, { anglePolicy }, "compose");
     let comparison = await this.productIdentity.compare(references, generated, assessment.criticalTextOrLogo);
     if (!comparison.passed) {
       attempts = 2;
-      generated = await this.sceneGeneration.generate(references, sceneId, {
+      generated = await this.generateWithBudget(references, sceneId, {
         anglePolicy,
         strictRetry: true,
         identityFeedback: comparison.reasons
-      });
+      }, "compose");
       comparison = await this.productIdentity.compare(references, generated, assessment.criticalTextOrLogo);
     }
 
     if (!comparison.passed) {
       logIdentityCheck({ jobId, route: assessment.route, attempts, identityScore: comparison.overallScore, outcome: "identity_preserved_fallback" });
       return {
-        kind: "identity_preserved", sourceKey: sourceKeys[0]!, reasons: [
+        kind: "identity_preserved", sourceKey: sourceKeys[0]!, generationAttempts: attempts, reasons: [
           "Yapay zekâ sonucu ürün kimliği kontrolünü geçemedi; Kimliği Koru yöntemi kullanıldı.",
           ...comparison.reasons
         ]
@@ -271,7 +293,30 @@ export class ImageService {
     }
 
     logIdentityCheck({ jobId, route: assessment.route, attempts, identityScore: comparison.overallScore, outcome: "generated" });
-    return { kind: "generated", buffer: generated, identityScore: comparison.overallScore };
+    return { kind: "generated", buffer: generated, identityScore: comparison.overallScore, generationAttempts: attempts };
+  }
+
+  /**
+   * V05: `sceneGeneration.generate()` her çağrısından ÖNCE atomik bütçe rezervasyonu yapar;
+   * kapak dolmuşsa üretim hiç başlamadan `BudgetExceededError` fırlatır (para hiç harcanmaz).
+   * Çağrı başarılı olunca rezervasyonu tahmini tutarla uzlaştırır (sağlayıcıdan gerçek kullanım
+   * geri gelmiyor — bu yüzden "gerçek kullanım" şimdilik tahminin kendisi; ölçüm netleşince
+   * sağlayıcı yanıtındaki gerçek maliyetle uzlaştırma bir sonraki iyileştirme).
+   */
+  private async generateWithBudget(references: Buffer[], sceneId: SceneId, options: Parameters<SceneGenerationService["generate"]>[2], operation: string) {
+    const estimate = this.sceneGeneration.estimateGenerationCostUsd(references.length);
+    const reservation = await this.budget.reserve(estimate.provider, operation, estimate.usd);
+    if (!reservation.reserved) {
+      throw new BudgetExceededError(`Günlük yapay zekâ bütçesi doldu (${estimate.provider}/${estimate.model} için ~$${estimate.usd} rezerve edilemedi).`);
+    }
+    try {
+      const result = await this.sceneGeneration.generate(references, sceneId, options);
+      if (reservation.reservationId) await this.budget.settle(reservation.reservationId, estimate.usd);
+      return result;
+    } catch (error) {
+      if (reservation.reservationId) await this.budget.release(reservation.reservationId);
+      throw error;
+    }
   }
 
   /**
@@ -294,6 +339,23 @@ export class ImageService {
     throw lastError;
   }
 
+  /** V05: composeAngleVariant için generateWithBudget'ın generateAngleVariant karşılığı. */
+  private async generateAngleVariantWithBudget(hero: Buffer, sceneId: SceneId, angleVariant: AngleVariant, feedback: string[], references: Buffer[]) {
+    const estimate = this.sceneGeneration.estimateGenerationCostUsd(references.length);
+    const reservation = await this.budget.reserve(estimate.provider, "angle_variant", estimate.usd);
+    if (!reservation.reserved) {
+      throw new BudgetExceededError(`Günlük yapay zekâ bütçesi doldu (${estimate.provider}/${estimate.model} için ~$${estimate.usd} rezerve edilemedi).`);
+    }
+    try {
+      const result = await this.sceneGeneration.generateAngleVariant(hero, sceneId, angleVariant, feedback, references);
+      if (reservation.reservationId) await this.budget.settle(reservation.reservationId, estimate.usd);
+      return result;
+    } catch (error) {
+      if (reservation.reservationId) await this.budget.release(reservation.reservationId);
+      throw error;
+    }
+  }
+
   /** Generates an alternate camera angle from an existing AI hero image (see compose(strategy: "perspective")). */
   async composeAngleVariant(heroObjectKey: string, sceneId: SceneId, angleVariant: AngleVariant, userId = "anonymous", referenceObjectKeys: string[] = [], jobId?: string) {
     if (angleVariant !== "close_up" && referenceObjectKeys.length < 2) {
@@ -305,11 +367,11 @@ export class ImageService {
     const identityReferences = references.length > 0 ? references : [hero];
     const assessment = await this.productIdentity.assess(identityReferences);
     let attempts: 1 | 2 = 1;
-    let generated = await this.sceneGeneration.generateAngleVariant(hero, sceneId, angleVariant, [], references);
+    let generated = await this.generateAngleVariantWithBudget(hero, sceneId, angleVariant, [], references);
     let comparison = await this.productIdentity.compare(identityReferences, generated, assessment.criticalTextOrLogo);
     if (!comparison.passed) {
       attempts = 2;
-      generated = await this.sceneGeneration.generateAngleVariant(hero, sceneId, angleVariant, comparison.reasons, references);
+      generated = await this.generateAngleVariantWithBudget(hero, sceneId, angleVariant, comparison.reasons, references);
       comparison = await this.productIdentity.compare(identityReferences, generated, assessment.criticalTextOrLogo);
     }
     if (!comparison.passed) {

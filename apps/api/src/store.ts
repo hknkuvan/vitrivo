@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import postgres, { type Sql, type TransactionSql } from "postgres";
 import type { AppConfig } from "./config.js";
 import type { AuthIdentity, AuthProvider, AuthSession, CreditTransaction, EmailVerificationToken, ImageJob, PasswordResetToken, User } from "./domain.js";
@@ -42,6 +43,16 @@ export interface Store {
   consumeCreditsAndSaveJob(userId: string, amount: number, job: ImageJob): Promise<boolean>;
   /** V04 batch: tek kredi düşümü + birden fazla iş kaydı, tümü ya da hiçbiri. */
   consumeCreditsAndSaveJobs(userId: string, amount: number, jobs: ImageJob[]): Promise<boolean>;
+  /**
+   * V05: ücretli bir sağlayıcı çağrısından ÖNCE atomik tahmini bütçe ayırır. `dailyCapUsd` aşılırsa
+   * `reserved: false` döner (üretim hiç başlamaz). Sırlar/görseller değil, yalnız provider/operation
+   * adı ve tahmini tutar kaydedilir.
+   */
+  reserveBudget(provider: string, operation: string, estimatedUsd: number, dailyCapUsd: number): Promise<{ reserved: boolean; reservationId?: string }>;
+  /** Gerçek kullanım biliniyorsa rezervasyonu kesin tutara uzlaştırır (fazlası günlük toplamdan düşer). */
+  settleBudget(reservationId: string, actualUsd: number): Promise<void>;
+  /** Hiç ücretli çağrı yapılmadıysa (ör. identity_preserved rotası) rezervasyonu tamamen serbest bırakır. */
+  releaseBudget(reservationId: string): Promise<void>;
   /** Deletes object-ownership rows past their retention window and terminal jobs older than it. R2/local file bytes are not touched here — R2 lifecycle rules handle those. */
   purgeExpired(): Promise<{ objectsDeleted: number; jobsDeleted: number }>;
 }
@@ -277,6 +288,37 @@ export class MemoryStore implements Store {
     if (!(await this.consumeCredits(userId, amount))) return false;
     for (const job of jobs) await this.saveJob(job);
     return true;
+  }
+
+  private readonly budgetReservations = new Map<string, { estimatedUsd: number; actualUsd?: number; status: "reserved" | "settled" | "released"; createdAt: number }>();
+
+  private todaysBudgetTotal() {
+    const startOfDay = new Date(); startOfDay.setUTCHours(0, 0, 0, 0);
+    let total = 0;
+    for (const reservation of this.budgetReservations.values()) {
+      if (reservation.status === "released" || reservation.createdAt < startOfDay.getTime()) continue;
+      total += reservation.status === "settled" ? (reservation.actualUsd ?? 0) : reservation.estimatedUsd;
+    }
+    return total;
+  }
+
+  async reserveBudget(_provider: string, _operation: string, estimatedUsd: number, dailyCapUsd: number) {
+    if (this.todaysBudgetTotal() + estimatedUsd > dailyCapUsd) return { reserved: false };
+    const reservationId = randomUUID();
+    this.budgetReservations.set(reservationId, { estimatedUsd, status: "reserved", createdAt: Date.now() });
+    return { reserved: true, reservationId };
+  }
+
+  async settleBudget(reservationId: string, actualUsd: number) {
+    const reservation = this.budgetReservations.get(reservationId);
+    if (!reservation) return;
+    this.budgetReservations.set(reservationId, { ...reservation, status: "settled", actualUsd });
+  }
+
+  async releaseBudget(reservationId: string) {
+    const reservation = this.budgetReservations.get(reservationId);
+    if (!reservation) return;
+    this.budgetReservations.set(reservationId, { ...reservation, status: "released" });
   }
 
   async countAllJobsSince(since: string) {
@@ -695,6 +737,40 @@ export class PostgresStore implements Store {
       select count(*)::text as count from image_jobs where created_at >= ${since}
     `;
     return Number(rows[0]?.count ?? 0);
+  }
+
+  async reserveBudget(provider: string, operation: string, estimatedUsd: number, dailyCapUsd: number) {
+    return this.sql.begin(async (sql) => {
+      // Aynı UTC gün için tüm eşzamanlı rezervasyonları serialize eder; transaction bitince otomatik serbest kalır.
+      await sql`select pg_advisory_xact_lock(hashtext('ai_budget:' || to_char(now() at time zone 'utc', 'YYYY-MM-DD')))`;
+      const rows = await sql<Array<{ total: string }>>`
+        select coalesce(sum(case when status = 'settled' then coalesce(actual_usd, 0) else estimated_usd end), 0)::text as total
+        from ai_budget_reservations
+        where status in ('reserved', 'settled') and created_at >= date_trunc('day', now() at time zone 'utc') at time zone 'utc'
+      `;
+      const total = Number(rows[0]?.total ?? 0);
+      if (total + estimatedUsd > dailyCapUsd) return { reserved: false };
+      const reservationId = randomUUID();
+      await sql`
+        insert into ai_budget_reservations (id, provider, operation, estimated_usd, status, created_at)
+        values (${reservationId}, ${provider}, ${operation}, ${estimatedUsd}, 'reserved', now())
+      `;
+      return { reserved: true, reservationId };
+    });
+  }
+
+  async settleBudget(reservationId: string, actualUsd: number) {
+    await this.sql`
+      update ai_budget_reservations set status = 'settled', actual_usd = ${actualUsd}, settled_at = now()
+      where id = ${reservationId}
+    `;
+  }
+
+  async releaseBudget(reservationId: string) {
+    await this.sql`
+      update ai_budget_reservations set status = 'released', actual_usd = 0, settled_at = now()
+      where id = ${reservationId}
+    `;
   }
 
   async purgeExpired() {

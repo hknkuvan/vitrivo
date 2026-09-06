@@ -1,6 +1,7 @@
 import sharp from "sharp";
 import type { AppConfig } from "../config.js";
 import type { AngleVariant, SceneId, VisualizationMode, VisualizationSubtype } from "../domain.js";
+import { estimateBflCostUsd } from "./pricing.js";
 
 export type CompositionMode = "hybrid" | "openai" | "local";
 type ImageAiProvider = "openai" | "azure-mai" | "bfl";
@@ -429,6 +430,21 @@ export class SceneGenerationService {
     if (this.config.IMAGE_AI_PROVIDER === "azure-mai") return this.hasAzureMaiConfig();
     if (this.config.IMAGE_AI_PROVIDER === "openai") return Boolean(this.config.OPENAI_API_KEY);
     return Boolean(this.config.OPENAI_API_KEY) || Boolean(this.config.BFL_API_KEY) || this.hasAzureMaiConfig();
+  }
+
+  /**
+   * V05: bir üretim çağrısının tahmini USD maliyeti — atomik bütçe rezervasyonu için.
+   * BFL için PLAN.md fiyat tablosuna göre kesin hesap; OpenAI/Azure için ölçülmüş liste
+   * fiyatı yok, bilinen en yüksek BFL tahmininin üzerinde temkinli bir sabit kullanılır
+   * (bütçeyi olduğundan az göstermemek için düşük değil yüksek tahmin tercih edilir).
+   */
+  estimateGenerationCostUsd(referenceCount: number): { provider: ImageAiProvider; model: string; usd: number } {
+    const provider = this.activeProvider();
+    if (provider === "bfl") {
+      return { provider, model: this.config.BFL_IMAGE_MODEL, usd: estimateBflCostUsd(this.config.BFL_IMAGE_MODEL, referenceCount) };
+    }
+    const model = provider === "openai" ? this.config.OPENAI_IMAGE_MODEL : this.config.AZURE_MAI_DEPLOYMENT ?? "azure-mai";
+    return { provider, model, usd: 0.06 };
   }
 
   private activeProvider(): ImageAiProvider {
