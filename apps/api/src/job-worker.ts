@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { parseVisualizationProcessingMode, type CompositionStrategy, type ImageJob } from "./domain.js";
 import { BudgetExceededError, IdentityValidationError, type ImageService } from "./services/image-service.js";
+import type { OpenAiQuality } from "./services/scene-generation-service.js";
 import type { Store } from "./store.js";
 
 const PURGE_INTERVAL_MS = 6 * 60 * 60 * 1_000; // 6 saat — retention süresi günler mertebesinde, sık çalışmasına gerek yok.
@@ -143,9 +144,11 @@ export class ImageJobWorker {
       }
       const professional = job.processingMode?.startsWith("perspective") ?? false;
       const strategy: CompositionStrategy = professional ? "perspective" : "hybrid";
-      const category = professional ? job.processingMode?.split(":")[1] ?? "auto" : "auto";
+      const modeParts = job.processingMode?.split(":") ?? [];
+      const category = professional ? modeParts[1] ?? "auto" : "auto";
+      const quality: OpenAiQuality = professional && modeParts[2] === "high" ? "high" : "medium";
       const result = professional
-        ? await this.images.composeProfessional(compositionObjectKey, job.sceneId, job.userId, job.referenceObjectKeys ?? [], category, job.id)
+        ? await this.images.composeProfessional(compositionObjectKey, job.sceneId, job.userId, job.referenceObjectKeys ?? [], category, job.id, quality)
         : await this.images.compose(compositionObjectKey, job.sceneId, job.userId, strategy, job.referenceObjectKeys ?? [], job.id);
       if ((await this.store.getJob(job.id))?.cancellationRequested) {
         await this.images.delete(result.objectKey);

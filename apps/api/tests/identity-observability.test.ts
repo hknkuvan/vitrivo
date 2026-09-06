@@ -45,7 +45,8 @@ describe("kimlik kontrolü gözlemlenebilirliği ve maliyet sınırı", () => {
     const service = new ImageService(config, undefined, new SceneGenerationService(config, fakeFetch), storage, analyzer);
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => undefined);
 
-    await service.composeProfessional("source.png", "white_studio", "user-1", [], "fashion", "job-abc-123");
+    // Hakan kararı: ikinci kimlik hatasında artık Kimliği Koru'ya sessiz düşmüyor, hata fırlatıp iade ediyor.
+    await expect(service.composeProfessional("source.png", "white_studio", "user-1", [], "fashion", "job-abc-123")).rejects.toThrow(/kimliği yeterince korunamadı/);
 
     const identityLogs = logSpy.mock.calls
       .map(([line]) => JSON.parse(String(line)))
@@ -53,7 +54,7 @@ describe("kimlik kontrolü gözlemlenebilirliği ve maliyet sınırı", () => {
     expect(identityLogs).toHaveLength(1);
     expect(identityLogs[0]).toMatchObject({
       event: "product_identity_check", job_id: "job-abc-123", route: "generative",
-      generation_attempts: 2, identity_score: 55, outcome: "identity_preserved_fallback"
+      generation_attempts: 2, identity_score: 55, outcome: "rejected"
     });
     const serialized = JSON.stringify(identityLogs[0]);
     expect(serialized).not.toContain("user-1");

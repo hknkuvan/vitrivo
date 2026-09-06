@@ -206,9 +206,15 @@ Kaynaklar: [BFL fiyatlandırma](https://bfl.ai/pricing?category=flux.2), [BFL AP
 
 ## Doing
 
-- **Kimliği Koru + Profesyonel Yeniden Çekim → zorunlu gpt-image-2** — Claude çalışıyor (Hakan'ın doğrudan, canlı talimatı — bkz. not aşağıda). **ÇELİŞKİ NOTU:** V26 maddesi "Hakan kararı: FLUX.2 Pro" diyor; ama Hakan bu oturumda doğrudan ve ayrıntılı biçimde gpt-image-2 istedi (exact prompt metinleri verdi). Canlı/güncel talimat esas alındı — V26 ile çelişki var, Codex/Hakan netleştirmeli.
-
 ## Done
+
+- **Kimliği Koru + Profesyonel Yeniden Çekim → zorunlu gpt-image-2** — Hakan'ın bu oturumdaki doğrudan/ayrıntılı talimatı (exact prompt metinleriyle). **ÇELİŞKİ NOTU (Codex/Hakan netleştirmeli):** V26 "Hakan kararı: FLUX.2 Pro" diyor, bu talimatla çelişiyor — canlı/güncel talimat esas alındı.
+  - Kimliği Koru (`compose`, mode:'hybrid', 1 kredi): artık boş sahneyi HER ZAMAN `identityLockScene()` ile gpt-image-2'den alıyor (BFL/Azure'a asla düşmez, anahtar yoksa 503); ürün pikselleri bu çağrıya hiç girmiyor (açı/logo yapı gereği değişemez), local Sharp kompoziti değişmedi. Metadata: provider/model/quality.
+  - Profesyonel Yeniden Çekim (`composeProfessional`, 3 kredi): yeni `professionalReshootGenerate()` — Hakan'ın verdiği tam prompt, HER ZAMAN gpt-image-2 Images Edit API. Tek referansta ANGLE LOCK, 2-3 referansla kontrollü açı (korundu). **Davranış değişikliği:** ikinci kimlik hatasında artık Kimliği Koru'ya sessiz düşmüyor — `IdentityValidationError` fırlatıp krediyi iade ediyor (composeAngleVariant'la aynı desen). Yeni `premium_quality` alanı (`POST /api/images/compose`, varsayılan false→medium, true→high).
+  - `tests/gpt-image-2-modes.test.ts` (6 yeni test): her iki mod da yalnız gpt-image-2 endpoint'ine gidiyor, OpenAI yoksa BFL'e düşmüyor (503), ANGLE LOCK metni gönderiliyor, ikinci hatada worker ekstra üretim yapmadan iade ediyor. Mock fetch, ücretli çağrı yok. 87/87 test yeşil, tsc+build temiz.
+  - **Açık kalan:** mobil "Premium Kalite" toggle'ı yok (backend hazır, UI ayrı iş); cam/şeffaf ürünler için adım 5'teki GPT-Image-2 masked-edit refinement (rim/refraction) uygulanmadı — mekanik kompozit yeterli kabul edildi.
+
+
 
 - **V06 (kod dilimi) — kuyruk lease heartbeat** — `Store.touchJob()`, `MemoryStore`'un senkronsuz 2dk eşiği Postgres'in 8dk'sıyla hizalandı (`STALE_PROCESSING_MS`), worker'da 2dk'lık heartbeat (`finally`'de temizleniyor) — gerçekten uzun süren iş artık restart/başka worker tarafından çift işlenmiyor. `tests/queue-heartbeat.test.ts`, 81/81 test yeşil (2026-09-06). **Yapılmayan (Hakan onayı gerekli):** gerçek RSS/event-loop soak testi, CPU-ağırlıklı kesim ile sağlayıcı-bekleyen işlerin ayrılması, Render plan önerisi — paralı altyapı ve ücretli plan kararı gerektiriyor.
 

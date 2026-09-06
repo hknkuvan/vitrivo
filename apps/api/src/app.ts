@@ -44,7 +44,8 @@ const composeSchema = z.object({
   scene_id: z.enum(sceneIds),
   mode: z.enum(["hybrid", "perspective"]).default("hybrid"),
   reference_object_keys: z.array(z.string().min(1)).max(3).default([]),
-  product_category: z.enum(["auto", "fashion", "cosmetics", "food", "jewelry", "home", "vehicle", "other"]).default("auto")
+  product_category: z.enum(["auto", "fashion", "cosmetics", "food", "jewelry", "home", "vehicle", "other"]).default("auto"),
+  premium_quality: z.boolean().default(false)
 });
 const visualizationSchema = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("clothing"), subtype: z.enum(["top", "bottom", "dress", "outerwear"]), item_object_key: z.string().min(1), context_object_key: z.string().min(1) }),
@@ -469,7 +470,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
       id: jobId, userId, objectKey: input.bg_removed_object_key, referenceObjectKeys, sceneId: input.scene_id,
       kind: "compose", status: "pending", attempts: 0, maxAttempts: 3,
       cancellationRequested: false, creditCost, creditRefunded: false,
-      processingMode: input.mode === "perspective" ? `perspective:${input.product_category}` : input.mode,
+      processingMode: input.mode === "perspective" ? `perspective:${input.product_category}:${input.premium_quality ? "high" : "medium"}` : input.mode,
       createdAt: now, updatedAt: now
     }))) return response.status(402).json({ error: `Bu işlem için en az ${creditCost} kredi gerekiyor.`, code: "INSUFFICIENT_CREDITS" });
     if (workerEnabled) jobWorker.wake();

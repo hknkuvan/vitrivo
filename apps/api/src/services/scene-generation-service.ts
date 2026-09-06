@@ -41,6 +41,33 @@ const angleVariantPrompts: Record<AngleVariant, string> = {
   close_up: "Move the camera closer for a tight detail shot that fills the frame with the product's material, texture, and craftsmanship, keeping the same viewing angle as the reference."
 };
 
+export type OpenAiQuality = "low" | "medium" | "high";
+
+/** Hakan'ın verdiği tam metin — "Kimliği Koru" için GPT-Image-2 studio-sahne üretim promptu. */
+const IDENTITY_LOCK_SCENE_PROMPT = `You are a precision commercial product photo retoucher. Image 1 is the authoritative product reference.
+
+IDENTITY LOCK:
+Preserve the exact product identity, silhouette, geometry, proportions, camera viewpoint, perspective, materials, colors, surface texture, seams, edges, branding, logos, labels and all readable typography. Do not redesign, beautify, simplify, replace, bend, enlarge, shrink or invent any part of the product.
+
+Edit only the environment surrounding the product. Replace the original background with the requested professional commercial scene. Keep the product in its original orientation and perspective. Create physically plausible studio lighting, natural contact shadows, ambient reflections and correct grounding. Props must never cover or touch important product details.
+
+For transparent or reflective products, preserve the exact outer shape, rim, thickness, branding and material identity while making transparency, refraction and reflections physically consistent with the new environment.
+
+No additional products, duplicated parts, invented text, altered logo, watermark, border or promotional writing. Produce a clean, photorealistic commercial photograph.`;
+
+/** Hakan'ın verdiği tam metin — "Profesyonel Yeniden Çekim" için GPT-Image-2 promptu. */
+const PROFESSIONAL_RESHOOT_PROMPT = `You are an expert commercial product photographer creating a premium photorealistic product photograph.
+
+The supplied reference images define the product's true identity. Preserve its exact design, dimensions, proportions, construction, colors, materials, textures, stitching, edges, accessories, logos, labels and typography. Never invent, remove, replace or distort product features.
+
+If only one product reference is supplied, keep the original camera angle, product orientation and perspective. Improve only composition, framing, lighting, sharpness, background, grounding and commercial presentation.
+
+If multiple views of the same product are supplied, create only the requested controlled viewpoint using details supported by those references. Do not invent unseen product geometry.
+
+Place the product naturally in the requested scene. Use realistic professional photography, physically plausible studio or environmental lighting, accurate contact shadows, subtle reflections, correct scale and natural depth of field. The product must look grounded rather than pasted into the scene.
+
+Prioritize catalog accuracy over artistic creativity. Props must remain secondary and must not cover the product. No altered branding, fake text, duplicated components, malformed geometry, watermarks, borders or promotional writing.`;
+
 const visualizationPrompts: Record<VisualizationMode, string> = {
   clothing: [
     "Create a realistic virtual clothing try-on. The first image is the person and must remain the base photograph. The second image is the exact garment to be worn.",
@@ -265,6 +292,76 @@ export class SceneGenerationService {
     return this.readImage(response, provider, "generateAngleVariant");
   }
 
+  /**
+   * "Kimliği Koru" — ürüne özgü, boş profesyonel stüdyo sahnesi üretir. Ürün pikselleri BU
+   * çağrıya hiç girmez (yalnızca sahne/arka plan üretilir, kompoze etme çağıranın işi) — bu
+   * yüzden ürünün açısı/geometrisi/logosu yapı gereği asla değişmez. HER ZAMAN OpenAI gpt-image-2
+   * kullanır; `IMAGE_AI_PROVIDER`/`IMAGE_COMPOSITION_MODE` ne olursa olsun BFL/Azure'a sessizce
+   * düşmez — anahtar yoksa açıkça 503 döner.
+   */
+  async identityLockScene(sceneId: SceneId, quality: OpenAiQuality = "medium") {
+    if (!this.config.OPENAI_API_KEY) {
+      throw new SceneGenerationError("Kimliği Koru için OpenAI (gpt-image-2) yapılandırılmamış.", 503, "IDENTITY_LOCK_PROVIDER_NOT_CONFIGURED");
+    }
+    const response = await this.request("https://api.openai.com/v1/images/generations", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${this.config.OPENAI_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "gpt-image-2",
+        prompt: [IDENTITY_LOCK_SCENE_PROMPT, "The scene must contain no product — only the empty environment described below, ready for a real product photograph to be composited into it afterward.", emptyScenePrompts[sceneId]].join(" "),
+        quality,
+        size: "1024x1024",
+        output_format: "png"
+      }),
+      signal: AbortSignal.timeout(180_000)
+    });
+    return this.readImage(response, "openai", "identityLockGenerate", "gpt-image-2");
+  }
+
+  /**
+   * "Profesyonel Yeniden Çekim" — Hakan'ın verdiği tam prompt ile gpt-image-2 Images Edit API'si.
+   * HER ZAMAN OpenAI kullanır; sağlayıcı ayarı/fallback bunu BFL/Azure'a çeviremez. Tek referansta
+   * açı kilitli (yalnız kadraj/ışık/arka plan iyileştirilir); 2-3 referansla desteklenen açı değişimi.
+   */
+  async professionalReshootGenerate(products: Buffer[], sceneId: SceneId, options: { anglePolicy?: "locked" | "reference_supported"; strictRetry?: boolean; identityFeedback?: string[]; quality?: OpenAiQuality } = {}) {
+    if (!this.config.OPENAI_API_KEY) {
+      throw new SceneGenerationError("Profesyonel Yeniden Çekim için OpenAI (gpt-image-2) yapılandırılmamış.", 503, "PROFESSIONAL_RESHOOT_PROVIDER_NOT_CONFIGURED");
+    }
+    const quality = options.quality ?? "medium";
+    const normalizedProducts: Buffer[] = [];
+    for (const product of products.slice(0, 3)) {
+      normalizedProducts.push(await sharp(product).rotate().resize(1024, 1024, { fit: "inside", withoutEnlargement: true })
+        .flatten({ background: "#ffffff" }).jpeg({ quality: 94, chromaSubsampling: "4:4:4" }).toBuffer());
+    }
+    const multipleReferences = normalizedProducts.length > 1;
+    const anglePolicy = options.anglePolicy ?? (multipleReferences ? "reference_supported" : "locked");
+    const angleInstruction = anglePolicy === "reference_supported"
+      ? "A modest camera-angle change is allowed only where the supplied reference views directly support the newly visible geometry."
+      : "ANGLE LOCK: keep the original camera angle, product orientation and perspective exactly as supplied in the single reference; do not rotate the product or reveal a new side.";
+    const retryInstruction = options.strictRetry
+      ? `This is a strict identity-correction retry. The previous candidate was rejected${options.identityFeedback?.length ? ` because: ${options.identityFeedback.join("; ")}` : " for product drift"}. Correct those failures while preserving the exact reference product.`
+      : "";
+    const prompt = [PROFESSIONAL_RESHOOT_PROMPT, angleInstruction, retryInstruction, scenePrompts[sceneId]].filter(Boolean).join(" ");
+
+    const form = new FormData();
+    form.append("model", "gpt-image-2");
+    for (const [index, product] of normalizedProducts.entries()) {
+      form.append("image[]", new Blob([new Uint8Array(product)], { type: "image/jpeg" }), `product-view-${index + 1}.jpg`);
+    }
+    form.append("prompt", prompt);
+    form.append("quality", quality);
+    form.append("size", "1024x1024");
+    form.append("output_format", "png");
+
+    const response = await this.request("https://api.openai.com/v1/images/edits", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${this.config.OPENAI_API_KEY}` },
+      body: form,
+      signal: AbortSignal.timeout(180_000)
+    });
+    return this.readImage(response, "openai", "professionalReshootGenerate", "gpt-image-2");
+  }
+
   async visualize(itemImage: Buffer, contextImage: Buffer, mode: VisualizationMode, subtype: VisualizationSubtype) {
     if (!this.hasConfiguredProvider()) {
       throw new SceneGenerationError(
@@ -470,7 +567,7 @@ export class SceneGenerationService {
   private async generateWithBfl(
     prompt: string,
     inputImages: Buffer[] = [],
-    operation: "generate" | "generateBackground" | "generateAngleVariant" | "visualize" = "generate"
+    operation: "generate" | "generateBackground" | "generateAngleVariant" | "visualize" | "identityLockGenerate" | "professionalReshootGenerate" = "generate"
   ) {
     const body: Record<string, unknown> = {
       prompt,
@@ -551,7 +648,7 @@ export class SceneGenerationService {
     }
   }
 
-  private async readImage(response: Response, provider: ImageAiProvider, operation: "generate" | "generateBackground" | "generateAngleVariant" | "visualize") {
+  private async readImage(response: Response, provider: ImageAiProvider, operation: "generate" | "generateBackground" | "generateAngleVariant" | "visualize" | "identityLockGenerate" | "professionalReshootGenerate", modelOverride?: string) {
     if (!response.ok) {
       const providerMessage = await extractProviderMessage(response);
       const authFailure = response.status === 401 || response.status === 403;
@@ -573,7 +670,7 @@ export class SceneGenerationService {
     const output = Buffer.from(encoded, "base64");
     const metadata = await sharp(output).metadata().catch(() => undefined);
     if (!metadata?.width || !metadata.height) throw new SceneGenerationError("Üretilen görsel okunamadı.", 502, "INVALID_IMAGE_PROVIDER_OUTPUT");
-    this.logUsage(provider, operation, payload.usage);
+    this.logUsage(provider, operation, payload.usage, modelOverride);
     return output;
   }
 
@@ -582,8 +679,8 @@ export class SceneGenerationService {
    * Lets us ground future quality/cost tradeoffs in real billing data instead of
    * scraped public pricing, which is inconsistent across sources.
    */
-  private logUsage(provider: ImageAiProvider, operation: "generate" | "generateBackground" | "generateAngleVariant" | "visualize", usage: Record<string, unknown> | undefined) {
-    const model = provider === "azure-mai" ? this.config.AZURE_MAI_DEPLOYMENT : provider === "bfl" ? this.config.BFL_IMAGE_MODEL : this.config.OPENAI_IMAGE_MODEL;
+  private logUsage(provider: ImageAiProvider, operation: "generate" | "generateBackground" | "generateAngleVariant" | "visualize" | "identityLockGenerate" | "professionalReshootGenerate", usage: Record<string, unknown> | undefined, modelOverride?: string) {
+    const model = modelOverride ?? (provider === "azure-mai" ? this.config.AZURE_MAI_DEPLOYMENT : provider === "bfl" ? this.config.BFL_IMAGE_MODEL : this.config.OPENAI_IMAGE_MODEL);
     console.log(JSON.stringify({
       event: "image_ai_usage",
       provider,

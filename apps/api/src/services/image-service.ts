@@ -6,7 +6,8 @@ import { BackgroundRemovalService } from "./background-removal-service.js";
 import { HybridCompositionService } from "./hybrid-composition-service.js";
 import { ImageQualityService } from "./image-quality-service.js";
 import { PerspectiveCorrectionService, type PerspectivePoint } from "./perspective-correction-service.js";
-import { SceneGenerationService } from "./scene-generation-service.js";
+import { SceneGenerationService, type OpenAiQuality } from "./scene-generation-service.js";
+import { GPT_IMAGE_2_ESTIMATED_USD } from "./pricing.js";
 import { ShapeAnalysisService } from "./shape-analysis-service.js";
 import { ProductIdentityService, type ProductIdentityAnalyzer, type ProductIdentityRoute } from "./product-identity-service.js";
 import { createObjectStorage, type ObjectStorage } from "./object-storage.js";
@@ -217,15 +218,14 @@ export class ImageService {
       }
       const outputKey = this.objectKey(userId, `${randomUUID()}-${sceneId}-ai.png`);
       await this.putGeneratedOutput(outputKey, guarded.buffer, "image/png");
-      return { objectKey: outputKey, mode: "openai" as const, qualityNotice: `Kimlik kontrolü geçti: %${Math.round(guarded.identityScore)}.`, identityScore: guarded.identityScore };
+      return {
+        objectKey: outputKey, mode: "openai" as const, provider: "openai" as const, model: "gpt-image-2", quality: "medium" as const,
+        qualityNotice: `Kimlik kontrolü geçti: %${Math.round(guarded.identityScore)}.`, identityScore: guarded.identityScore
+      };
     }
 
     if (activeMode === "hybrid") {
-      const background = await this.hybridBackground(sceneId);
-      const output = await this.hybridComposition.compose(input, background, sceneId);
-      const outputKey = this.objectKey(userId, `${randomUUID()}-${sceneId}-hybrid.png`);
-      await this.storage.put(outputKey, output, "image/png");
-      return { objectKey: outputKey, mode: "hybrid" as const };
+      return this.composeIdentityPreserved(objectKey, sceneId, userId, []);
     }
 
     const outputKey = this.objectKey(userId, `${randomUUID()}-${sceneId}.jpg`);
@@ -234,17 +234,20 @@ export class ImageService {
     return { objectKey: outputKey, mode: "local" as const };
   }
 
-  async composeProfessional(objectKey: string, sceneId: SceneId, userId = "anonymous", referenceObjectKeys: string[] = [], category = "auto", jobId?: string) {
+  async composeProfessional(objectKey: string, sceneId: SceneId, userId = "anonymous", referenceObjectKeys: string[] = [], category = "auto", jobId?: string, quality: OpenAiQuality = "medium") {
     const sourceKeys = referenceObjectKeys.length > 0 ? referenceObjectKeys.slice(0, 3) : [objectKey];
-    const guarded = await this.generateWithIdentityGuard(sourceKeys, sceneId, category, jobId);
+    const guarded = await this.generateWithIdentityGuard(sourceKeys, sceneId, category, jobId, quality);
     if (guarded.kind === "identity_preserved") {
-      return this.composeIdentityPreserved(guarded.sourceKey, sceneId, userId, guarded.reasons);
+      return this.composeIdentityPreserved(guarded.sourceKey, sceneId, userId, guarded.reasons, quality);
     }
     const outputKey = this.objectKey(userId, `${randomUUID()}-${sceneId}-identity-checked.png`);
     await this.putGeneratedOutput(outputKey, guarded.buffer, "image/png");
     return {
       objectKey: outputKey,
       mode: "openai" as const,
+      provider: "openai" as const,
+      model: "gpt-image-2",
+      quality,
       qualityNotice: `Kimlik kontrolü geçti: %${Math.round(guarded.identityScore)}.`,
       identityScore: guarded.identityScore
     };
@@ -255,7 +258,7 @@ export class ImageService {
    * BUNU çağırır — sağlayıcı ayarı (`IMAGE_COMPOSITION_MODE=openai` dahil) bu kontrolü atlayamaz.
    * En fazla 2 ücretli üretim + karşılaştırma denemesi yapar (bkz. logIdentityCheck).
    */
-  private async generateWithIdentityGuard(sourceKeys: string[], sceneId: SceneId, category: string, jobId?: string): Promise<
+  private async generateWithIdentityGuard(sourceKeys: string[], sceneId: SceneId, category: string, jobId?: string, quality: OpenAiQuality = "medium"): Promise<
     | { kind: "identity_preserved"; sourceKey: string; reasons: string[]; generationAttempts: number }
     | { kind: "generated"; buffer: Buffer; identityScore: number; generationAttempts: number }
   > {
@@ -270,26 +273,24 @@ export class ImageService {
 
     const anglePolicy = references.length >= 2 ? "reference_supported" as const : "locked" as const;
     let attempts: 1 | 2 = 1;
-    let generated = await this.generateWithBudget(references, sceneId, { anglePolicy }, "compose");
+    let generated = await this.generateProfessionalWithBudget(references, sceneId, { anglePolicy, quality });
     let comparison = await this.productIdentity.compare(references, generated, assessment.criticalTextOrLogo);
     if (!comparison.passed) {
       attempts = 2;
-      generated = await this.generateWithBudget(references, sceneId, {
+      generated = await this.generateProfessionalWithBudget(references, sceneId, {
         anglePolicy,
+        quality,
         strictRetry: true,
         identityFeedback: comparison.reasons
-      }, "compose");
+      });
       comparison = await this.productIdentity.compare(references, generated, assessment.criticalTextOrLogo);
     }
 
     if (!comparison.passed) {
-      logIdentityCheck({ jobId, route: assessment.route, attempts, identityScore: comparison.overallScore, outcome: "identity_preserved_fallback" });
-      return {
-        kind: "identity_preserved", sourceKey: sourceKeys[0]!, generationAttempts: attempts, reasons: [
-          "Yapay zekâ sonucu ürün kimliği kontrolünü geçemedi; Kimliği Koru yöntemi kullanıldı.",
-          ...comparison.reasons
-        ]
-      };
+      // Hakan kararı: otomatik kimlik karşılaştırması ikinci denemede de başarısız olursa
+      // sonucu göstermek yerine krediyi iade et — eski "Kimliği Koru'ya sessiz düş" davranışı kaldırıldı.
+      logIdentityCheck({ jobId, route: assessment.route, attempts, identityScore: comparison.overallScore, outcome: "rejected" });
+      throw new IdentityValidationError("Ürün kimliği yeterince korunamadı; sonuç gösterilmedi ve kredi iade edildi.");
     }
 
     logIdentityCheck({ jobId, route: assessment.route, attempts, identityScore: comparison.overallScore, outcome: "generated" });
@@ -312,6 +313,22 @@ export class ImageService {
     try {
       const result = await this.sceneGeneration.generate(references, sceneId, options);
       if (reservation.reservationId) await this.budget.settle(reservation.reservationId, estimate.usd);
+      return result;
+    } catch (error) {
+      if (reservation.reservationId) await this.budget.release(reservation.reservationId);
+      throw error;
+    }
+  }
+
+  /** "Profesyonel Yeniden Çekim" için generateWithBudget'ın gpt-image-2'ye sabitlenmiş karşılığı. */
+  private async generateProfessionalWithBudget(references: Buffer[], sceneId: SceneId, options: Parameters<SceneGenerationService["professionalReshootGenerate"]>[2]) {
+    const reservation = await this.budget.reserve("openai", "professional_reshoot", GPT_IMAGE_2_ESTIMATED_USD);
+    if (!reservation.reserved) {
+      throw new BudgetExceededError(`Günlük yapay zekâ bütçesi doldu (openai/gpt-image-2 için ~$${GPT_IMAGE_2_ESTIMATED_USD} rezerve edilemedi).`);
+    }
+    try {
+      const result = await this.sceneGeneration.professionalReshootGenerate(references, sceneId, options);
+      if (reservation.reservationId) await this.budget.settle(reservation.reservationId, GPT_IMAGE_2_ESTIMATED_USD);
       return result;
     } catch (error) {
       if (reservation.reservationId) await this.budget.release(reservation.reservationId);
@@ -413,7 +430,13 @@ export class ImageService {
       .toBuffer();
   }
 
-  private async composeIdentityPreserved(sourceObjectKey: string, sceneId: SceneId, userId: string, reasons: string[]) {
+  /**
+   * "Kimliği Koru": ürün pikselleri hiçbir AI çağrısına girmez, yalnız arka plan gpt-image-2 ile
+   * üretilip (`hybridBackground`) yerelde (Sharp) kompoze edilir — açı/geometri/logo yapı gereği
+   * asla değişmez. Bu yüzden LLM kimlik karşılaştırması gerekmez (karşılaştırılacak bir "sürüklenme"
+   * fiziksel olarak mümkün değil); metadata yine de provider/model/kalite kaydeder.
+   */
+  private async composeIdentityPreserved(sourceObjectKey: string, sceneId: SceneId, userId: string, reasons: string[], quality: OpenAiQuality = "medium") {
     const source = await this.storage.get(sourceObjectKey);
     const metadata = await sharp(source).metadata();
     let cutout = source;
@@ -423,40 +446,37 @@ export class ImageService {
       cutoutObjectKey = removed.objectKey;
       cutout = await this.storage.get(removed.objectKey);
     }
-    const background = await this.hybridBackground(sceneId);
+    const background = await this.hybridBackground(sceneId, quality);
     const output = await this.hybridComposition.compose(cutout, background, sceneId);
     const outputKey = this.objectKey(userId, `${randomUUID()}-${sceneId}-identity-preserved.png`);
     await this.storage.put(outputKey, output, "image/png");
     return {
       objectKey: outputKey,
       mode: "hybrid" as const,
+      provider: sceneId === "white_studio" ? "local" as const : "openai" as const,
+      model: sceneId === "white_studio" ? undefined : "gpt-image-2",
+      quality: sceneId === "white_studio" ? undefined : quality,
       intermediateObjectKey: cutoutObjectKey,
       qualityNotice: reasons.filter(Boolean).slice(0, 3).join(" ") || "Ürün pikselleri Kimliği Koru yöntemiyle korundu."
     };
   }
 
-  private async hybridBackground(sceneId: SceneId) {
+  /**
+   * "Kimliği Koru" sahnesi. Ürün pikselleri bu çağrıya hiç girmez — yalnızca boş ortam üretilir,
+   * çağıran onu lokal olarak (Sharp ile) ürünün üzerine kompoze eder. HER ZAMAN gpt-image-2
+   * zorlanır (`identityLockScene`); sağlayıcı ayarı ne olursa olsun BFL/Azure'a düşmez.
+   */
+  private async hybridBackground(sceneId: SceneId, quality: OpenAiQuality = "medium") {
     if (sceneId === "white_studio") {
       return sharp({ create: { width: 1024, height: 1024, channels: 3, background: "#ffffff" } }).png().toBuffer();
     }
-    const providerModel = this.config.IMAGE_AI_PROVIDER === "bfl"
-      ? `bfl-${this.config.BFL_IMAGE_MODEL}`
-      : this.config.IMAGE_AI_PROVIDER === "azure-mai" || (
-      this.config.IMAGE_AI_PROVIDER === "auto" &&
-      !this.config.OPENAI_API_KEY &&
-      this.config.AZURE_MAI_ENDPOINT &&
-      this.config.AZURE_MAI_API_KEY &&
-      this.config.AZURE_MAI_DEPLOYMENT
-    )
-        ? `azure-${this.config.AZURE_MAI_DEPLOYMENT}`
-        : `openai-${this.config.OPENAI_IMAGE_MODEL}-${this.config.OPENAI_BACKGROUND_QUALITY}`;
-    const cacheKey = `system/scenes/hybrid-v2-${providerModel}-${sceneId}.png`;
+    const cacheKey = `system/scenes/identity-lock-v1-gpt-image-2-${quality}-${sceneId}.png`;
     try {
       return await this.storage.get(cacheKey);
     } catch {
       const pending = this.backgroundRequests.get(sceneId);
       if (pending) return pending;
-      const request = this.sceneGeneration.generateBackground(sceneId).then(async (background) => {
+      const request = this.sceneGeneration.identityLockScene(sceneId, quality).then(async (background) => {
         await this.storage.put(cacheKey, background, "image/png");
         return background;
       }).finally(() => this.backgroundRequests.delete(sceneId));

@@ -21,6 +21,13 @@ export function estimateBflCostUsd(model: BflModel, referenceCount: number): num
 
 export const FASHN_DIRECT_TRYON_USD = 0.075;
 
+/**
+ * "Kimliği Koru" ve "Profesyonel Yeniden Çekim" artık her koşulda gpt-image-2'ye zorlanıyor
+ * (BFL/Azure'a sessiz fallback yok), ölçülmüş liste fiyatı henüz yok — V05 bütçe kapağı için
+ * bilinen en yüksek BFL tahmininin (flux-2-pro ~$0.045) üzerinde temkinli bir sabit.
+ */
+export const GPT_IMAGE_2_ESTIMATED_USD = 0.06;
+
 /** gpt-4.1-mini: 1M input $0.40 / output $1.60 (OpenAI liste fiyatı). */
 export function estimateOpenAiCostUsd(estimatedInputTokens: number, estimatedOutputTokens: number): number {
   return round5((estimatedInputTokens / 1_000_000) * 0.40 + (estimatedOutputTokens / 1_000_000) * 1.60);
