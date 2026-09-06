@@ -180,24 +180,22 @@ export class ImageService {
     return { objectKey: outputKey };
   }
 
-  async compose(objectKey: string, sceneId: SceneId, userId = "anonymous", strategy: CompositionStrategy = "hybrid", referenceObjectKeys: string[] = []) {
+  async compose(objectKey: string, sceneId: SceneId, userId = "anonymous", strategy: CompositionStrategy = "hybrid", referenceObjectKeys: string[] = [], jobId?: string) {
     const input = await this.storage.get(objectKey);
     const activeMode = this.sceneGeneration.activeMode();
     if (activeMode !== "local" && (strategy === "perspective" || activeMode === "openai")) {
       // Professional mode uses the original multi-angle photos. The cutout is only
       // a fallback for older clients and must not replace richer identity references.
-      const references: Buffer[] = [];
-      if (referenceObjectKeys.length > 0) {
-        // R2 downloads are intentionally sequential. Three large response buffers
-        // arriving together can exceed the native-memory headroom on Render Free.
-        for (const key of referenceObjectKeys.slice(0, 3)) references.push(await this.storage.get(key));
-      } else {
-        references.push(input);
+      // V01: bu dal her koşulda (IMAGE_COMPOSITION_MODE=openai dahil) composeProfessional
+      // ile aynı kimlik koruma hattından geçer — sağlayıcı ayarı güvenlik rotasını atlayamaz.
+      const sourceKeys = referenceObjectKeys.length > 0 ? referenceObjectKeys.slice(0, 3) : [objectKey];
+      const guarded = await this.generateWithIdentityGuard(sourceKeys, sceneId, "auto", jobId);
+      if (guarded.kind === "identity_preserved") {
+        return this.composeIdentityPreserved(guarded.sourceKey, sceneId, userId, guarded.reasons);
       }
-      const generated = await this.sceneGeneration.generate(references, sceneId);
       const outputKey = this.objectKey(userId, `${randomUUID()}-${sceneId}-ai.png`);
-      await this.storage.put(outputKey, generated, "image/png");
-      return { objectKey: outputKey, mode: "openai" as const };
+      await this.storage.put(outputKey, guarded.buffer, "image/png");
+      return { objectKey: outputKey, mode: "openai" as const, qualityNotice: `Kimlik kontrolü geçti: %${Math.round(guarded.identityScore)}.`, identityScore: guarded.identityScore };
     }
 
     if (activeMode === "hybrid") {
@@ -216,13 +214,36 @@ export class ImageService {
 
   async composeProfessional(objectKey: string, sceneId: SceneId, userId = "anonymous", referenceObjectKeys: string[] = [], category = "auto", jobId?: string) {
     const sourceKeys = referenceObjectKeys.length > 0 ? referenceObjectKeys.slice(0, 3) : [objectKey];
+    const guarded = await this.generateWithIdentityGuard(sourceKeys, sceneId, category, jobId);
+    if (guarded.kind === "identity_preserved") {
+      return this.composeIdentityPreserved(guarded.sourceKey, sceneId, userId, guarded.reasons);
+    }
+    const outputKey = this.objectKey(userId, `${randomUUID()}-${sceneId}-identity-checked.png`);
+    await this.storage.put(outputKey, guarded.buffer, "image/png");
+    return {
+      objectKey: outputKey,
+      mode: "openai" as const,
+      qualityNotice: `Kimlik kontrolü geçti: %${Math.round(guarded.identityScore)}.`,
+      identityScore: guarded.identityScore
+    };
+  }
+
+  /**
+   * V01/V03 ortak kimlik-koruma hattı: `compose()`'un üretken dalı ve `composeProfessional`
+   * BUNU çağırır — sağlayıcı ayarı (`IMAGE_COMPOSITION_MODE=openai` dahil) bu kontrolü atlayamaz.
+   * En fazla 2 ücretli üretim + karşılaştırma denemesi yapar (bkz. logIdentityCheck).
+   */
+  private async generateWithIdentityGuard(sourceKeys: string[], sceneId: SceneId, category: string, jobId?: string): Promise<
+    | { kind: "identity_preserved"; sourceKey: string; reasons: string[] }
+    | { kind: "generated"; buffer: Buffer; identityScore: number }
+  > {
     const references: Buffer[] = [];
     for (const key of sourceKeys) references.push(await this.storage.get(key));
 
     const assessment = await this.productIdentity.assess(references, category);
     if (assessment.route === "identity_preserved" || !this.productIdentity.available()) {
       logIdentityCheck({ jobId, route: assessment.route, attempts: 0, outcome: "identity_preserved_route" });
-      return this.composeIdentityPreserved(sourceKeys[0]!, sceneId, userId, assessment.reasons);
+      return { kind: "identity_preserved", sourceKey: sourceKeys[0]!, reasons: assessment.reasons };
     }
 
     const anglePolicy = references.length >= 2 ? "reference_supported" as const : "locked" as const;
@@ -241,21 +262,16 @@ export class ImageService {
 
     if (!comparison.passed) {
       logIdentityCheck({ jobId, route: assessment.route, attempts, identityScore: comparison.overallScore, outcome: "identity_preserved_fallback" });
-      return this.composeIdentityPreserved(sourceKeys[0]!, sceneId, userId, [
-        "Yapay zekâ sonucu ürün kimliği kontrolünü geçemedi; Kimliği Koru yöntemi kullanıldı.",
-        ...comparison.reasons
-      ]);
+      return {
+        kind: "identity_preserved", sourceKey: sourceKeys[0]!, reasons: [
+          "Yapay zekâ sonucu ürün kimliği kontrolünü geçemedi; Kimliği Koru yöntemi kullanıldı.",
+          ...comparison.reasons
+        ]
+      };
     }
 
     logIdentityCheck({ jobId, route: assessment.route, attempts, identityScore: comparison.overallScore, outcome: "generated" });
-    const outputKey = this.objectKey(userId, `${randomUUID()}-${sceneId}-identity-checked.png`);
-    await this.storage.put(outputKey, generated, "image/png");
-    return {
-      objectKey: outputKey,
-      mode: "openai" as const,
-      qualityNotice: `Kimlik kontrolü geçti: %${Math.round(comparison.overallScore)}.`,
-      identityScore: comparison.overallScore
-    };
+    return { kind: "generated", buffer: generated, identityScore: comparison.overallScore };
   }
 
   /** Generates an alternate camera angle from an existing AI hero image (see compose(strategy: "perspective")). */

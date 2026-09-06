@@ -141,7 +141,7 @@ export class ImageJobWorker {
       const category = professional ? job.processingMode?.split(":")[1] ?? "auto" : "auto";
       const result = professional
         ? await this.images.composeProfessional(compositionObjectKey, job.sceneId, job.userId, job.referenceObjectKeys ?? [], category, job.id)
-        : await this.images.compose(compositionObjectKey, job.sceneId, job.userId, strategy, job.referenceObjectKeys ?? []);
+        : await this.images.compose(compositionObjectKey, job.sceneId, job.userId, strategy, job.referenceObjectKeys ?? [], job.id);
       if ((await this.store.getJob(job.id))?.cancellationRequested) {
         await this.images.delete(result.objectKey);
         return void await this.cancel(job);
