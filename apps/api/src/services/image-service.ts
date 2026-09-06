@@ -194,7 +194,7 @@ export class ImageService {
         return this.composeIdentityPreserved(guarded.sourceKey, sceneId, userId, guarded.reasons);
       }
       const outputKey = this.objectKey(userId, `${randomUUID()}-${sceneId}-ai.png`);
-      await this.storage.put(outputKey, guarded.buffer, "image/png");
+      await this.putGeneratedOutput(outputKey, guarded.buffer, "image/png");
       return { objectKey: outputKey, mode: "openai" as const, qualityNotice: `Kimlik kontrolü geçti: %${Math.round(guarded.identityScore)}.`, identityScore: guarded.identityScore };
     }
 
@@ -219,7 +219,7 @@ export class ImageService {
       return this.composeIdentityPreserved(guarded.sourceKey, sceneId, userId, guarded.reasons);
     }
     const outputKey = this.objectKey(userId, `${randomUUID()}-${sceneId}-identity-checked.png`);
-    await this.storage.put(outputKey, guarded.buffer, "image/png");
+    await this.putGeneratedOutput(outputKey, guarded.buffer, "image/png");
     return {
       objectKey: outputKey,
       mode: "openai" as const,
@@ -274,6 +274,26 @@ export class ImageService {
     return { kind: "generated", buffer: generated, identityScore: comparison.overallScore };
   }
 
+  /**
+   * V03: bir sağlayıcı üretimi (ücretli) başarıyla tamamlandıktan SONRA depolama yazımı geçici
+   * olarak başarısız olursa (ör. R2 500), üretilmiş görseli kaybedip worker'ın tüm işi — ve
+   * dolayısıyla ücretli üretimi — baştan tekrarlamasına gerek kalmasın diye kısa, sınırlı retry.
+   * Sadece sağlayıcı çıktısı için kullanılır; ücretsiz ara adımlar (kesim, hibrit kompozit) etkilenmez.
+   */
+  private async putGeneratedOutput(key: string, body: Buffer, contentType: string, attempts = 3) {
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= attempts; attempt += 1) {
+      try {
+        await this.storage.put(key, body, contentType);
+        return;
+      } catch (error) {
+        lastError = error;
+        if (attempt < attempts) await new Promise((resolve) => setTimeout(resolve, 300 * attempt));
+      }
+    }
+    throw lastError;
+  }
+
   /** Generates an alternate camera angle from an existing AI hero image (see compose(strategy: "perspective")). */
   async composeAngleVariant(heroObjectKey: string, sceneId: SceneId, angleVariant: AngleVariant, userId = "anonymous", referenceObjectKeys: string[] = [], jobId?: string) {
     if (angleVariant !== "close_up" && referenceObjectKeys.length < 2) {
@@ -298,7 +318,7 @@ export class ImageService {
     }
     logIdentityCheck({ jobId, route: "generative", attempts, identityScore: comparison.overallScore, outcome: "generated" });
     const outputKey = this.objectKey(userId, `${randomUUID()}-${sceneId}-${angleVariant}.png`);
-    await this.storage.put(outputKey, generated, "image/png");
+    await this.putGeneratedOutput(outputKey, generated, "image/png");
     return { objectKey: outputKey, mode: "openai" as const, qualityNotice: `Kimlik kontrolü geçti: %${Math.round(comparison.overallScore)}.` };
   }
 
