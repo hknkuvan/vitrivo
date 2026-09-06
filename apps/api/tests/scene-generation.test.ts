@@ -27,6 +27,44 @@ describe("SceneGenerationService", () => {
     expect(String(capturedForm?.get("prompt"))).toContain("selected category is seating");
   });
 
+  it("kıyafet denemeyi doğrudan FASHN v1.6 quality moduna yollar", async () => {
+    const generated = await sharp({ create: { width: 864, height: 1296, channels: 3, background: "#ddd" } }).png().toBuffer();
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), init });
+      if (calls.length === 1) return new Response(JSON.stringify({ id: "fashn-task-1", error: null }), { status: 200 });
+      return new Response(JSON.stringify({
+        id: "fashn-task-1",
+        status: "completed",
+        output: [`data:image/png;base64,${generated.toString("base64")}`],
+        error: null
+      }), { status: 200 });
+    }) as typeof fetch;
+    const config = readConfig({
+      NODE_ENV: "test",
+      IMAGE_AI_PROVIDER: "bfl",
+      BFL_API_KEY: "bfl-test-key",
+      FASHN_API_KEY: "fashn-test-key",
+      VIRTUAL_TRYON_MODE: "quality"
+    });
+    const garment = await sharp({ create: { width: 700, height: 900, channels: 3, background: "#a33" } }).jpeg().toBuffer();
+    const person = await sharp({ create: { width: 800, height: 1200, channels: 3, background: "#ccc" } }).jpeg().toBuffer();
+
+    const result = await new SceneGenerationService(config, fakeFetch).visualize(garment, person, "clothing", "dress");
+
+    expect(calls[0]?.url).toBe("https://api.fashn.ai/v1/run");
+    expect(new Headers(calls[0]?.init?.headers).get("authorization")).toBe("Bearer fashn-test-key");
+    const request = JSON.parse(String(calls[0]?.init?.body)) as { model_name: string; inputs: Record<string, unknown> };
+    expect(request.model_name).toBe("tryon-v1.6");
+    expect(request.inputs.model_image).toMatch(/^data:image\/jpeg;base64,/);
+    expect(request.inputs.garment_image).toMatch(/^data:image\/jpeg;base64,/);
+    expect(request.inputs.category).toBe("one-pieces");
+    expect(request.inputs.mode).toBe("quality");
+    expect(request.inputs.return_base64).toBe(true);
+    expect(calls[1]?.url).toBe("https://api.fashn.ai/v1/status/fashn-task-1");
+    expect((await sharp(result).metadata()).height).toBe(1296);
+  });
+
   it("hibrit mod için ürünsüz arka planı düşük kalitede ister", async () => {
     const generated = await sharp({ create: { width: 1024, height: 1024, channels: 3, background: "#dfdfdf" } }).png().toBuffer();
     let capturedBody: Record<string, unknown> | undefined;

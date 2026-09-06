@@ -44,6 +44,10 @@ services:
         sync: false
       - key: FAL_KEY
         sync: false
+      - key: FASHN_API_KEY
+        sync: false
+      - key: VIRTUAL_TRYON_MODE
+        value: quality
       - key: STORAGE_MODE
         value: r2
       - key: R2_ACCOUNT_ID

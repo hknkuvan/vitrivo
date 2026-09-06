@@ -58,6 +58,13 @@ const visualizationPrompts: Record<VisualizationMode, string> = {
   ].join(" ")
 };
 
+const virtualTryOnCategories = {
+  top: "tops",
+  bottom: "bottoms",
+  dress: "one-pieces",
+  outerwear: "tops"
+} as const;
+
 export class SceneGenerationService {
   constructor(
     private readonly config: AppConfig,
@@ -249,6 +256,12 @@ export class SceneGenerationService {
       .rotate().resize(1024, 1024, { fit: "inside", withoutEnlargement: true })
       .jpeg({ quality: 94, chromaSubsampling: "4:4:4" }).toBuffer();
 
+    // Clothing needs body/garment geometry that a general image editor cannot
+    // guarantee. Use FASHN directly (not through Fal) whenever it is configured.
+    if (mode === "clothing" && this.config.FASHN_API_KEY) {
+      return this.generateClothingTryOn(context, item, subtype as keyof typeof virtualTryOnCategories);
+    }
+
     const prompt = [
       visualizationPrompts[mode],
       `The selected category is ${subtype.replaceAll("_", " ")}; obey that placement region precisely.`,
@@ -282,6 +295,97 @@ export class SceneGenerationService {
       signal: AbortSignal.timeout(180_000)
     });
     return this.readImage(response, "openai", "visualize");
+  }
+
+  private async generateClothingTryOn(
+    personImage: Buffer,
+    garmentImage: Buffer,
+    subtype: keyof typeof virtualTryOnCategories
+  ) {
+    const headers = {
+      Authorization: `Bearer ${this.config.FASHN_API_KEY}`,
+      accept: "application/json",
+      "Content-Type": "application/json"
+    };
+    const submitted = await this.request("https://api.fashn.ai/v1/run", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        model_name: "tryon-v1.6",
+        inputs: {
+          model_image: `data:image/jpeg;base64,${personImage.toString("base64")}`,
+          garment_image: `data:image/jpeg;base64,${garmentImage.toString("base64")}`,
+          category: virtualTryOnCategories[subtype],
+          mode: this.config.VIRTUAL_TRYON_MODE,
+          garment_photo_type: "auto",
+          moderation_level: "permissive",
+          num_samples: 1,
+          segmentation_free: true,
+          output_format: "png",
+          return_base64: true
+        }
+      }),
+      signal: AbortSignal.timeout(30_000)
+    });
+    if (!submitted.ok) throw await this.fashnResponseError(submitted);
+    const task = await submitted.json() as { id?: string; error?: string };
+    if (!task.id) throw new SceneGenerationError("Virtual try-on geçerli bir işlem kimliği döndürmedi.", 502, "INVALID_IMAGE_PROVIDER_OUTPUT");
+
+    const deadline = Date.now() + 180_000;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+      const polled = await this.request(`https://api.fashn.ai/v1/status/${encodeURIComponent(task.id)}`, {
+        headers,
+        signal: AbortSignal.timeout(15_000)
+      });
+      if (!polled.ok) throw await this.fashnResponseError(polled);
+      const status = await polled.json() as { status?: string; output?: string[]; error?: string };
+      if (status.status === "completed" && status.output?.[0]) {
+        const output = await this.readFashnOutput(status.output[0]);
+        console.log(JSON.stringify({
+          event: "image_ai_usage",
+          provider: "fashn",
+          operation: "virtualTryOn",
+          model: "tryon-v1.6",
+          mode: this.config.VIRTUAL_TRYON_MODE,
+          request_id: task.id,
+          timestamp: new Date().toISOString()
+        }));
+        return output;
+      }
+      if (!["starting", "in_queue", "processing"].includes(status.status ?? "")) {
+        throw new SceneGenerationError(`Virtual try-on tamamlanamadı. ${status.error ?? status.status ?? "Bilinmeyen hata"}`, 502, "VIRTUAL_TRYON_FAILED");
+      }
+    }
+    throw new SceneGenerationError("Virtual try-on zaman aşımına uğradı. Tekrar deneyin.", 502, "IMAGE_PROVIDER_UNAVAILABLE");
+  }
+
+  private async readFashnOutput(value: string) {
+    let output: Buffer;
+    const dataUri = /^data:image\/(?:png|jpeg|jpg);base64,(.+)$/s.exec(value);
+    if (dataUri?.[1]) {
+      output = Buffer.from(dataUri[1], "base64");
+    } else {
+      const response = await this.request(value, { signal: AbortSignal.timeout(30_000) });
+      if (!response.ok) throw new SceneGenerationError("Virtual try-on çıktısı indirilemedi.", 502, "IMAGE_PROVIDER_FAILED");
+      output = Buffer.from(await response.arrayBuffer());
+    }
+    const metadata = await sharp(output).metadata().catch(() => undefined);
+    if (!metadata?.width || !metadata.height) throw new SceneGenerationError("Virtual try-on çıktısı okunamadı.", 502, "INVALID_IMAGE_PROVIDER_OUTPUT");
+    return output;
+  }
+
+  private async fashnResponseError(response: Response) {
+    const payload = await response.json().catch(() => undefined) as { detail?: string; error?: string; message?: string } | undefined;
+    const detail = String(payload?.detail ?? payload?.error ?? payload?.message ?? "").slice(0, 240);
+    const unavailable = [401, 402, 403, 429].includes(response.status);
+    return new SceneGenerationError(
+      unavailable
+        ? "Virtual try-on servisi şu anda kullanılamıyor. FASHN anahtarını ve bakiyeyi kontrol edin."
+        : `Virtual try-on isteği başarısız (${response.status}). ${detail}`.trim(),
+      unavailable ? 503 : 502,
+      unavailable ? "VIRTUAL_TRYON_PROVIDER_UNAVAILABLE" : "VIRTUAL_TRYON_FAILED"
+    );
   }
 
   private assertConfigured() {
