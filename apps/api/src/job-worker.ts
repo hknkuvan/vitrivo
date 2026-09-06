@@ -4,6 +4,7 @@ import { BudgetExceededError, IdentityValidationError, type ImageService } from 
 import type { Store } from "./store.js";
 
 const PURGE_INTERVAL_MS = 6 * 60 * 60 * 1_000; // 6 saat — retention süresi günler mertebesinde, sık çalışmasına gerek yok.
+const HEARTBEAT_INTERVAL_MS = 2 * 60 * 1_000; // V06 — store.ts'teki STALE_PROCESSING_MS'in (8dk) belirgin altında olmalı.
 
 export class ImageJobWorker {
   private readonly workerId = randomUUID();
@@ -62,6 +63,10 @@ export class ImageJobWorker {
   }
 
   private async process(job: ImageJob) {
+    // V06: STALE_PROCESSING_MS (store.ts, 8dk) yanlışlıkla bu işi başka bir worker'a devretmesin
+    // diye, gerçekten uzun süren üretimler boyunca updated_at'i periyodik tazeler.
+    const heartbeat = setInterval(() => void this.store.touchJob(job.id), HEARTBEAT_INTERVAL_MS);
+    heartbeat.unref();
     try {
       const fresh = await this.store.getJob(job.id);
       if (!fresh || fresh.cancellationRequested) return void await this.cancel(job);
@@ -186,6 +191,8 @@ export class ImageJobWorker {
         await this.store.saveJob({ ...job, status: "failed", error: message, updatedAt: new Date().toISOString() });
         await this.store.refundJobCredit(job.id);
       }
+    } finally {
+      clearInterval(heartbeat);
     }
   }
 

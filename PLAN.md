@@ -189,6 +189,14 @@ Kaynaklar: [BFL fiyatlandırma](https://bfl.ai/pricing?category=flux.2), [BFL AP
 
 ## Done
 
+- **V06 (kod dilimi) — kuyruk lease heartbeat** — `Store.touchJob()`, `MemoryStore`'un senkronsuz 2dk eşiği Postgres'in 8dk'sıyla hizalandı (`STALE_PROCESSING_MS`), worker'da 2dk'lık heartbeat (`finally`'de temizleniyor) — gerçekten uzun süren iş artık restart/başka worker tarafından çift işlenmiyor. `tests/queue-heartbeat.test.ts`, 81/81 test yeşil (2026-09-06). **Yapılmayan (Hakan onayı gerekli):** gerçek RSS/event-loop soak testi, CPU-ağırlıklı kesim ile sağlayıcı-bekleyen işlerin ayrılması, Render plan önerisi — paralı altyapı ve ücretli plan kararı gerektiriyor.
+
+---
+
+## P0 durumu (2026-09-06 sonu)
+
+V01, V03, V04, V05, V06 — hepsi **kısmi ama gerçek, test edilmiş dilimler** olarak tamamlandı (her birinin "Done" notunda ne kapsandı/ne açık kaldı yazılı). Toplam: 6 commit, 81 API testi, tsc+build her adımda temiz. Kalan büyük parçalar (mobil `App.tsx` routing denetimi, tam durable job alt-aşama mimarisi, istemci idempotency anahtarı, tam USD bütçe kapsamı, gerçek soak testi) yeni oturumlarda — bazıları bilgi/onay gerektiriyor (bkz. yukarıdaki notlar).
+
 - **V05 (dilim) — günlük gerçek USD harcama kapağı** — Hakan onayı: **$5/gün** (`AI_DAILY_BUDGET_USD`). `pricing.ts` (PLAN.md fiyat tablosuyla eşleşen sürümlü tahmin), `Store.reserveBudget/settleBudget/releaseBudget` (Postgres: `pg_advisory_xact_lock` ile aynı UTC gün için serialize), `ImageService`'e opsiyonel `BudgetGuard` (varsayılan no-op — mevcut testler etkilenmedi), her `sceneGeneration.generate()`/`generateAngleVariant()` çağrısından önce rezervasyon. `BudgetExceededError` worker'da `IdentityValidationError` gibi ele alınıyor (retry yok, direkt iade). `tests/ai-budget-cap.test.ts`, 78/78 test yeşil (2026-09-06). **Açık kalan:** metin üretimi (`/copy/generate`), kimlik denetimi vizyon çağrıları, sahne arka planı cache-miss üretimi bütçeye dahil değil — ayrı, daha küçük eklemeler olarak yapılmalı.
 
 - **V04 (dilim) — kredi düşümü + iş kaydı atomik** — `Store.consumeCreditsAndSaveJob(s)`: `PostgresStore` gerçek `sql.begin()` transaction'ı (email-doğrulama token rotasyonunda zaten kullanılan aynı primitif); `saveJob` artık opsiyonel transaction handle alıyor. `/api/images/compose|batch-compose|visualize|angle-variant` bağlandı — batch artık tümü-ya-da-hiçbiri. `tests/atomic-credit-job.test.ts`, 74/74 test yeşil (2026-09-06). **Açık kalan:** istemci-tekrarı idempotency anahtarı (aynı isteğin 20 kez tekrarında tek mantıksal iş) — ayrı mekanizma, bu turda yapılmadı.

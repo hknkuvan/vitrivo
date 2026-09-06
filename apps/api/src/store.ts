@@ -55,10 +55,23 @@ export interface Store {
   releaseBudget(reservationId: string): Promise<void>;
   /** Deletes object-ownership rows past their retention window and terminal jobs older than it. R2/local file bytes are not touched here — R2 lifecycle rules handle those. */
   purgeExpired(): Promise<{ objectsDeleted: number; jobsDeleted: number }>;
+  /**
+   * V06: gerçekten hâlâ işlenmekte olan bir işin `updated_at`'ini tazeler — worker bunu uzun
+   * süren üretimler sırasında periyodik çağırır ki stale-job eşiği (8 dk) yanlışlıkla başka bir
+   * worker'ın aynı işi çift işlemesine yol açmasın. İş artık 'processing' değilse (iptal/tamamlanma) no-op.
+   */
+  touchJob(jobId: string): Promise<void>;
 }
 
 /** Yalnız consumeCreditsAndSaveJob(s) transaction'ını rollback'e sokmak için kullanılan yerel sinyal. */
 class InsufficientCreditsError extends Error {}
+
+/**
+ * V06: bir 'processing' işin, hâlâ aktif işlendiği varsayılmadan önce ne kadar süre sessiz
+ * kalabileceği. PostgresStore.claimNextJob'daki `interval '8 minutes'` ile SENKRON tutulmalı —
+ * biri değişirse diğeri de değişmeli. Worker bu eşiği aşmadan `touchJob` ile updated_at'i tazeler.
+ */
+const STALE_PROCESSING_MS = 8 * 60 * 1000;
 
 export class MemoryStore implements Store {
   constructor(private readonly retentionDays = 30) {}
@@ -245,12 +258,17 @@ export class MemoryStore implements Store {
     const now = new Date();
     const job = [...this.jobs.values()].find((candidate) =>
       (candidate.status === "pending" && (!candidate.nextAttemptAt || new Date(candidate.nextAttemptAt) <= now)) ||
-      (candidate.status === "processing" && new Date(candidate.updatedAt).getTime() < now.getTime() - 120_000)
+      (candidate.status === "processing" && new Date(candidate.updatedAt).getTime() < now.getTime() - STALE_PROCESSING_MS)
     );
     if (!job) return undefined;
     const claimed = { ...job, status: "processing" as const, attempts: job.attempts + 1, updatedAt: now.toISOString() };
     this.jobs.set(job.id, claimed);
     return claimed;
+  }
+
+  async touchJob(jobId: string) {
+    const job = this.jobs.get(jobId);
+    if (job && job.status === "processing") this.jobs.set(jobId, { ...job, updatedAt: new Date().toISOString() });
   }
 
   async requestJobCancellation(jobId: string, userId: string) {
@@ -737,6 +755,11 @@ export class PostgresStore implements Store {
       select count(*)::text as count from image_jobs where created_at >= ${since}
     `;
     return Number(rows[0]?.count ?? 0);
+  }
+
+  async touchJob(jobId: string) {
+    // Not: STALE_PROCESSING_MS (8 dk) ile senkron kalmalı — burada değiştirilirse orada da değiştirilmeli.
+    await this.sql`update image_jobs set updated_at = now() where id = ${jobId} and status = 'processing'`;
   }
 
   async reserveBudget(provider: string, operation: string, estimatedUsd: number, dailyCapUsd: number) {
