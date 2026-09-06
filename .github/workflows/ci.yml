@@ -39,7 +39,8 @@ jobs:
       - run: npx expo-doctor
 
   # main'e her push'ta, api + mobile job'ları geçtikten sonra otomatik çalışır.
-  # PR'larda çalışmaz. Gerekli repo secret'ları: RENDER_DEPLOY_HOOK_URL, EXPO_TOKEN.
+  # PR'larda çalışmaz. Gerekli repo secret'ı: RENDER_DEPLOY_HOOK_URL.
+  # TestFlight build'i bilinçli olarak otomatik DEĞİL — elle `eas build` ile alınır.
   deploy-api:
     name: Deploy API to Render
     needs: [api, mobile]
@@ -65,26 +66,3 @@ jobs:
             echo "$body" | grep -q '"ok":true' && exit 0
           done
           echo "::warning::/health 10 dk icinde dogrulanamadi; Render panelinden kontrol et."
-
-  build-ios:
-    name: Build & submit iOS to TestFlight
-    needs: [api, mobile]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: apps/mobile
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: apps/mobile/package-lock.json
-      - run: npm ci
-      - uses: expo/expo-github-action@v8
-        with:
-          eas-version: latest
-          token: ${{ secrets.EXPO_TOKEN }}
-      - name: EAS build + auto-submit
-        run: eas build --platform ios --profile production --non-interactive --auto-submit --no-wait
