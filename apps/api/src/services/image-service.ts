@@ -3,6 +3,7 @@ import sharp from "sharp";
 import type { AppConfig } from "../config.js";
 import type { AngleVariant, CompositionStrategy, SceneId, VisualizationMode, VisualizationSubtype } from "../domain.js";
 import { BackgroundRemovalService, SEGMENTATION_VERSION } from "./background-removal-service.js";
+import { ROUTE_TABLE_VERSION, estimateRouteCostUsd, resolveRoute, routeForVisualization } from "./image-router.js";
 import { HybridCompositionService } from "./hybrid-composition-service.js";
 import { ImageQualityService } from "./image-quality-service.js";
 import { PerspectiveCorrectionService, type PerspectivePoint } from "./perspective-correction-service.js";
@@ -427,14 +428,59 @@ export class ImageService {
     return { objectKey: outputKey, mode: "openai" as const, qualityNotice: `Kimlik kontrolü geçti: %${Math.round(comparison.overallScore)}.` };
   }
 
-  async visualize(itemObjectKey: string, contextObjectKey: string, mode: VisualizationMode, subtype: VisualizationSubtype, userId = "anonymous") {
+  /**
+   * V26: "Gerçek hayatta gör". Sağlayıcı/model mod bazlı router'dan gelir (kıyafet → gpt-image-2 beta,
+   * takı/ev/araç → FLUX.2 Pro). Sonuç yayımlanmadan önce ürün kimliği referansla karşılaştırılır;
+   * kritik sapmada en fazla bir kontrollü retry, sonra IdentityValidationError → job-worker krediyi iade eder.
+   */
+  async visualize(itemObjectKey: string, contextObjectKey: string, mode: VisualizationMode, subtype: VisualizationSubtype, userId = "anonymous", jobId?: string) {
     // Fetch sequentially so two full-size R2 responses never peak in memory together.
     const item = await this.storage.get(itemObjectKey);
     const context = await this.storage.get(contextObjectKey);
-    const generated = await this.sceneGeneration.visualize(item, context, mode, subtype);
+    const route = resolveRoute(routeForVisualization(mode));
+
+    const runOnce = async () => {
+      const reservation = await this.budget.reserve(route.provider, `visualize:${mode}`, estimateRouteCostUsd(route, 2));
+      if (!reservation.reserved) {
+        throw new BudgetExceededError(`Günlük yapay zekâ bütçesi doldu (${route.provider}/${route.model} rezerve edilemedi).`);
+      }
+      try {
+        const buffer = await this.sceneGeneration.visualize(item, context, mode, subtype);
+        if (reservation.reservationId) await this.budget.settle(reservation.reservationId, estimateRouteCostUsd(route, 2));
+        return buffer;
+      } catch (error) {
+        if (reservation.reservationId) await this.budget.release(reservation.reservationId);
+        throw error;
+      }
+    };
+
+    let attempts: 1 | 2 = 1;
+    let generated = await runOnce();
+    if (this.productIdentity.available()) {
+      let comparison = await this.productIdentity.compare([item], generated, false);
+      if (!comparison.passed) {
+        attempts = 2;
+        generated = await runOnce();
+        comparison = await this.productIdentity.compare([item], generated, false);
+      }
+      if (!comparison.passed) {
+        logIdentityCheck({ jobId, route: "generative", attempts, identityScore: comparison.overallScore, outcome: "rejected" });
+        throw new IdentityValidationError(`${mode} önizlemesinde ürün yeterince korunamadı; sonuç gösterilmedi ve kredi iade edildi.`);
+      }
+      logIdentityCheck({ jobId, route: "generative", attempts, identityScore: comparison.overallScore, outcome: "generated" });
+    }
+
     const outputKey = this.objectKey(userId, `${randomUUID()}-visualize-${mode}-${subtype}.png`);
-    await this.storage.put(outputKey, generated, "image/png");
-    return { objectKey: outputKey, mode: "openai" as const };
+    await this.putGeneratedOutput(outputKey, generated, "image/png");
+    return {
+      objectKey: outputKey,
+      mode: route.provider,
+      provider: route.provider,
+      model: route.model,
+      route: route.key,
+      routeVersion: ROUTE_TABLE_VERSION,
+      qualityNotice: route.beta ? "Kıyafet deneme beta: gerçek beden/ölçü garantisi değil, görsel önizleme." : undefined
+    };
   }
 
   private async composeLocally(input: Buffer, sceneId: SceneId) {

@@ -91,12 +91,15 @@ const visualizationPrompts: Record<VisualizationMode, string> = {
   ].join(" ")
 };
 
-const virtualTryOnCategories = {
-  top: "tops",
-  bottom: "bottoms",
-  dress: "one-pieces",
-  outerwear: "tops"
+/** V27: gpt-image-2 kıyafet denemesi için üst/alt/elbise/dış giyim bölge + kimlik promptları. */
+const clothingRegionPrompts = {
+  top: "Replace ONLY the upper-body garment (t-shirt, shirt, blouse, sweater or knit). Keep trousers, skirt, shoes, and every lower-body item exactly as in the person photo.",
+  bottom: "Replace ONLY the lower-body garment (trousers, jeans, shorts or skirt). Keep the top, jacket, shoes and every upper-body item exactly as in the person photo.",
+  dress: "Replace the full-length dress or one-piece garment covering torso and legs together. Keep shoes, outerwear, bags and accessories exactly as in the person photo.",
+  outerwear: "Replace ONLY the outer layer (jacket, coat, blazer or cardigan) worn over the existing clothes. Keep the inner top, trousers/skirt and shoes exactly as in the person photo."
 } as const;
+
+export type ClothingSubtype = keyof typeof clothingRegionPrompts;
 
 export class SceneGenerationService {
   constructor(
@@ -362,15 +365,11 @@ export class SceneGenerationService {
     return this.readImage(response, "openai", "professionalReshootGenerate", "gpt-image-2");
   }
 
+  /**
+   * V26/V27: "Gerçek hayatta gör" dağıtıcısı. Kıyafet → gpt-image-2 beta (V27), takı/ev/araç →
+   * FLUX.2 Pro (V26 tablosu). Sağlayıcı seçimi tamamen sunucu tarafında; sessiz fallback yok.
+   */
   async visualize(itemImage: Buffer, contextImage: Buffer, mode: VisualizationMode, subtype: VisualizationSubtype) {
-    if (!this.hasConfiguredProvider()) {
-      throw new SceneGenerationError(
-        "Gerçek hayatta gör modu için görsel sağlayıcısı yapılandırılmamış.",
-        503,
-        "VISUALIZATION_PROVIDER_NOT_CONFIGURED"
-      );
-    }
-
     // Keep the context first: the image edit model treats it as the canvas to retain.
     // Normalize sequentially to keep native Sharp memory below Render Free limits.
     const context = await sharp(contextImage)
@@ -380,35 +379,39 @@ export class SceneGenerationService {
       .rotate().resize(1024, 1024, { fit: "inside", withoutEnlargement: true })
       .jpeg({ quality: 94, chromaSubsampling: "4:4:4" }).toBuffer();
 
-    // Clothing needs body/garment geometry that a general image editor cannot
-    // guarantee. Use FASHN directly (not through Fal) whenever it is configured.
-    if (mode === "clothing" && this.config.FASHN_API_KEY) {
-      return this.generateClothingTryOn(context, item, subtype as keyof typeof virtualTryOnCategories);
+    if (mode === "clothing") {
+      return this.clothingTryOn(context, item, subtype as ClothingSubtype);
     }
+    return this.placementPreview(context, item, mode, subtype);
+  }
 
-    const prompt = [
-      visualizationPrompts[mode],
-      `The selected category is ${subtype.replaceAll("_", " ")}; obey that placement region precisely.`,
-      "Return one photorealistic finished photograph based on the first image, not a collage or comparison. The second image is reference material only and must not appear as a separate panel.",
-      "Do not add text, labels, arrows, borders, UI, watermarks, extra people, extra products, or duplicate subjects. If scale cannot be known exactly, choose the most conservative physically plausible scale."
-    ].join(" ");
-
-    const provider = this.activeProvider();
-    if (provider === "bfl") return this.generateWithBfl(prompt, [context, item], "visualize");
-    if (provider === "azure-mai") {
+  /**
+   * V27: kıyafet deneme — gpt-image-2 Images Edit API. Birinci girdi kişi, ikinci girdi tam
+   * kıyafet referansı. İlk sürüm `medium` kalite + beta etiketi. OpenAI yoksa iş başlamadan
+   * 503 döner; FLUX/Klein/Fal'a ASLA sessiz fallback yapmaz.
+   */
+  async clothingTryOn(personImage: Buffer, garmentImage: Buffer, subtype: ClothingSubtype) {
+    if (!this.config.OPENAI_API_KEY) {
       throw new SceneGenerationError(
-        "Gerçek hayatta gör modu seçili Azure sağlayıcısıyla çoklu referans desteklemiyor.",
+        "Kıyafet deneme (beta) için OpenAI (gpt-image-2) yapılandırılmamış.",
         503,
-        "VISUALIZATION_PROVIDER_NOT_CONFIGURED"
+        "CLOTHING_TRYON_PROVIDER_NOT_CONFIGURED"
       );
     }
+    const prompt = [
+      visualizationPrompts.clothing,
+      clothingRegionPrompts[subtype],
+      "Preserve the person's face, hair, skin tone, body shape, pose, hands, and the entire background exactly. Do not slim, retouch, or restyle the person.",
+      "This is a visual preview only; it does not guarantee real-world fit or size.",
+      "Return one photorealistic finished photograph based on the first image, never a collage, panel, or side-by-side. No added text, labels, borders, watermark, extra people, or duplicated garments."
+    ].join(" ");
 
     const form = new FormData();
-    form.append("model", this.config.OPENAI_IMAGE_MODEL);
-    form.append("image[]", new Blob([new Uint8Array(context)], { type: "image/jpeg" }), "base-context.jpg");
-    form.append("image[]", new Blob([new Uint8Array(item)], { type: "image/jpeg" }), "exact-item-reference.jpg");
+    form.append("model", "gpt-image-2");
+    form.append("image[]", new Blob([new Uint8Array(personImage)], { type: "image/jpeg" }), "person.jpg");
+    form.append("image[]", new Blob([new Uint8Array(garmentImage)], { type: "image/jpeg" }), "garment-reference.jpg");
     form.append("prompt", prompt);
-    form.append("quality", this.config.OPENAI_IMAGE_QUALITY);
+    form.append("quality", "medium");
     form.append("size", "1024x1024");
     form.append("output_format", "png");
 
@@ -418,98 +421,28 @@ export class SceneGenerationService {
       body: form,
       signal: AbortSignal.timeout(180_000)
     });
-    return this.readImage(response, "openai", "visualize");
+    return this.readImage(response, "openai", "visualize", "gpt-image-2");
   }
 
-  private async generateClothingTryOn(
-    personImage: Buffer,
-    garmentImage: Buffer,
-    subtype: keyof typeof virtualTryOnCategories
-  ) {
-    const headers = {
-      Authorization: `Bearer ${this.config.FASHN_API_KEY}`,
-      accept: "application/json",
-      "Content-Type": "application/json"
-    };
-    const submitted = await this.request("https://api.fashn.ai/v1/run", {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        model_name: "tryon-v1.6",
-        inputs: {
-          model_image: `data:image/jpeg;base64,${personImage.toString("base64")}`,
-          garment_image: `data:image/jpeg;base64,${garmentImage.toString("base64")}`,
-          category: virtualTryOnCategories[subtype],
-          mode: this.config.VIRTUAL_TRYON_MODE,
-          garment_photo_type: "auto",
-          moderation_level: "permissive",
-          num_samples: 1,
-          segmentation_free: true,
-          output_format: "png",
-          return_base64: true
-        }
-      }),
-      signal: AbortSignal.timeout(30_000)
-    });
-    if (!submitted.ok) throw await this.fashnResponseError(submitted);
-    const task = await submitted.json() as { id?: string; error?: string };
-    if (!task.id) throw new SceneGenerationError("Virtual try-on geçerli bir işlem kimliği döndürmedi.", 502, "INVALID_IMAGE_PROVIDER_OUTPUT");
-
-    const deadline = Date.now() + 180_000;
-    while (Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 1_500));
-      const polled = await this.request(`https://api.fashn.ai/v1/status/${encodeURIComponent(task.id)}`, {
-        headers,
-        signal: AbortSignal.timeout(15_000)
-      });
-      if (!polled.ok) throw await this.fashnResponseError(polled);
-      const status = await polled.json() as { status?: string; output?: string[]; error?: string };
-      if (status.status === "completed" && status.output?.[0]) {
-        const output = await this.readFashnOutput(status.output[0]);
-        console.log(JSON.stringify({
-          event: "image_ai_usage",
-          provider: "fashn",
-          operation: "virtualTryOn",
-          model: "tryon-v1.6",
-          mode: this.config.VIRTUAL_TRYON_MODE,
-          request_id: task.id,
-          timestamp: new Date().toISOString()
-        }));
-        return output;
-      }
-      if (!["starting", "in_queue", "processing"].includes(status.status ?? "")) {
-        throw new SceneGenerationError(`Virtual try-on tamamlanamadı. ${status.error ?? status.status ?? "Bilinmeyen hata"}`, 502, "VIRTUAL_TRYON_FAILED");
-      }
+  /**
+   * V26: takı / ev / araç yerleştirme önizlemesi — HER ZAMAN FLUX.2 Pro. `BFL_IMAGE_MODEL`
+   * ayarı ne olursa olsun Klein'a düşmez; BFL anahtarı yoksa iş başlamadan 503 döner.
+   */
+  async placementPreview(contextImage: Buffer, itemImage: Buffer, mode: Exclude<VisualizationMode, "clothing">, subtype: VisualizationSubtype) {
+    if (!this.config.BFL_API_KEY) {
+      throw new SceneGenerationError(
+        `${mode} yerleştirme önizlemesi (FLUX.2 Pro) için BFL yapılandırılmamış.`,
+        503,
+        "PLACEMENT_PROVIDER_NOT_CONFIGURED"
+      );
     }
-    throw new SceneGenerationError("Virtual try-on zaman aşımına uğradı. Tekrar deneyin.", 502, "IMAGE_PROVIDER_UNAVAILABLE");
-  }
-
-  private async readFashnOutput(value: string) {
-    let output: Buffer;
-    const dataUri = /^data:image\/(?:png|jpeg|jpg);base64,(.+)$/s.exec(value);
-    if (dataUri?.[1]) {
-      output = Buffer.from(dataUri[1], "base64");
-    } else {
-      const response = await this.request(value, { signal: AbortSignal.timeout(30_000) });
-      if (!response.ok) throw new SceneGenerationError("Virtual try-on çıktısı indirilemedi.", 502, "IMAGE_PROVIDER_FAILED");
-      output = Buffer.from(await response.arrayBuffer());
-    }
-    const metadata = await sharp(output).metadata().catch(() => undefined);
-    if (!metadata?.width || !metadata.height) throw new SceneGenerationError("Virtual try-on çıktısı okunamadı.", 502, "INVALID_IMAGE_PROVIDER_OUTPUT");
-    return output;
-  }
-
-  private async fashnResponseError(response: Response) {
-    const payload = await response.json().catch(() => undefined) as { detail?: string; error?: string; message?: string } | undefined;
-    const detail = String(payload?.detail ?? payload?.error ?? payload?.message ?? "").slice(0, 240);
-    const unavailable = [401, 402, 403, 429].includes(response.status);
-    return new SceneGenerationError(
-      unavailable
-        ? "Virtual try-on servisi şu anda kullanılamıyor. FASHN anahtarını ve bakiyeyi kontrol edin."
-        : `Virtual try-on isteği başarısız (${response.status}). ${detail}`.trim(),
-      unavailable ? 503 : 502,
-      unavailable ? "VIRTUAL_TRYON_PROVIDER_UNAVAILABLE" : "VIRTUAL_TRYON_FAILED"
-    );
+    const prompt = [
+      visualizationPrompts[mode],
+      `The selected category is ${subtype.replaceAll("_", " ")}; obey that placement region precisely.`,
+      "Return one photorealistic finished photograph based on the first image, not a collage or comparison. The second image is reference material only and must not appear as a separate panel.",
+      "Do not add text, labels, arrows, borders, UI, watermarks, extra people, extra products, or duplicate subjects. If scale cannot be known exactly, choose the most conservative physically plausible scale."
+    ].join(" ");
+    return this.generateWithBfl(prompt, [contextImage, itemImage], "visualize", "flux-2-pro");
   }
 
   private assertConfigured() {
@@ -567,21 +500,24 @@ export class SceneGenerationService {
   private async generateWithBfl(
     prompt: string,
     inputImages: Buffer[] = [],
-    operation: "generate" | "generateBackground" | "generateAngleVariant" | "visualize" | "identityLockGenerate" | "professionalReshootGenerate" = "generate"
+    operation: "generate" | "generateBackground" | "generateAngleVariant" | "visualize" | "identityLockGenerate" | "professionalReshootGenerate" = "generate",
+    /** V26: mod bazlı router sabitlediğinde geçilir; boşsa global `BFL_IMAGE_MODEL`. */
+    modelOverride?: string
   ) {
+    const model = modelOverride ?? this.config.BFL_IMAGE_MODEL;
     const body: Record<string, unknown> = {
       prompt,
       width: 1024,
       height: 1024,
       output_format: "png",
-      prompt_upsampling: !this.config.BFL_IMAGE_MODEL.includes("klein"),
+      prompt_upsampling: !model.includes("klein"),
       safety_tolerance: 2
     };
     inputImages.slice(0, 8).forEach((image, index) => {
       body[index === 0 ? "input_image" : `input_image_${index + 1}`] = image.toString("base64");
     });
 
-    const submitted = await this.request(`https://api.bfl.ai/v1/${this.config.BFL_IMAGE_MODEL}`, {
+    const submitted = await this.request(`https://api.bfl.ai/v1/${model}`, {
       method: "POST",
       headers: { "x-key": this.config.BFL_API_KEY!, accept: "application/json", "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -608,7 +544,7 @@ export class SceneGenerationService {
         const output = Buffer.from(await imageResponse.arrayBuffer());
         const metadata = await sharp(output).metadata().catch(() => undefined);
         if (!metadata?.width || !metadata.height) throw new SceneGenerationError("FLUX çıktısı okunamadı.", 502, "INVALID_IMAGE_PROVIDER_OUTPUT");
-        this.logUsage("bfl", operation, { request_id: task.id, cost_credits: task.cost ?? null });
+        this.logUsage("bfl", operation, { request_id: task.id, cost_credits: task.cost ?? null }, model);
         return output;
       }
       if (["Error", "Failed", "Request Moderated", "Content Moderated", "Task not found"].includes(result.status ?? "")) {

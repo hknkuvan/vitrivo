@@ -19,10 +19,8 @@ export function estimateBflCostUsd(model: BflModel, referenceCount: number): num
   return 0.045; // flux-2-max/flex: Pro ile aynı sınıfta tahmin edilir, ölçüm gelince güncellenir.
 }
 
-export const FASHN_DIRECT_TRYON_USD = 0.075;
-
 /**
- * "Kimliği Koru" ve "Profesyonel Yeniden Çekim" artık her koşulda gpt-image-2'ye zorlanıyor
+ * "Kimliği Koru", "Profesyonel Yeniden Çekim" ve kıyafet deneme (V27) her koşulda gpt-image-2'ye zorlanıyor
  * (BFL/Azure'a sessiz fallback yok), ölçülmüş liste fiyatı henüz yok — V05 bütçe kapağı için
  * bilinen en yüksek BFL tahmininin (flux-2-pro ~$0.045) üzerinde temkinli bir sabit.
  */

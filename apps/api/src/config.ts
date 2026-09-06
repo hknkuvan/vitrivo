@@ -22,8 +22,6 @@ const schema = z.object({
   IMAGE_COMPOSITION_MODE: z.enum(["auto", "hybrid", "openai", "local"]).default("auto"),
   PHOTOROOM_API_KEY: z.string().optional(),
   FAL_KEY: z.string().optional(),
-  FASHN_API_KEY: z.string().optional(),
-  VIRTUAL_TRYON_MODE: z.enum(["performance", "balanced", "quality"]).default("quality"),
   BACKGROUND_REMOVAL_MODE: z.enum(["auto", "removebg", "fal-birefnet", "photoroom", "local-ai", "local-basic"]).default("auto"),
   /**
    * V28: remove.bg segmentasyon anahtarı. Yalnız bu env değişkeninden okunur;

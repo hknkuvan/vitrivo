@@ -47,10 +47,8 @@ services:
         sync: false
       - key: FAL_KEY
         sync: false
-      - key: FASHN_API_KEY
-        sync: false
-      - key: VIRTUAL_TRYON_MODE
-        value: quality
+      # V27: FASHN kaldırıldı — kıyafet deneme artık gpt-image-2 beta. Render panelinden
+      # FASHN_API_KEY ortam değişkenini elle sil.
       - key: STORAGE_MODE
         value: r2
       - key: R2_ACCOUNT_ID

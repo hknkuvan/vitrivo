@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { parseVisualizationProcessingMode, type CompositionStrategy, type ImageJob } from "./domain.js";
 import { BudgetExceededError, IdentityValidationError, type ImageService } from "./services/image-service.js";
 import { BackgroundRemovalError } from "./services/background-removal-service.js";
+import { SceneGenerationError } from "./services/scene-generation-service.js";
 
 /**
  * V28: yeniden denemenin çözemeyeceği arka plan hataları — yanlış/eksik anahtar,
@@ -15,6 +16,15 @@ const PERMANENT_BACKGROUND_CODES = new Set([
   "CUTOUT_SUBJECT_NOT_FOUND",
   "CUTOUT_BACKGROUND_NOT_REMOVED",
   "CUTOUT_MASK_FRAGMENTED"
+]);
+
+/** V26/V27: mod bazlı rotanın sağlayıcısı yoksa retry döngüsüne girmeden iade et. */
+const PERMANENT_SCENE_CODES = new Set([
+  "CLOTHING_TRYON_PROVIDER_NOT_CONFIGURED",
+  "PLACEMENT_PROVIDER_NOT_CONFIGURED",
+  "IDENTITY_LOCK_PROVIDER_NOT_CONFIGURED",
+  "PROFESSIONAL_RESHOOT_PROVIDER_NOT_CONFIGURED",
+  "IMAGE_PROVIDER_AUTH_FAILED"
 ]);
 import type { OpenAiQuality } from "./services/scene-generation-service.js";
 import type { Store } from "./store.js";
@@ -112,7 +122,7 @@ export class ImageJobWorker {
       if (visualization) {
         const contextObjectKey = job.referenceObjectKeys?.[0];
         if (!contextObjectKey) throw new Error("Yerleştirme fotoğrafı bulunamadı.");
-        const result = await this.images.visualize(job.objectKey, contextObjectKey, visualization.mode, visualization.subtype, job.userId);
+        const result = await this.images.visualize(job.objectKey, contextObjectKey, visualization.mode, visualization.subtype, job.userId, job.id);
         if ((await this.store.getJob(job.id))?.cancellationRequested) {
           await this.images.delete(result.objectKey);
           return void await this.cancel(job);
@@ -121,6 +131,9 @@ export class ImageJobWorker {
         await this.store.saveJob({
           ...job,
           resultObjectKey: result.objectKey,
+          route: result.route,
+          routeVersion: result.routeVersion,
+          qualityNotice: result.qualityNotice,
           status: "completed",
           error: undefined,
           updatedAt: new Date().toISOString()
@@ -191,6 +204,7 @@ export class ImageJobWorker {
       const message = error instanceof Error ? error.message : "İşlem başarısız";
       if (
         (error instanceof BackgroundRemovalError && PERMANENT_BACKGROUND_CODES.has(error.code)) ||
+        (error instanceof SceneGenerationError && PERMANENT_SCENE_CODES.has(error.code)) ||
         error instanceof IdentityValidationError ||
         error instanceof BudgetExceededError
       ) {

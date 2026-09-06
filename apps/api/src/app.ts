@@ -14,6 +14,7 @@ import { ImageJobWorker } from "./job-worker.js";
 import { rateLimit } from "./rate-limit.js";
 import { CopyService } from "./services/copy-service.js";
 import { BackgroundRemovalError } from "./services/background-removal-service.js";
+import { ROUTE_TABLE_VERSION } from "./services/image-router.js";
 import { exportPresets, ImageService, type BudgetGuard } from "./services/image-service.js";
 import { PasswordResetService } from "./services/password-reset-service.js";
 import { SceneGenerationError } from "./services/scene-generation-service.js";
@@ -145,7 +146,8 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     scene_generation: imageService.compositionMode(),
     scene_provider: config.IMAGE_AI_PROVIDER,
     scene_quality: config.IMAGE_AI_PROVIDER === "bfl" ? config.BFL_IMAGE_MODEL : imageService.compositionMode() === "hybrid" ? config.OPENAI_BACKGROUND_QUALITY : imageService.compositionMode() === "openai" ? config.OPENAI_IMAGE_QUALITY : "local",
-    virtual_try_on: config.FASHN_API_KEY ? `fashn:tryon-v1.6:${config.VIRTUAL_TRYON_MODE}` : "fallback-to-scene-provider",
+    virtual_try_on: config.OPENAI_API_KEY ? "gpt-image-2:clothing-tryon-beta" : "unavailable",
+    route_table: ROUTE_TABLE_VERSION,
     copy_generation: config.OPENAI_API_KEY ? "openai" : "local-template",
     database: config.DATABASE_URL ? "supabase-postgres" : "memory",
     storage: imageService.storageMode()
@@ -505,7 +507,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     const input = visualizationSchema.parse(request.body);
     const userId = (request as AuthenticatedRequest).userId;
     const creditCost = 3;
-    if (!config.OPENAI_API_KEY && !config.BFL_API_KEY && !config.FASHN_API_KEY) return response.status(503).json({ error: "Gerçek hayatta gör modu için görsel sağlayıcısı yapılandırılmamış.", code: "VISUALIZATION_PROVIDER_NOT_CONFIGURED" });
+    if (!config.OPENAI_API_KEY && !config.BFL_API_KEY) return response.status(503).json({ error: "Gerçek hayatta gör modu için görsel sağlayıcısı yapılandırılmamış.", code: "VISUALIZATION_PROVIDER_NOT_CONFIGURED" });
     if (await dailyLimitReached(store, userId, config.AI_JOB_LIMIT_PER_DAY)) return response.status(429).json({ error: "Günlük yapay zekâ işlem sınırına ulaştınız.", code: "DAILY_AI_LIMIT" });
     if (await globalDailyLimitReached(store, config.AI_GLOBAL_JOB_LIMIT_PER_DAY)) return response.status(503).json({ error: "Sistem geneli günlük AI kapasitesine ulaşıldı, lütfen daha sonra tekrar deneyin.", code: "AI_CAPACITY_REACHED" });
     if ((await store.creditBalance(userId)) < creditCost) return response.status(402).json({ error: `Bu işlem için en az ${creditCost} kredi gerekiyor.`, code: "INSUFFICIENT_CREDITS" });

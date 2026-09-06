@@ -72,6 +72,9 @@ export type ImageJob = {
   creditCost: number;
   creditRefunded: boolean;
   processingMode?: string;
+  /** V26: bu işi üreten mod bazlı router rota anahtarı ve tablo sürümü (gözlemlenebilirlik). */
+  route?: string;
+  routeVersion?: string;
   qualityNotice?: string;
   freeCorrectionSuggested?: boolean;
   error?: string;

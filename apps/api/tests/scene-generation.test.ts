@@ -4,65 +4,76 @@ import { readConfig } from "../src/config.js";
 import { SceneGenerationService } from "../src/services/scene-generation-service.js";
 
 describe("SceneGenerationService", () => {
-  it("gerçek hayatta gör isteğinde bağlamı ilk, ürünü ikinci referans olarak yollar", async () => {
+  it("V26: ev yerleştirmesini her zaman FLUX.2 Pro'ya yollar (global model ne olursa olsun)", async () => {
     const generated = await sharp({ create: { width: 1024, height: 1024, channels: 3, background: "white" } }).png().toBuffer();
-    let capturedForm: FormData | undefined;
-    const fakeFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
-      capturedForm = init?.body as FormData;
-      return new Response(JSON.stringify({ data: [{ b64_json: generated.toString("base64") }] }), { status: 200 });
+    const seen: string[] = [];
+    let submitBody: Record<string, unknown> | undefined;
+    const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const u = String(url);
+      seen.push(u);
+      if (u.includes("get_result")) return Response.json({ status: "Ready", result: { sample: "https://cdn.bfl.ai/flux-1.png" } });
+      if (u.startsWith("https://api.bfl.ai/v1/")) {
+        submitBody = JSON.parse(String(init?.body));
+        return Response.json({ id: "flux-1", polling_url: "https://api.bfl.ai/v1/get_result?id=flux-1" });
+      }
+      return new Response(generated, { status: 200 });
     }) as typeof fetch;
-    const config = readConfig({ NODE_ENV: "test", IMAGE_AI_PROVIDER: "openai", OPENAI_API_KEY: "test-key", OPENAI_IMAGE_MODEL: "gpt-image-2", OPENAI_IMAGE_QUALITY: "medium" });
+    const config = readConfig({ NODE_ENV: "test", IMAGE_AI_PROVIDER: "bfl", BFL_API_KEY: "bfl-test-key", BFL_IMAGE_MODEL: "flux-2-klein-9b" });
     const item = await sharp({ create: { width: 300, height: 300, channels: 3, background: "#cc3355" } }).png().toBuffer();
     const room = await sharp({ create: { width: 600, height: 400, channels: 3, background: "#dddddd" } }).png().toBuffer();
 
     await new SceneGenerationService(config, fakeFetch).visualize(item, room, "home", "seating");
 
-    const images = capturedForm?.getAll("image[]") ?? [];
-    expect(images).toHaveLength(2);
-    expect((images[0] as File).name).toBe("base-context.jpg");
-    expect((images[1] as File).name).toBe("exact-item-reference.jpg");
-    expect(capturedForm?.get("quality")).toBe("medium");
-    expect(String(capturedForm?.get("prompt"))).toContain("first image is the real room");
-    expect(String(capturedForm?.get("prompt"))).toContain("exact furniture or home accessory");
-    expect(String(capturedForm?.get("prompt"))).toContain("selected category is seating");
+    expect(seen[0]).toBe("https://api.bfl.ai/v1/flux-2-pro");
+    expect(submitBody?.input_image).toEqual(expect.any(String));
+    expect(submitBody?.input_image_2).toEqual(expect.any(String));
+    expect(String(submitBody?.prompt)).toContain("exact furniture or home accessory");
+    expect(String(submitBody?.prompt)).toContain("selected category is seating");
   });
 
-  it("kıyafet denemeyi doğrudan FASHN v1.6 quality moduna yollar", async () => {
-    const generated = await sharp({ create: { width: 864, height: 1296, channels: 3, background: "#ddd" } }).png().toBuffer();
-    const calls: Array<{ url: string; init?: RequestInit }> = [];
-    const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
-      calls.push({ url: String(url), init });
-      if (calls.length === 1) return new Response(JSON.stringify({ id: "fashn-task-1", error: null }), { status: 200 });
-      return new Response(JSON.stringify({
-        id: "fashn-task-1",
-        status: "completed",
-        output: [`data:image/png;base64,${generated.toString("base64")}`],
-        error: null
-      }), { status: 200 });
+  it("V27: kıyafet denemeyi gpt-image-2 Images Edit'e yollar (kişi ilk, kıyafet ikinci, medium beta)", async () => {
+    const generated = await sharp({ create: { width: 1024, height: 1024, channels: 3, background: "#ddd" } }).png().toBuffer();
+    let url = "";
+    let form: FormData | undefined;
+    const fakeFetch = (async (u: string | URL | Request, init?: RequestInit) => {
+      url = String(u);
+      form = init?.body as FormData;
+      return new Response(JSON.stringify({ data: [{ b64_json: generated.toString("base64") }] }), { status: 200 });
     }) as typeof fetch;
-    const config = readConfig({
-      NODE_ENV: "test",
-      IMAGE_AI_PROVIDER: "bfl",
-      BFL_API_KEY: "bfl-test-key",
-      FASHN_API_KEY: "fashn-test-key",
-      VIRTUAL_TRYON_MODE: "quality"
-    });
+    const config = readConfig({ NODE_ENV: "test", IMAGE_AI_PROVIDER: "bfl", BFL_API_KEY: "bfl-test-key", OPENAI_API_KEY: "openai-key" });
     const garment = await sharp({ create: { width: 700, height: 900, channels: 3, background: "#a33" } }).jpeg().toBuffer();
     const person = await sharp({ create: { width: 800, height: 1200, channels: 3, background: "#ccc" } }).jpeg().toBuffer();
 
-    const result = await new SceneGenerationService(config, fakeFetch).visualize(garment, person, "clothing", "dress");
+    await new SceneGenerationService(config, fakeFetch).visualize(garment, person, "clothing", "dress");
 
-    expect(calls[0]?.url).toBe("https://api.fashn.ai/v1/run");
-    expect(new Headers(calls[0]?.init?.headers).get("authorization")).toBe("Bearer fashn-test-key");
-    const request = JSON.parse(String(calls[0]?.init?.body)) as { model_name: string; inputs: Record<string, unknown> };
-    expect(request.model_name).toBe("tryon-v1.6");
-    expect(request.inputs.model_image).toMatch(/^data:image\/jpeg;base64,/);
-    expect(request.inputs.garment_image).toMatch(/^data:image\/jpeg;base64,/);
-    expect(request.inputs.category).toBe("one-pieces");
-    expect(request.inputs.mode).toBe("quality");
-    expect(request.inputs.return_base64).toBe(true);
-    expect(calls[1]?.url).toBe("https://api.fashn.ai/v1/status/fashn-task-1");
-    expect((await sharp(result).metadata()).height).toBe(1296);
+    expect(url).toBe("https://api.openai.com/v1/images/edits");
+    const images = form?.getAll("image[]") ?? [];
+    expect((images[0] as File).name).toBe("person.jpg");
+    expect((images[1] as File).name).toBe("garment-reference.jpg");
+    expect(form?.get("model")).toBe("gpt-image-2");
+    expect(form?.get("quality")).toBe("medium");
+    expect(String(form?.get("prompt"))).toContain("full-length dress");
+    expect(String(form?.get("prompt"))).toContain("visual preview only");
+  });
+
+  it("V27: OpenAI yoksa kıyafet denemesi başlamadan 503 döner, FLUX'a düşmez", async () => {
+    const config = readConfig({ NODE_ENV: "test", IMAGE_AI_PROVIDER: "bfl", BFL_API_KEY: "bfl-test-key", OPENAI_API_KEY: "" });
+    const garment = await sharp({ create: { width: 200, height: 260, channels: 3, background: "#a33" } }).jpeg().toBuffer();
+    const person = await sharp({ create: { width: 200, height: 300, channels: 3, background: "#ccc" } }).jpeg().toBuffer();
+    await expect(
+      new SceneGenerationService(config, (async () => { throw new Error("çağrılmamalıydı"); }) as typeof fetch)
+        .visualize(garment, person, "clothing", "top")
+    ).rejects.toMatchObject({ code: "CLOTHING_TRYON_PROVIDER_NOT_CONFIGURED", statusCode: 503 });
+  });
+
+  it("V26: BFL yoksa takı yerleştirmesi 503 döner, Klein'a düşmez", async () => {
+    const config = readConfig({ NODE_ENV: "test", IMAGE_AI_PROVIDER: "openai", OPENAI_API_KEY: "openai-key", BFL_API_KEY: "" });
+    const item = await sharp({ create: { width: 200, height: 200, channels: 3, background: "#fc0" } }).jpeg().toBuffer();
+    const hand = await sharp({ create: { width: 200, height: 200, channels: 3, background: "#eca" } }).jpeg().toBuffer();
+    await expect(
+      new SceneGenerationService(config, (async () => { throw new Error("çağrılmamalıydı"); }) as typeof fetch)
+        .visualize(item, hand, "jewelry", "ring")
+    ).rejects.toMatchObject({ code: "PLACEMENT_PROVIDER_NOT_CONFIGURED", statusCode: 503 });
   });
 
   it("hibrit mod için ürünsüz arka planı düşük kalitede ister", async () => {
