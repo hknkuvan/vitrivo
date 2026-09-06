@@ -208,7 +208,7 @@ Kaynaklar: [BFL fiyatlandırma](https://bfl.ai/pricing?category=flux.2), [BFL AP
 
 ## Done
 
-- **V28 — Beyaz fonu üretken modelden bağımsız, yüksek çözünürlüklü segmentasyonla düzelt** — commit `PENDING` (2026-09-06).
+- **V28 — Beyaz fonu üretken modelden bağımsız, yüksek çözünürlüklü segmentasyonla düzelt** — commit `a647d37` (2026-09-06).
   - `REMOVE_BG_API_KEY` yalnız env'den okunuyor (config.ts, zod optional); koda/PLAN'a/loga yazılmıyor. `.env.example` ve `render.yaml`'da boş/`sync:false` olarak tanımlı.
   - `BACKGROUND_REMOVAL_MODE` enum'ına `removebg` eklendi. `BackgroundRemovalService`: yeni `removeWithRemoveBg()` — `https://api.remove.bg/v1.0/removebg`, `X-Api-Key`, form `type=product` + `size=auto` + `format=png`, 45sn timeout. `activeMode()` anahtar varsa (auto dahil) `removebg`'yi Fal'dan önce seçer; düz beyaz fon yine ücretsiz yerelde kalır.
   - `assertCutoutQuality()`: sağlayıcı çıktısı gösterilmeden önce foreground oranı, kenar sızıntısı ve bağlı-bileşen kontrolü. Geçmezse `CUTOUT_SUBJECT_NOT_FOUND` / `CUTOUT_BACKGROUND_NOT_REMOVED` / `CUTOUT_MASK_FRAGMENTED` (422). Ayrı parçalara izin verir (en büyük iki bileşen ≥ %80).
