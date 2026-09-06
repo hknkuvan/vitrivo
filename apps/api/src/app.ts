@@ -375,6 +375,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     const input = removeBgSchema.parse(request.body);
     const userId = (request as AuthenticatedRequest).userId;
     if (await dailyLimitReached(store, userId, config.AI_JOB_LIMIT_PER_DAY)) return response.status(429).json({ error: "Günlük yapay zekâ işlem sınırına ulaştınız.", code: "DAILY_AI_LIMIT" });
+    if (await globalDailyLimitReached(store, config.AI_GLOBAL_JOB_LIMIT_PER_DAY)) return response.status(503).json({ error: "Sistem geneli günlük AI kapasitesine ulaşıldı, lütfen daha sonra tekrar deneyin.", code: "AI_CAPACITY_REACHED" });
     if (!(await store.ownsObject(input.object_key, userId))) return response.status(404).json({ error: "Görsel bulunamadı." });
     const jobId = randomUUID();
     const now = new Date().toISOString();
@@ -448,6 +449,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
       return response.status(503).json({ error: "AI açı kurtarma için görsel sağlayıcısı yapılandırılmamış.", code: "IMAGE_PROVIDER_NOT_CONFIGURED" });
     }
     if (await dailyLimitReached(store, userId, config.AI_JOB_LIMIT_PER_DAY)) return response.status(429).json({ error: "Günlük yapay zekâ işlem sınırına ulaştınız.", code: "DAILY_AI_LIMIT" });
+    if (await globalDailyLimitReached(store, config.AI_GLOBAL_JOB_LIMIT_PER_DAY)) return response.status(503).json({ error: "Sistem geneli günlük AI kapasitesine ulaşıldı, lütfen daha sonra tekrar deneyin.", code: "AI_CAPACITY_REACHED" });
     if ((await store.creditBalance(userId)) < creditCost) return response.status(402).json({ error: `Bu işlem için en az ${creditCost} kredi gerekiyor.`, code: "INSUFFICIENT_CREDITS" });
     if (!(await store.ownsObject(input.bg_removed_object_key, userId))) return response.status(404).json({ error: "Görsel bulunamadı." });
     const referenceOwnership = await Promise.all(referenceObjectKeys.map((key) => store.ownsObject(key, userId)));
@@ -472,6 +474,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     const objectKeys = [...new Set(input.object_keys)];
     if (objectKeys.length !== input.object_keys.length) return response.status(400).json({ error: "Her ürün için farklı bir fotoğraf gönderin." });
     if (await dailyLimitExceededBy(store, userId, config.AI_JOB_LIMIT_PER_DAY, objectKeys.length)) return response.status(429).json({ error: "Bu toplu işlem günlük yapay zekâ sınırını aşar.", code: "DAILY_AI_LIMIT" });
+    if (await globalDailyLimitExceededBy(store, config.AI_GLOBAL_JOB_LIMIT_PER_DAY, objectKeys.length)) return response.status(503).json({ error: "Sistem geneli günlük AI kapasitesine ulaşıldı, lütfen daha sonra tekrar deneyin.", code: "AI_CAPACITY_REACHED" });
     const ownership = await Promise.all(objectKeys.map((key) => store.ownsObject(key, userId)));
     if (ownership.some((owned) => !owned)) return response.status(404).json({ error: "Ürün fotoğraflarından biri bulunamadı." });
     const creditCost = objectKeys.length;
@@ -498,6 +501,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     const creditCost = 3;
     if (!config.OPENAI_API_KEY && !config.BFL_API_KEY && !config.FASHN_API_KEY) return response.status(503).json({ error: "Gerçek hayatta gör modu için görsel sağlayıcısı yapılandırılmamış.", code: "VISUALIZATION_PROVIDER_NOT_CONFIGURED" });
     if (await dailyLimitReached(store, userId, config.AI_JOB_LIMIT_PER_DAY)) return response.status(429).json({ error: "Günlük yapay zekâ işlem sınırına ulaştınız.", code: "DAILY_AI_LIMIT" });
+    if (await globalDailyLimitReached(store, config.AI_GLOBAL_JOB_LIMIT_PER_DAY)) return response.status(503).json({ error: "Sistem geneli günlük AI kapasitesine ulaşıldı, lütfen daha sonra tekrar deneyin.", code: "AI_CAPACITY_REACHED" });
     if ((await store.creditBalance(userId)) < creditCost) return response.status(402).json({ error: `Bu işlem için en az ${creditCost} kredi gerekiyor.`, code: "INSUFFICIENT_CREDITS" });
     if (input.item_object_key === input.context_object_key) return response.status(400).json({ error: "Ürün ve yerleştirme için iki farklı fotoğraf gönderin." });
     if (!(await store.ownsObject(input.item_object_key, userId))) return response.status(404).json({ error: "Ürün fotoğrafı bulunamadı." });
@@ -537,6 +541,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
       return response.status(503).json({ error: "AI açı üretimi için görsel sağlayıcısı yapılandırılmamış.", code: "IMAGE_PROVIDER_NOT_CONFIGURED" });
     }
     if (await dailyLimitReached(store, userId, config.AI_JOB_LIMIT_PER_DAY)) return response.status(429).json({ error: "Günlük yapay zekâ işlem sınırına ulaştınız.", code: "DAILY_AI_LIMIT" });
+    if (await globalDailyLimitReached(store, config.AI_GLOBAL_JOB_LIMIT_PER_DAY)) return response.status(503).json({ error: "Sistem geneli günlük AI kapasitesine ulaşıldı, lütfen daha sonra tekrar deneyin.", code: "AI_CAPACITY_REACHED" });
     if ((await store.creditBalance(userId)) < creditCost) return response.status(402).json({ error: `Bu işlem için en az ${creditCost} kredi gerekiyor.`, code: "INSUFFICIENT_CREDITS" });
     if (!(await store.ownsObject(input.object_key, userId))) return response.status(404).json({ error: "Görsel bulunamadı." });
     const referenceOwnership = await Promise.all(referenceObjectKeys.map((key) => store.ownsObject(key, userId)));
@@ -661,6 +666,21 @@ async function dailyLimitReached(store: Store, userId: string, limit: number) {
   const start = new Date();
   start.setUTCHours(0, 0, 0, 0);
   return (await store.countJobsSince(userId, start.toISOString())) >= limit;
+}
+
+/** AI_GLOBAL_JOB_LIMIT_PER_DAY tanımsızsa kapak devre dışıdır — mevcut deploy'larda davranış değişmez. */
+async function globalDailyLimitReached(store: Store, limit: number | undefined) {
+  if (limit === undefined) return false;
+  const start = new Date();
+  start.setUTCHours(0, 0, 0, 0);
+  return (await store.countAllJobsSince(start.toISOString())) >= limit;
+}
+
+async function globalDailyLimitExceededBy(store: Store, limit: number | undefined, additionalJobs: number) {
+  if (limit === undefined) return false;
+  const start = new Date();
+  start.setUTCHours(0, 0, 0, 0);
+  return (await store.countAllJobsSince(start.toISOString())) + additionalJobs > limit;
 }
 
 async function dailyLimitExceededBy(store: Store, userId: string, limit: number, additionalJobs: number) {

@@ -36,6 +36,8 @@ export interface Store {
   requestJobCancellation(jobId: string, userId: string): Promise<ImageJob | undefined>;
   refundJobCredit(jobId: string): Promise<boolean>;
   countJobsSince(userId: string, since: string): Promise<number>;
+  /** Tüm kullanıcılar toplamında, belirtilen zamandan beri oluşturulmuş iş sayısı — global bütçe kapağı için. */
+  countAllJobsSince(since: string): Promise<number>;
   /** Deletes object-ownership rows past their retention window and terminal jobs older than it. R2/local file bytes are not touched here — R2 lifecycle rules handle those. */
   purgeExpired(): Promise<{ objectsDeleted: number; jobsDeleted: number }>;
 }
@@ -253,6 +255,11 @@ export class MemoryStore implements Store {
   async countJobsSince(userId: string, since: string) {
     const start = new Date(since);
     return [...this.jobs.values()].filter((job) => job.userId === userId && new Date(job.createdAt) >= start).length;
+  }
+
+  async countAllJobsSince(since: string) {
+    const start = new Date(since);
+    return [...this.jobs.values()].filter((job) => new Date(job.createdAt) >= start).length;
   }
 
   async purgeExpired() {
@@ -616,6 +623,13 @@ export class PostgresStore implements Store {
   async countJobsSince(userId: string, since: string) {
     const rows = await this.sql<Array<{ count: string }>>`
       select count(*)::text as count from image_jobs where user_id = ${userId} and created_at >= ${since}
+    `;
+    return Number(rows[0]?.count ?? 0);
+  }
+
+  async countAllJobsSince(since: string) {
+    const rows = await this.sql<Array<{ count: string }>>`
+      select count(*)::text as count from image_jobs where created_at >= ${since}
     `;
     return Number(rows[0]?.count ?? 0);
   }

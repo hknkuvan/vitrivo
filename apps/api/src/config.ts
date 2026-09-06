@@ -45,6 +45,8 @@ const schema = z.object({
   GLOBAL_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(10).max(10000).default(120),
   AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(3).max(1000).default(10),
   AI_JOB_LIMIT_PER_DAY: z.coerce.number().int().min(1).max(10000).default(100),
+  /** Tüm kullanıcılar toplamında günlük AI iş kapağı. Tanımsızsa devre dışı — sağlayıcı maliyetini sınırlamak için Render'da ayarlanır. */
+  AI_GLOBAL_JOB_LIMIT_PER_DAY: z.coerce.number().int().positive().optional(),
   APPLE_BUNDLE_ID: z.string().min(3).default("com.hakankuvan.vitrivo"),
   APPLE_APP_ID: z.coerce.number().int().positive().default(6807395380)
 }).superRefine((value, context) => {
