@@ -3,7 +3,7 @@
 ## Proje
 - Repo: `C:\Users\Hakan KUVAN\Documents\ChatGPT\developer-ios` · GitHub `hknkuvan/vitrivo` / `main`
 - **Son commit: `43d19b0`** (Photoroom redesign: 5 ekran bitti, foundation + 5 ekran push'lu)
-- Canlı API: `https://vitrivo-api.onrender.com` · Render servis `srv-daal582d0e5s73de5f00`
+- Canlı API: `https://vitrivo-api-production.up.railway.app` (Railway Hobby, 2026-09-07'de Render'dan taşındı; `railway.json` config-as-code). Eski Render servisi `srv-daal582d0e5s73de5f00` — Railway URL'li build App Store'a çıkınca silinecek.
 - Expo: `@hakankuvan1/vitrivo` · EAS project `e9ca5e8b-2822-4992-bff0-84a261e0ef1f`
 - Bundle: `com.hakankuvan.vitrivo` · ASC app id `6807395380` · Team `PGF7YFS63A` (Individual)
 - Apple ID: `hakankuvan@hotmail.com` (EAS'te `hakankuvan148@gmail.com` önbellekte kalmıştı; build sırasında hotmail ile giriş yapıldı)
@@ -76,7 +76,7 @@ Sıradaki ekran işi: App.tsx'te ilgili `if (screen === ...)` bloğu + `ui.tsx` 
 ## Açık uçlar
 - `hakankuvan148@gmail.com` eski test kaydı DB'de duruyor, şifresi bilinmiyor. Supabase panelinden `app_users`'tan silinebilir (DB CLI/script erişimi bu ortamda engelli).
 - Google ile giriş 1.1'e ertelendi. Kurulum: Google Cloud projesi → OAuth consent (publish) → iOS + Web client ID → `eas.json` env + `GOOGLE_IOS_URL_SCHEME` + Render `GOOGLE_CLIENT_IDS` + yeni build.
-- Render env panel/CLI erişimi yok; env değişikliği kullanıcı elle yapıyor. `render.yaml` blueprint uygulanmıyor (servis manuel yönetiliyor).
+- Railway env panel/CLI erişimi yok; env değişikliği kullanıcı elle yapıyor (Service → Variables). `render.yaml` silindi.
 
 ## Güvenlik / dosya notları
 - Geçmişte sohbette API anahtarları paylaşıldı — koda/loga yazma, sadece Render env, mümkünse rotate et.

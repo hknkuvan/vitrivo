@@ -2,7 +2,7 @@
 
 Türk butik ve küçük e-ticaret satıcıları için ürün fotoğrafını hazır sahnelere yerleştiren ve Türkçe ilan açıklaması üreten iOS MVP'si.
 
-Üretim API adresi: `https://vitrivo-api.onrender.com`
+Üretim API adresi: `https://vitrivo-api-production.up.railway.app` (Railway; `main`'e push → otomatik deploy, ayarlar `railway.json`)
 
 ## Şu an çalışanlar
 

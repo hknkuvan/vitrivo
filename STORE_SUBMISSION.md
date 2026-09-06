@@ -24,7 +24,7 @@ npx eas-cli submit --platform ios --id 30d2525a-d35b-4c7d-8fba-6f01a9e16ce4 --no
 ```
 ASC API key EAS'te kayıtlı, ekstra giriş istemez. TestFlight'a düşünce §1'den devam et.
 
-**Backend deploy (Render):** `render.yaml`'da `autoDeploy: false` → Render panelinden `vitrivo-api` servisinde "Manual Deploy → Deploy latest commit" (`72ea07f`). Bu, `/privacy` sayfasındaki yeni AI sağlayıcı listesini canlıya alır. Apple review'dan ÖNCE yapılmalı.
+**Backend deploy (Railway):** `main`'e her push Railway'de otomatik deploy tetikler (`railway.json`, healthcheck `/health`). Eski TestFlight build'leri hâlâ `onrender.com`'a baktığı için Railway URL'li yeni build App Store'a çıkmadan Render servisini silme.
 
 ---
 
@@ -87,9 +87,9 @@ Görsel üretimi kredi ile çalışır. 10, 30 veya 100 kredilik paketler uygula
 
 Hesap oluşturmak için e-posta, Apple ile giriş veya Google ile giriş kullanabilirsin. Hesabını ve verilerini istediğin zaman uygulama içinden silebilirsin.
 ```
-- **Destek URL:** https://vitrivo-api.onrender.com/support
-- **Pazarlama URL (opsiyonel):** https://vitrivo-api.onrender.com
-- **Gizlilik Politikası URL:** https://vitrivo-api.onrender.com/privacy
+- **Destek URL:** https://vitrivo-api-production.up.railway.app/support
+- **Pazarlama URL (opsiyonel):** https://vitrivo-api-production.up.railway.app
+- **Gizlilik Politikası URL:** https://vitrivo-api-production.up.railway.app/privacy
 
 ### English (ikinci dil ekle)
 - **Subtitle:** AI product photography

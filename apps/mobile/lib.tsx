@@ -5,7 +5,7 @@ import { type ComponentProps } from 'react';
 import { Animated, Pressable, type ImageSourcePropType } from 'react-native';
 import { appLanguage, l } from './localization';
 
-export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'https://vitrivo-api.onrender.com';
+export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'https://vitrivo-api-production.up.railway.app';
 export const TOKEN_KEY = 'vitrivo.access-token';
 export const ACTIVE_JOB_KEY = 'vitrivo.active-job';
 export const AI_CONSENT_KEY = 'vitrivo.ai-consent-v1';

@@ -38,31 +38,6 @@ jobs:
       - run: npm run typecheck
       - run: npx expo-doctor
 
-  # main'e her push'ta, api + mobile job'ları geçtikten sonra otomatik çalışır.
-  # PR'larda çalışmaz. Gerekli repo secret'ı: RENDER_DEPLOY_HOOK_URL.
+  # API deploy'u Railway'in kendi GitHub entegrasyonu yapar (main'e push → build → /health).
+  # Railway servis ayarlarında "Wait for CI" açıksa deploy bu workflow yeşil olunca başlar.
   # TestFlight build'i bilinçli olarak otomatik DEĞİL — elle `eas build` ile alınır.
-  deploy-api:
-    name: Deploy API to Render
-    needs: [api, mobile]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Trigger Render deploy
-        run: |
-          if [ -z "${RENDER_DEPLOY_HOOK_URL}" ]; then
-            echo "::error::RENDER_DEPLOY_HOOK_URL secret tanımlı değil. Render -> vitrivo-api -> Settings -> Deploy Hook adresini repo secret olarak ekle."
-            exit 1
-          fi
-          echo "Render deploy tetikleniyor..."
-          curl -fsS -X POST "${RENDER_DEPLOY_HOOK_URL}"
-        env:
-          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
-      - name: Wait for /health to serve the new build
-        run: |
-          for i in $(seq 1 40); do
-            sleep 15
-            body="$(curl -fsS https://vitrivo-api.onrender.com/health || true)"
-            echo "$body"
-            echo "$body" | grep -q '"ok":true' && exit 0
-          done
-          echo "::warning::/health 10 dk icinde dogrulanamadi; Render panelinden kontrol et."
