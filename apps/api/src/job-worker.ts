@@ -3,9 +3,12 @@ import { parseVisualizationProcessingMode, type CompositionStrategy, type ImageJ
 import { IdentityValidationError, type ImageService } from "./services/image-service.js";
 import type { Store } from "./store.js";
 
+const PURGE_INTERVAL_MS = 6 * 60 * 60 * 1_000; // 6 saat — retention süresi günler mertebesinde, sık çalışmasına gerek yok.
+
 export class ImageJobWorker {
   private readonly workerId = randomUUID();
   private timer?: NodeJS.Timeout;
+  private purgeTimer?: NodeJS.Timeout;
   private running = false;
 
   constructor(private readonly store: Store, private readonly images: ImageService) {}
@@ -15,11 +18,27 @@ export class ImageJobWorker {
     this.timer = setInterval(() => void this.tick(), 1_000);
     this.timer.unref();
     void this.tick();
+    this.purgeTimer = setInterval(() => void this.purge(), PURGE_INTERVAL_MS);
+    this.purgeTimer.unref();
+    void this.purge();
   }
 
   stop() {
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
+    if (this.purgeTimer) clearInterval(this.purgeTimer);
+    this.purgeTimer = undefined;
+  }
+
+  private async purge() {
+    try {
+      const { objectsDeleted, jobsDeleted } = await this.store.purgeExpired();
+      if (objectsDeleted > 0 || jobsDeleted > 0) {
+        console.log(`Saklama temizliği: ${objectsDeleted} nesne, ${jobsDeleted} iş kaydı silindi.`);
+      }
+    } catch (error) {
+      console.error("Saklama temizliği hatası:", error);
+    }
   }
 
   wake() {

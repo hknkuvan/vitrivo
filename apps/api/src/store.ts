@@ -36,14 +36,18 @@ export interface Store {
   requestJobCancellation(jobId: string, userId: string): Promise<ImageJob | undefined>;
   refundJobCredit(jobId: string): Promise<boolean>;
   countJobsSince(userId: string, since: string): Promise<number>;
+  /** Deletes object-ownership rows past their retention window and terminal jobs older than it. R2/local file bytes are not touched here — R2 lifecycle rules handle those. */
+  purgeExpired(): Promise<{ objectsDeleted: number; jobsDeleted: number }>;
 }
 
 export class MemoryStore implements Store {
+  constructor(private readonly retentionDays = 30) {}
   private readonly users = new Map<string, User>();
   private readonly userIdsByEmail = new Map<string, string>();
   private readonly credits = new Map<string, number>();
   private readonly jobs = new Map<string, ImageJob>();
   private readonly objectOwners = new Map<string, string>();
+  private readonly objectExpiresAt = new Map<string, number>();
   private readonly sessions = new Map<string, AuthSession & { revokedAt?: string }>();
   private readonly passwordResetTokens = new Map<string, PasswordResetToken & { usedAt?: string }>();
   private readonly emailVerificationTokens = new Map<string, EmailVerificationToken & { usedAt?: string }>();
@@ -187,14 +191,20 @@ export class MemoryStore implements Store {
 
   async registerObject(objectKey: string, userId: string) {
     this.objectOwners.set(objectKey, userId);
+    this.objectExpiresAt.set(objectKey, Date.now() + this.retentionDays * 86_400_000);
   }
 
   async ownsObject(objectKey: string, userId: string) {
+    const expiresAt = this.objectExpiresAt.get(objectKey);
+    if (expiresAt !== undefined && expiresAt <= Date.now()) return false;
     return this.objectOwners.get(objectKey) === userId;
   }
 
   async listObjectsForUser(userId: string) {
-    return [...this.objectOwners.entries()].filter(([, owner]) => owner === userId).map(([key]) => key);
+    const now = Date.now();
+    return [...this.objectOwners.entries()]
+      .filter(([key, owner]) => owner === userId && (this.objectExpiresAt.get(key) ?? Infinity) > now)
+      .map(([key]) => key);
   }
 
   async saveJob(job: ImageJob) {
@@ -243,6 +253,27 @@ export class MemoryStore implements Store {
   async countJobsSince(userId: string, since: string) {
     const start = new Date(since);
     return [...this.jobs.values()].filter((job) => job.userId === userId && new Date(job.createdAt) >= start).length;
+  }
+
+  async purgeExpired() {
+    const now = Date.now();
+    let objectsDeleted = 0;
+    for (const [key, expiresAt] of this.objectExpiresAt) {
+      if (expiresAt > now) continue;
+      this.objectExpiresAt.delete(key);
+      this.objectOwners.delete(key);
+      objectsDeleted += 1;
+    }
+    const cutoff = now - this.retentionDays * 86_400_000;
+    const terminalStatuses = new Set(["completed", "failed", "cancelled"]);
+    let jobsDeleted = 0;
+    for (const [id, job] of this.jobs) {
+      if (terminalStatuses.has(job.status) && new Date(job.createdAt).getTime() < cutoff) {
+        this.jobs.delete(id);
+        jobsDeleted += 1;
+      }
+    }
+    return { objectsDeleted, jobsDeleted };
   }
 }
 
@@ -588,10 +619,23 @@ export class PostgresStore implements Store {
     `;
     return Number(rows[0]?.count ?? 0);
   }
+
+  async purgeExpired() {
+    const objects = await this.sql<Array<{ object_key: string }>>`
+      delete from image_objects where expires_at < now() returning object_key
+    `;
+    const jobs = await this.sql<Array<{ id: string }>>`
+      delete from image_jobs
+      where status in ('completed', 'failed', 'cancelled')
+        and created_at < now() - make_interval(days => ${this.retentionDays})
+      returning id
+    `;
+    return { objectsDeleted: objects.length, jobsDeleted: jobs.length };
+  }
 }
 
 export function createStore(config: AppConfig): Store {
-  if (!config.DATABASE_URL) return new MemoryStore();
+  if (!config.DATABASE_URL) return new MemoryStore(config.DATA_RETENTION_DAYS);
   return new PostgresStore(postgres(config.DATABASE_URL, { ssl: "require", prepare: false, max: 10 }), config.DATA_RETENTION_DAYS);
 }
 
