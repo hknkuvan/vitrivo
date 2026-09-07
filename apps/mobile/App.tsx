@@ -1,5 +1,4 @@
 import { Feather } from '@expo/vector-icons';
-import { BodoniModa_400Regular, BodoniModa_500Medium, BodoniModa_600SemiBold } from '@expo-google-fonts/bodoni-moda';
 import { HankenGrotesk_400Regular, HankenGrotesk_500Medium, HankenGrotesk_600SemiBold, HankenGrotesk_700Bold } from '@expo-google-fonts/hanken-grotesk';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as ImagePicker from 'expo-image-picker';
@@ -39,9 +38,6 @@ SplashScreen.setOptions({ duration: 300, fade: true });
 
 export default function App() {
   const [fontsLoaded, fontError] = useFonts({
-    BodoniModa_400Regular,
-    BodoniModa_500Medium,
-    BodoniModa_600SemiBold,
     HankenGrotesk_400Regular,
     HankenGrotesk_500Medium,
     HankenGrotesk_600SemiBold,

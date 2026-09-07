@@ -4,7 +4,7 @@ import { Feather } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useRef, useState, type ComponentProps, type PropsWithChildren, type ReactNode } from 'react';
 import {
-  AccessibilityInfo, ActivityIndicator, Animated, Easing, Image, type LayoutChangeEvent, PanResponder, Pressable, ScrollView, StyleSheet,
+  AccessibilityInfo, ActivityIndicator, Animated, Easing, Image, type LayoutChangeEvent, LayoutAnimation, PanResponder, Pressable, ScrollView, StyleSheet,
   Text, TextInput, View, type StyleProp, type TextStyle, type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -174,11 +174,39 @@ export function Card({ children, style, onPress }: PropsWithChildren<{ style?: S
 }
 
 // ---- Grouped list (iOS settings) -------------------------------
-export function SectionGroup({ header, children }: PropsWithChildren<{ header?: string }>) {
+export function SectionGroup({ header, children, collapsible = false, defaultCollapsed = true, count }: PropsWithChildren<{
+  header?: string; collapsible?: boolean; defaultCollapsed?: boolean; count?: number;
+}>) {
+  const [collapsed, setCollapsed] = useState(collapsible ? defaultCollapsed : false);
+  const open = !collapsible || !collapsed;
+  const toggle = () => {
+    LayoutAnimation.configureNext(LayoutAnimation.create(180, LayoutAnimation.Types.easeInEaseOut, LayoutAnimation.Properties.opacity));
+    setCollapsed((value) => !value);
+  };
+  if (!header) {
+    return (
+      <View style={{ marginBottom: space.xl }}>
+        <View style={{ borderRadius: radius.md, backgroundColor: palette.fill, overflow: 'hidden' }}>{children}</View>
+      </View>
+    );
+  }
   return (
     <View style={{ marginBottom: space.xl }}>
-      {header ? <T variant="caption" color={palette.inkMuted} style={{ marginBottom: space.sm, marginLeft: space.xs }}>{header.toUpperCase()}</T> : null}
-      <View style={{ borderRadius: radius.md, backgroundColor: palette.fill, overflow: 'hidden' }}>{children}</View>
+      {collapsible ? (
+        <Pressable onPress={toggle} accessibilityRole="button" style={{ flexDirection: 'row', alignItems: 'center', minHeight: 32, marginBottom: space.sm, marginLeft: space.xs, paddingRight: space.xs }}>
+          <T variant="caption" color={palette.inkMuted}>{header.toUpperCase()}</T>
+          {typeof count === 'number' && count > 0 ? (
+            <View style={{ marginLeft: space.xs, backgroundColor: palette.accentSoft, borderRadius: radius.pill, paddingHorizontal: 7, paddingVertical: 1 }}>
+              <T variant="caption" color={palette.accent}>{count}</T>
+            </View>
+          ) : null}
+          <View style={{ flex: 1 }} />
+          <Feather name={open ? 'chevron-up' : 'chevron-down'} size={16} color={palette.inkFaint} />
+        </Pressable>
+      ) : (
+        <T variant="caption" color={palette.inkMuted} style={{ marginBottom: space.sm, marginLeft: space.xs }}>{header.toUpperCase()}</T>
+      )}
+      {open ? <View style={{ borderRadius: radius.md, backgroundColor: palette.fill, overflow: 'hidden' }}>{children}</View> : null}
     </View>
   );
 }

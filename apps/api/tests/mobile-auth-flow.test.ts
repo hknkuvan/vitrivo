@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canCompareBeforeAfter, clampSliderHandle, resolveSignupOutcome } from "../../mobile/authFlow.js";
+import { accountDisplayName, canCompareBeforeAfter, clampSliderHandle, isPrivateRelayEmail, resolveSignupOutcome } from "../../mobile/authFlow.js";
 
 describe("mobil signup response sözleşmesi", () => {
   it("doğrulama kapalıyken access_token ile doğrudan oturum açar", () => {
@@ -34,6 +34,32 @@ describe("önce/sonra karşılaştırması uygunluğu", () => {
 
   it("kaynak ile sonuç aynıysa sahte karşılaştırma göstermez", () => {
     expect(canCompareBeforeAfter("https://cdn/x.jpg", "https://cdn/x.jpg")).toBe(false);
+  });
+});
+
+describe("Apple gizli e-posta gösterimi", () => {
+  it("privaterelay adresini gizli sayar (büyük/küçük harf ve boşluk farketmez)", () => {
+    expect(isPrivateRelayEmail("n56rv2p9xk@privaterelay.appleid.com")).toBe(true);
+    expect(isPrivateRelayEmail("  HAKAN@PRIVATERELAY.APPLEID.COM  ")).toBe(true);
+  });
+
+  it("normal e-postayı ve boş değeri gizli saymaz", () => {
+    expect(isPrivateRelayEmail("butik.moda@gmail.com")).toBe(false);
+    expect(isPrivateRelayEmail(undefined)).toBe(false);
+    expect(isPrivateRelayEmail("")).toBe(false);
+  });
+
+  it("gizli adreste yerel kısmı isim olarak göstermez, yedeği kullanır", () => {
+    expect(accountDisplayName("n56rv2p9xk@privaterelay.appleid.com", "Vitrivo Üyesi")).toBe("Vitrivo Üyesi");
+  });
+
+  it("normal e-postada @ öncesini görünen ad yapar", () => {
+    expect(accountDisplayName("butik.moda@gmail.com", "Vitrivo Üyesi")).toBe("butik.moda");
+  });
+
+  it("e-posta yoksa yedek adı döndürür", () => {
+    expect(accountDisplayName("", "Vitrivo Üyesi")).toBe("Vitrivo Üyesi");
+    expect(accountDisplayName(undefined, "Vitrivo Üyesi")).toBe("Vitrivo Üyesi");
   });
 });
 

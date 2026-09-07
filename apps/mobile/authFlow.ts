@@ -35,3 +35,25 @@ export function clampSliderHandle(x: number, width: number): number {
   if (!Number.isFinite(x) || width <= 0) return 0;
   return Math.max(0, Math.min(width, x));
 }
+
+const APPLE_PRIVATE_RELAY_DOMAIN = 'privaterelay.appleid.com';
+
+/**
+ * Apple "E-postamı Gizle" adresi mi? Örn. `n56rv2p9xk@privaterelay.appleid.com`.
+ * Bu adreslerin yerel kısmı rastgele üretilmiş bir dizedir.
+ */
+export function isPrivateRelayEmail(email: string | undefined | null): boolean {
+  return typeof email === 'string'
+    && email.trim().toLowerCase().endsWith(`@${APPLE_PRIVATE_RELAY_DOMAIN}`);
+}
+
+/**
+ * Hesap ekranında gösterilecek görünen ad. Apple gizli adresinde yerel kısım
+ * rastgele bir dizedir — onu isim gibi göstermek yerine verilen yedeği
+ * kullanırız. Normal e-postada `@` öncesini döndürür.
+ */
+export function accountDisplayName(email: string | undefined | null, fallback: string): string {
+  if (!email || isPrivateRelayEmail(email)) return fallback;
+  const local = email.split('@')[0]?.trim();
+  return local ? local : fallback;
+}

@@ -30,25 +30,28 @@ export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32, xxxl: 40 }
 
 export const radius = { sm: 8, md: 16, lg: 24, xl: 32, pill: 999 } as const;
 
+// Tek tipografi ailesi: Hanken Grotesk. Küçük boyutlarda yüksek okunurluk ve net
+// Türkçe diakritikleri (ğ, ş, İ, ı, ç). Eski "serif*" anahtarları geriye dönük
+// uyumluluk için duruyor; hepsi Hanken ağırlıklarına işaret eder.
 export const fonts = {
-  serifRegular: 'BodoniModa_400Regular',
-  serifMedium: 'BodoniModa_500Medium',
-  serifSemibold: 'BodoniModa_600SemiBold',
+  serifRegular: 'HankenGrotesk_500Medium',
+  serifMedium: 'HankenGrotesk_600SemiBold',
+  serifSemibold: 'HankenGrotesk_700Bold',
   sansRegular: 'HankenGrotesk_400Regular',
   sansMedium: 'HankenGrotesk_500Medium',
   sansSemibold: 'HankenGrotesk_600SemiBold',
   sansBold: 'HankenGrotesk_700Bold',
 } as const;
 
-// Stitch "Editorial Studio" tipografi ölçeği: Bodoni Moda + Hanken Grotesk.
+// Tipografi ölçeği — tek grotesk aile, telefon ekranı için ayarlı hiyerarşi.
 export const type = {
-  display: { fontFamily: fonts.serifSemibold, fontSize: 32, lineHeight: 38, letterSpacing: -0.32 },
-  title: { fontFamily: fonts.serifMedium, fontSize: 28, lineHeight: 34, letterSpacing: -0.28 },
-  headline: { fontFamily: fonts.serifSemibold, fontSize: 18, lineHeight: 24 },
-  body: { fontFamily: fonts.sansRegular, fontSize: 15, lineHeight: 21, letterSpacing: -0.08 },
-  callout: { fontFamily: fonts.sansSemibold, fontSize: 14, lineHeight: 18, letterSpacing: 0.28 },
+  display: { fontFamily: fonts.sansBold, fontSize: 30, lineHeight: 36, letterSpacing: -0.4 },
+  title: { fontFamily: fonts.sansBold, fontSize: 25, lineHeight: 31, letterSpacing: -0.3 },
+  headline: { fontFamily: fonts.sansSemibold, fontSize: 17, lineHeight: 23, letterSpacing: -0.2 },
+  body: { fontFamily: fonts.sansRegular, fontSize: 15, lineHeight: 22, letterSpacing: -0.1 },
+  callout: { fontFamily: fonts.sansSemibold, fontSize: 14, lineHeight: 18, letterSpacing: 0.1 },
   footnote: { fontFamily: fonts.sansRegular, fontSize: 13, lineHeight: 18 },
-  caption: { fontFamily: fonts.sansBold, fontSize: 11, lineHeight: 14, letterSpacing: 0.66 },
+  caption: { fontFamily: fonts.sansBold, fontSize: 11, lineHeight: 14, letterSpacing: 0.5 },
 } as const;
 
 // Tek yumuşak gölge — kart yükseltmesi için. Hairline VEYA shadow, ikisi bir arada değil.

@@ -22,6 +22,7 @@ import {
 import type {
   AuthMode, SocialProvider, CreditHistoryItem, GalleryJob,
 } from './lib';
+import { accountDisplayName, isPrivateRelayEmail } from './authFlow';
 
 // Resmî Google butonu native bir bileşendir. Expo Go'da native modül bulunmadığı
 // için require başarısız olabilir; o durumda buton gizlenir ve akış yalnızca
@@ -377,6 +378,11 @@ export function AccountScreen({ token, email, credits, busy, hasPassword, provid
   const [creditHistory, setCreditHistory] = useState<CreditHistoryItem[]>([]);
   const [deleteOpen, setDeleteOpen] = useState(false);
   useEffect(() => { void requestJSON<{ transactions: CreditHistoryItem[] }>('/api/credits/history', {}, token).then((data) => setCreditHistory(data.transactions)).catch(() => undefined); }, [token, credits]);
+  // Apple "E-postamı Gizle" adresinde @ öncesi rastgele bir dizedir — isim yerine
+  // düzgün bir etiket, e-posta satırında da ham relay adresi yerine açıklama gösterilir.
+  const memberFallback = l('Vitrivo Üyesi', 'Vitrivo Member');
+  const displayName = accountDisplayName(email, memberFallback);
+  const emailHidden = isPrivateRelayEmail(email);
   function confirmPasswordDelete() {
     Alert.alert(l('Hesabı kalıcı olarak sil', 'Permanently delete account'), l('Hesabınız ve ilişkili kayıtlarınız geri alınamayacak şekilde silinecek.', 'Your account and related records will be permanently deleted.'), [
       { text: l('Vazgeç', 'Cancel'), style: 'cancel' },
@@ -392,9 +398,13 @@ export function AccountScreen({ token, email, credits, busy, hasPassword, provid
   }
   return <Shell><View style={s.flex}><TopBar credits={credits} onCredits={onBuyCredits} /><ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: space.md, paddingBottom: 120 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
     <View style={{ alignItems: 'center', marginBottom: space.lg }}>
-      <View style={{ width: 82, height: 82, borderRadius: radius.pill, backgroundColor: palette.accentSoft, alignItems: 'center', justifyContent: 'center', borderWidth: 4, borderColor: palette.surface, ...shadow.card }}><T variant="title" color={palette.accent}>{email.trim()[0]?.toUpperCase() ?? 'V'}</T><View style={{ position: 'absolute', right: 0, bottom: 2, width: 24, height: 24, borderRadius: 12, backgroundColor: palette.accent, borderWidth: 3, borderColor: palette.surface, alignItems: 'center', justifyContent: 'center' }}><Feather name="check" size={11} color="#FFF" /></View></View>
+      <View style={{ width: 82, height: 82, borderRadius: radius.pill, backgroundColor: palette.accentSoft, alignItems: 'center', justifyContent: 'center', borderWidth: 4, borderColor: palette.surface, ...shadow.card }}><T variant="title" color={palette.accent}>{displayName.trim()[0]?.toUpperCase() ?? 'V'}</T><View style={{ position: 'absolute', right: 0, bottom: 2, width: 24, height: 24, borderRadius: 12, backgroundColor: palette.accent, borderWidth: 3, borderColor: palette.surface, alignItems: 'center', justifyContent: 'center' }}><Feather name="check" size={11} color="#FFF" /></View></View>
       <View style={{ marginTop: space.sm, backgroundColor: palette.accentSoft, borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 4 }}><T variant="caption" color={palette.accent}>{l('VITRIVO ATÖLYE ÜYESİ', 'VITRIVO ATELIER MEMBER')}</T></View>
-      <T variant="title" center style={{ marginTop: space.xs }}>{email.split('@')[0] || l('Vitrivo Üyesi', 'Vitrivo Member')}</T><T variant="footnote" color={palette.inkMuted} center>{email}</T>
+      <T variant="title" center style={{ marginTop: space.xs }}>{displayName}</T>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 }}>
+        {emailHidden ? <Feather name="shield" size={12} color={palette.inkMuted} /> : null}
+        <T variant="footnote" color={palette.inkMuted} center>{emailHidden ? l('E-postan Apple ile gizli', 'Email hidden with Apple') : email}</T>
+      </View>
     </View>
 
     <Card style={{ marginBottom: space.lg, backgroundColor: palette.surface, padding: space.lg }}>
@@ -412,10 +422,10 @@ export function AccountScreen({ token, email, credits, busy, hasPassword, provid
       <ListRow icon="info" label={l('Uygulama Sürümü', 'App Version')} value="1.0.0" last />
     </SectionGroup>
 
-    <SectionGroup header={l('Kredi hareketleri', 'Credit activity')}>
+    <SectionGroup header={l('Kredi hareketleri', 'Credit activity')} collapsible defaultCollapsed count={creditHistory.length}>
       {creditHistory.length === 0 ? (
         <ListRow icon="clock" label={l('Henüz hareket yok', 'No activity yet')} last />
-      ) : creditHistory.slice(0, 10).map((item, i, arr) => (
+      ) : creditHistory.slice(0, 20).map((item, i, arr) => (
         <ListRow key={item.id} icon={item.type === 'spend' ? 'minus-circle' : item.type === 'refund' ? 'rotate-ccw' : 'plus-circle'} label={item.type === 'spend' ? l(`${Math.abs(item.amount)} kredi kullanıldı`, `${Math.abs(item.amount)} credits used`) : item.type === 'refund' ? l(`${item.amount} kredi iade edildi`, `${item.amount} credits refunded`) : l(`${item.amount} kredi satın alındı`, `${item.amount} credits purchased`)} value={formatLocalDate(item.created_at)} last={i === arr.length - 1} />
       ))}
     </SectionGroup>
