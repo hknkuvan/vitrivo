@@ -8,6 +8,7 @@ import {
   Text, TextInput, View, type StyleProp, type TextStyle, type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { clampSliderHandle } from './authFlow';
 import { fonts, layout, palette, radius, shadow, space, type as typeScale } from './theme';
 
 type FeatherName = ComponentProps<typeof Feather>['name'];
@@ -334,8 +335,7 @@ export function BeforeAfterSlider({ beforeUri, afterUri, beforeLabel, afterLabel
   const handleRef = useRef(0);
   handleRef.current = handle;
 
-  const clamp = (value: number) => Math.max(0, Math.min(widthRef.current, value));
-  const move = (x: number) => { const next = clamp(x); handleRef.current = next; setHandle(next); };
+  const move = (x: number) => { const next = clampSliderHandle(x, widthRef.current); handleRef.current = next; setHandle(next); };
 
   const responder = useRef(
     PanResponder.create({

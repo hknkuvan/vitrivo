@@ -27,6 +27,7 @@ import {
   AuthScreen, AccountScreen, GalleryScreen, CreditStoreScreen, Processing, AiDisclosureScreen,
 } from './screens';
 import { AdvancedEditorScreen, BatchCatalogScreen, BrandKitScreen, CopyGeneratorScreen, ExportSizesScreen, GuidedCameraScreen } from './featureScreens';
+import { canCompareBeforeAfter, resolveSignupOutcome } from './authFlow';
 import type {
   Screen, SocialProvider, AuthProfile, PickedImage, QualityReport,
   PerspectivePoint, ProductRenderMode, AngleVariant, Scene, JobStatus, ActiveJob, ProductCategory,
@@ -187,11 +188,12 @@ function VitrivoApp() {
         const result = await requestJSON<SignupResponse>('/api/auth/signup', { method: 'POST', body: JSON.stringify({ email, password, accepted_terms: true, language: appLanguage }) });
         // Doğrulama kapalıyken backend hazır bir oturum döndürür — kullanıcıyı
         // gereksiz yere doğrulama ekranına göndermeden doğrudan içeri al.
-        if (result.access_token && !result.requires_email_verification) {
-          await completeAuthentication(result.access_token, (result.user?.email ?? email).toLowerCase());
+        const outcome = resolveSignupOutcome(result);
+        if (outcome.kind === 'session') {
+          await completeAuthentication(outcome.accessToken, (outcome.email ?? email).toLowerCase());
           return { requiresVerification: false };
         }
-        return { requiresVerification: true, verificationToken: result.verification_token };
+        return { requiresVerification: true, verificationToken: outcome.verificationToken };
       }
       const auth = await requestJSON<{ access_token: string }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
       await completeAuthentication(auth.access_token, email.toLowerCase());
@@ -1223,7 +1225,7 @@ function VitrivoApp() {
           // Gerçek kaynak fotoğraf yoksa (ör. galeriden açılan eski iş) veya
           // kaynak = sonuç ise sahte karşılaştırma gösterme; Compare sekmesini gizle.
           const beforeUri = image?.uri;
-          const canCompare = Boolean(beforeUri && beforeUri !== resultURL);
+          const canCompare = canCompareBeforeAfter(beforeUri, resultURL);
           const view = resultView === 'compare' && !canCompare ? 'after' : resultView;
           return (<>
             <View style={{ flexDirection: 'row', backgroundColor: palette.fill, borderRadius: radius.pill, padding: 4, marginBottom: space.md }}>{([{ id: 'compare', tr: 'Öncesi / Sonrası', en: 'Before / After' }, { id: 'after', tr: 'Tek Sahne', en: 'Final Scene' }, { id: 'variants', tr: '3 Sahne Sonucu', en: '3 Scene Results' }] as const).filter((item) => item.id !== 'compare' || canCompare).map((item) => <Pressable key={item.id} onPress={() => setResultView(item.id)} style={{ flex: 1, minHeight: 36, borderRadius: radius.pill, backgroundColor: view === item.id ? palette.surface : 'transparent', alignItems: 'center', justifyContent: 'center' }}><T variant="caption" color={view === item.id ? palette.accent : palette.inkMuted} center>{l(item.tr, item.en)}</T></Pressable>)}</View>
