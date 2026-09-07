@@ -33,7 +33,10 @@
       "autoIncrement": true,
       "env": {
         "EXPO_PUBLIC_API_URL": "https://vitrivo-api-production.up.railway.app",
-        "EXPO_PUBLIC_PASSWORD_RESET_ENABLED": "false"
+        "EXPO_PUBLIC_PASSWORD_RESET_ENABLED": "true",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "36275443480-7ffrr5fcr5859c431d8gkdro1bg59t6o.apps.googleusercontent.com",
+        "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID": "36275443480-n0mqqcvn6u5u88r2mgvtrdvb63l9a4ga.apps.googleusercontent.com",
+        "GOOGLE_IOS_URL_SCHEME": "com.googleusercontent.apps.36275443480-n0mqqcvn6u5u88r2mgvtrdvb63l9a4ga"
       }
     }
   },

@@ -48,6 +48,8 @@ export const SCREEN_DEPTH: Record<Screen, number> = { upload: 0, tools: 1, visua
 export type AuthMode = 'login' | 'signup' | 'verify' | 'forgot' | 'reset';
 export type SocialProvider = 'apple' | 'google';
 export type AuthProfile = { id: string; email: string; has_password: boolean; providers: SocialProvider[] };
+/** `/api/auth/signup` yanıtı. Doğrulama kapalıyken backend hazır bir oturum (`access_token`) döndürür. */
+export type SignupResponse = { user?: { id: string; email: string; created_at?: string }; requires_email_verification: boolean; access_token?: string; token_type?: string; verification_token?: string };
 export type PickedImage = { uri: string; fileName: string; mimeType: string; width: number; height: number };
 export type QualityIssue = { code: string; severity: 'warning' | 'critical'; message: string };
 export type QualityReport = { grade: 'good' | 'usable' | 'retake'; score: number; width: number; height: number; brightness: number; contrast: number; blurScore: number; enhanced: boolean; issues: QualityIssue[] };

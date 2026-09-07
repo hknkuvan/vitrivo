@@ -4,7 +4,7 @@ import * as Linking from 'expo-linking';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import type { Product, Purchase } from 'expo-iap';
-import { Component, useEffect, useRef, useState, type ComponentProps, type ErrorInfo, type PropsWithChildren, type ReactNode } from 'react';
+import { Component, useEffect, useRef, useState, type ComponentProps, type ComponentType, type ErrorInfo, type PropsWithChildren, type ReactNode } from 'react';
 import {
   ActivityIndicator, Alert, Animated, Easing, Image, KeyboardAvoidingView,
   Platform, Pressable, ScrollView, StyleSheet, Text, View,
@@ -16,12 +16,22 @@ import { s } from './legacyStyles';
 import { Shell, TopBar, BottomNav, showError } from './legacyUi';
 import { Button, Card, EmptyState, Field, ListRow, Option, PlanCard, ProgressBar, ScanLine, SectionGroup, T } from './ui';
 import {
-  API_URL, AI_PROVIDERS, PASSWORD_RESET_ENABLED, CREDIT_PRODUCT_IDS, CREDIT_AMOUNTS, ONBOARDING_STEPS, scenes,
+  API_URL, AI_PROVIDERS, PASSWORD_RESET_ENABLED, GOOGLE_SIGN_IN_ENABLED, CREDIT_PRODUCT_IDS, CREDIT_AMOUNTS, ONBOARDING_STEPS, scenes,
   requestJSON, requestSocialCredential,
 } from './lib';
 import type {
   AuthMode, SocialProvider, CreditHistoryItem, GalleryJob,
 } from './lib';
+
+// Resmî Google butonu native bir bileşendir. Expo Go'da native modül bulunmadığı
+// için require başarısız olabilir; o durumda buton gizlenir ve akış yalnızca
+// development/TestFlight build'de doğrulanır (bkz. AGENTS.md).
+let GoogleSigninButton: (ComponentType<Record<string, unknown>> & { Size: { Wide: number }; Color: { Light: number; Dark: number } }) | null = null;
+try {
+  GoogleSigninButton = require('@react-native-google-signin/google-signin').GoogleSigninButton;
+} catch {
+  GoogleSigninButton = null;
+}
 
 export function LaunchScreen({ onFinished }: { onFinished: () => void }) {
   const opacity = useRef(new Animated.Value(0)).current;
@@ -207,7 +217,7 @@ export function OnboardingScreen({ onComplete }: { onComplete: (answers: Record<
 export function AuthScreen({ busy, onClose, onAuthenticate, onSocialAuthenticate, onVerifyEmail }: {
   busy: boolean;
   onClose: () => void;
-  onAuthenticate: (mode: 'login' | 'signup', email: string, password: string) => Promise<{ verificationToken?: string } | undefined>;
+  onAuthenticate: (mode: 'login' | 'signup', email: string, password: string) => Promise<{ verificationToken?: string; requiresVerification?: boolean } | undefined>;
   onSocialAuthenticate: (provider: SocialProvider, identityToken: string, nonce?: string) => Promise<void>;
   onVerifyEmail: (token: string) => Promise<boolean>;
 }) {
@@ -242,7 +252,9 @@ export function AuthScreen({ busy, onClose, onAuthenticate, onSocialAuthenticate
     if (mode === 'signup') {
       if (password !== passwordAgain) return void Alert.alert(l('Şifreler eşleşmiyor', 'Passwords do not match'), l('İki şifre alanını aynı girin.', 'Enter the same password in both fields.'));
       const result = await onAuthenticate(mode, email.trim(), password);
-      if (result) { setVerificationToken(result.verificationToken ?? ''); setMode('verify'); }
+      // Doğrulama kapalıysa completeAuthentication zaten ekranı kapattı; yalnız
+      // e-posta doğrulaması gerektiğinde verify ekranına geç.
+      if (result?.requiresVerification) { setVerificationToken(result.verificationToken ?? ''); setMode('verify'); }
       return;
     }
     if (mode === 'verify') {
@@ -267,9 +279,11 @@ export function AuthScreen({ busy, onClose, onAuthenticate, onSocialAuthenticate
   async function signInWithProvider(provider: SocialProvider) {
     try {
       const credential = await requestSocialCredential(provider);
+      // Kullanıcı iptal ederse (Apple: exception; Google: undefined) sessizce dön.
       if (credential) await onSocialAuthenticate(provider, credential.identityToken, credential.nonce);
     } catch (error) {
-      if ((error as { code?: string }).code === 'ERR_REQUEST_CANCELED') return;
+      const code = (error as { code?: string }).code;
+      if (code === 'ERR_REQUEST_CANCELED' || code === 'SIGN_IN_CANCELLED' || code === '-5' || code === '12501') return;
       showError(error);
     }
   }
@@ -307,6 +321,9 @@ export function AuthScreen({ busy, onClose, onAuthenticate, onSocialAuthenticate
       {showProviderChooser ? <>
         <View style={{ gap: 12 }}>
           {appleAvailable && <View style={{ height: 58, borderRadius: 29, overflow: 'hidden', backgroundColor: '#F2F3F7' }}><AppleAuthentication.AppleAuthenticationButton buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE} buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE} cornerRadius={29} style={{ width: '100%', height: 58 }} onPress={() => void signInWithProvider('apple')} /></View>}
+          {GOOGLE_SIGN_IN_ENABLED && GoogleSigninButton && <View accessibilityRole="button" accessibilityLabel={l('Google ile devam et', 'Continue with Google')} style={{ height: 58, alignItems: 'center', justifyContent: 'center' }}>
+            <GoogleSigninButton size={GoogleSigninButton.Size.Wide} color={GoogleSigninButton.Color.Light} disabled={busy} style={{ width: '100%', height: 58 }} onPress={() => void signInWithProvider('google')} />
+          </View>}
           <Pressable accessibilityRole="button" onPress={() => setEmailOpen(true)} style={({ pressed }) => ({ height: 58, borderRadius: 29, backgroundColor: '#F2F3F7', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', opacity: pressed ? .78 : 1 })}>
             <Feather name="mail" size={25} color="#8D8D92" style={{ position: 'absolute', left: 24 }} />
             <Text style={{ color: '#111113', fontFamily: fonts.sansMedium, fontSize: 18 }}>{l('E-posta ile devam et', 'Continue with email')}</Text>

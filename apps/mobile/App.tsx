@@ -30,7 +30,7 @@ import { AdvancedEditorScreen, BatchCatalogScreen, BrandKitScreen, CopyGenerator
 import type {
   Screen, SocialProvider, AuthProfile, PickedImage, QualityReport,
   PerspectivePoint, ProductRenderMode, AngleVariant, Scene, JobStatus, ActiveJob, ProductCategory,
-  PackageKind, ScanReport, UploadedScanImage, VisualizationMode, VisualizationSubtype, GalleryJob, PhotoToolIntent,
+  PackageKind, ScanReport, UploadedScanImage, VisualizationMode, VisualizationSubtype, GalleryJob, PhotoToolIntent, SignupResponse,
 } from './lib';
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -185,8 +185,14 @@ function VitrivoApp() {
     setBusy(mode === 'signup' ? l('Hesabınız oluşturuluyor…', 'Creating your account…') : l('Giriş yapılıyor…', 'Signing in…'));
     try {
       if (mode === 'signup') {
-        const result = await requestJSON<{ verification_token?: string }>('/api/auth/signup', { method: 'POST', body: JSON.stringify({ email, password, accepted_terms: true, language: appLanguage }) });
-        return { verificationToken: result.verification_token };
+        const result = await requestJSON<SignupResponse>('/api/auth/signup', { method: 'POST', body: JSON.stringify({ email, password, accepted_terms: true, language: appLanguage }) });
+        // Doğrulama kapalıyken backend hazır bir oturum döndürür — kullanıcıyı
+        // gereksiz yere doğrulama ekranına göndermeden doğrudan içeri al.
+        if (result.access_token && !result.requires_email_verification) {
+          await completeAuthentication(result.access_token, (result.user?.email ?? email).toLowerCase());
+          return { requiresVerification: false };
+        }
+        return { requiresVerification: true, verificationToken: result.verification_token };
       }
       const auth = await requestJSON<{ access_token: string }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
       await completeAuthentication(auth.access_token, email.toLowerCase());
