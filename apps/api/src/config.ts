@@ -48,7 +48,7 @@ const schema = z.object({
   GLOBAL_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(10).max(10000).default(120),
   AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(3).max(1000).default(10),
   AI_JOB_LIMIT_PER_DAY: z.coerce.number().int().min(1).max(10000).default(100),
-  /** Tüm kullanıcılar toplamında günlük AI iş kapağı. Tanımsızsa devre dışı — sağlayıcı maliyetini sınırlamak için Render'da ayarlanır. */
+  /** Tüm kullanıcılar toplamında günlük AI iş kapağı. Tanımsızsa devre dışı — sağlayıcı maliyetini sınırlamak için Railway'de ayarlanır. */
   AI_GLOBAL_JOB_LIMIT_PER_DAY: z.coerce.number().int().positive().optional(),
   /** V05: iş sayısına ek, tüm sağlayıcılar toplamında gerçek günlük USD harcama kapağı. Hakan onayı: $5/gün (2026-09-06). */
   AI_DAILY_BUDGET_USD: z.coerce.number().positive().default(5),

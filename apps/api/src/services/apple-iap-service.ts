@@ -37,7 +37,7 @@ export class AppleIapService {
     environment: string;
   }> {
     if (!this.config.APPLE_APP_ID) {
-      throw new AppleIapError("Apple uygulama kimliği Render ortamına eklenmemiş.", "IAP_NOT_CONFIGURED", 503);
+      throw new AppleIapError("Apple uygulama kimliği sunucu ortamına eklenmemiş.", "IAP_NOT_CONFIGURED", 503);
     }
 
     const roots = await (this.rootCertificates ??= this.loadRootCertificates());
