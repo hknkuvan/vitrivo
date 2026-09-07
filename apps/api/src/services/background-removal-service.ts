@@ -3,7 +3,7 @@ import sharp from "sharp";
 import * as ort from "onnxruntime-node";
 import type { AppConfig } from "../config.js";
 
-export type BackgroundRemovalMode = "removebg" | "fal-birefnet" | "photoroom" | "local-ai" | "local-basic";
+export type BackgroundRemovalMode = "removebg" | "photoroom" | "local-ai" | "local-basic";
 
 /** V28: aynı kaynak+segmentasyon sürümü için doğrulanmış kesimi tekrar üretmemek üzere sürüm etiketi. */
 export const SEGMENTATION_VERSION = "removebg-product-v1";
@@ -34,11 +34,9 @@ export class BackgroundRemovalService {
     if (this.config.BACKGROUND_REMOVAL_MODE === "local-basic") return "local-basic";
     if (this.config.BACKGROUND_REMOVAL_MODE === "removebg") return "removebg";
     if (this.config.BACKGROUND_REMOVAL_MODE === "photoroom") return "photoroom";
-    if (this.config.BACKGROUND_REMOVAL_MODE === "fal-birefnet") return "fal-birefnet";
     if (this.config.BACKGROUND_REMOVAL_MODE === "local-ai") return "local-ai";
-    // V28: yüksek çözünürlüklü segmentasyon için tercih edilen sağlayıcı remove.bg'dir.
+    // V28/V30: yüksek çözünürlüklü segmentasyon için tek production rotası remove.bg'dir.
     if (this.config.REMOVE_BG_API_KEY) return "removebg";
-    if (this.config.FAL_KEY) return "fal-birefnet";
     return existsSync(this.config.LOCAL_BG_MODEL_PATH) ? "local-ai" : "local-basic";
   }
 
@@ -55,16 +53,15 @@ export class BackgroundRemovalService {
     if (preferredMode === "local-basic") return this.removeLocally(input);
     if (this.config.BACKGROUND_REMOVAL_MODE === "auto") {
       if (await this.hasSimpleBackground(input)) return this.removeLocally(input);
-      // V28: karmaşık fonda önce yüksek çözünürlüklü segmentasyon sağlayıcısı.
+      // V28/V30: karmaşık fonda tek production rotası remove.bg — yetki/kota/ağ
+      // hatasında removeWithRemoveBg açık 4xx/5xx atar, düşük kaliteli moda düşmez.
       if (this.config.REMOVE_BG_API_KEY) return this.removeWithRemoveBg(input, filename);
-      if (this.config.FAL_KEY) return this.removeWithFal(input);
       if (existsSync(this.config.LOCAL_BG_MODEL_PATH)) return this.removeWithLocalAi(input);
       return this.removeLocally(input);
     }
     const mode = this.activeMode();
     if (mode === "removebg") return this.removeWithRemoveBg(input, filename);
     if (mode === "photoroom") return this.removeWithPhotoRoom(input, filename);
-    if (mode === "fal-birefnet") return this.removeWithFal(input);
     if (mode === "local-ai") return this.removeWithLocalAi(input);
     return this.removeLocally(input);
   }
@@ -229,86 +226,6 @@ export class BackgroundRemovalService {
 
     await assertCutoutQuality(result);
     return { buffer: result, mode: "removebg" };
-  }
-
-  private async removeWithFal(input: Buffer): Promise<BackgroundRemovalResult> {
-    if (!this.config.FAL_KEY) {
-      throw new BackgroundRemovalError(
-        "BiRefNet modu seçili ancak FAL API anahtarı yapılandırılmamış.",
-        503,
-        "BACKGROUND_PROVIDER_NOT_CONFIGURED"
-      );
-    }
-
-    const normalized = await sharp(input)
-      .rotate()
-      .resize({ width: 2048, height: 2048, fit: "inside", withoutEnlargement: true })
-      .jpeg({ quality: 92, chromaSubsampling: "4:4:4" })
-      .toBuffer();
-    let response: Response;
-    try {
-      response = await this.fetchImpl("https://fal.run/fal-ai/birefnet/v2", {
-        method: "POST",
-        headers: {
-          Authorization: `Key ${this.config.FAL_KEY}`,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          image_url: `data:image/jpeg;base64,${normalized.toString("base64")}`,
-          model: "General Use (Light)",
-          operating_resolution: "1024x1024",
-          refine_foreground: true,
-          output_mask: false,
-          output_format: "png",
-          sync_mode: true
-        }),
-        signal: AbortSignal.timeout(90_000)
-      });
-    } catch (error) {
-      throw providerConnectionError(error, "BiRefNet");
-    }
-
-    if (!response.ok) throw await providerResponseError(response, "BiRefNet");
-    const payload = await response.json().catch(() => undefined) as { image?: { url?: string } } | undefined;
-    const outputUrl = payload?.image?.url;
-    if (!outputUrl) {
-      throw new BackgroundRemovalError("BiRefNet geçerli bir görsel döndürmedi.", 502, "INVALID_PROVIDER_OUTPUT");
-    }
-
-    let result: Buffer;
-    if (outputUrl.startsWith("data:image/")) {
-      const encoded = outputUrl.match(/^data:image\/[a-zA-Z0-9.+-]+;base64,(.+)$/)?.[1];
-      if (!encoded) throw new BackgroundRemovalError("BiRefNet görsel verisi okunamadı.", 502, "INVALID_PROVIDER_OUTPUT");
-      result = Buffer.from(encoded, "base64");
-    } else {
-      let parsedUrl: URL;
-      try {
-        parsedUrl = new URL(outputUrl);
-      } catch {
-        throw new BackgroundRemovalError("BiRefNet geçersiz bir görsel adresi döndürdü.", 502, "INVALID_PROVIDER_OUTPUT");
-      }
-      if (parsedUrl.protocol !== "https:") {
-        throw new BackgroundRemovalError("BiRefNet güvenli olmayan bir görsel adresi döndürdü.", 502, "INVALID_PROVIDER_OUTPUT");
-      }
-      let imageResponse: Response;
-      try {
-        imageResponse = await this.fetchImpl(parsedUrl, { signal: AbortSignal.timeout(30_000) });
-      } catch (error) {
-        throw providerConnectionError(error, "BiRefNet sonuç");
-      }
-      if (!imageResponse.ok) throw await providerResponseError(imageResponse, "BiRefNet sonuç");
-      const contentLength = Number(imageResponse.headers.get("content-length") ?? 0);
-      if (contentLength > 20 * 1024 * 1024) {
-        throw new BackgroundRemovalError("BiRefNet sonucu izin verilen boyutu aşıyor.", 502, "INVALID_PROVIDER_OUTPUT");
-      }
-      result = Buffer.from(await imageResponse.arrayBuffer());
-    }
-
-    const metadata = await sharp(result).metadata().catch(() => undefined);
-    if (!metadata?.width || !metadata.height || !metadata.hasAlpha) {
-      throw new BackgroundRemovalError("BiRefNet şeffaf bir görsel döndürmedi.", 502, "INVALID_PROVIDER_OUTPUT");
-    }
-    return { buffer: result, mode: "fal-birefnet" };
   }
 
   private async hasSimpleBackground(input: Buffer) {

@@ -36,7 +36,7 @@ export const ONBOARDING_STEPS: { key: string; question: string; options: string[
   },
 ];
 /** Görsellerin işlenmek üzere paylaşıldığı üçüncü taraf servisler (App Store 5.1.2(i) açıklaması). */
-export const AI_PROVIDERS = ['OpenAI', 'Microsoft Azure OpenAI', 'Black Forest Labs (FLUX)', 'remove.bg', 'fal.ai', 'Photoroom'] as const;
+export const AI_PROVIDERS = ['OpenAI', 'Microsoft Azure OpenAI', 'Black Forest Labs (FLUX)', 'remove.bg', 'Photoroom'] as const;
 export const API_HOST = API_URL.replace(/^https?:\/\//, '').split(':')[0];
 export const GOOGLE_SIGN_IN_ENABLED = Boolean(process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID && process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID);
 /** Resend domain doğrulanana kadar sunucu 503 döner; buton o zamana dek gizli. `EXPO_PUBLIC_PASSWORD_RESET_ENABLED=false` ile kapatılır. */

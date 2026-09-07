@@ -35,30 +35,6 @@ describe("BackgroundRemovalService", () => {
     expect((await sharp(result.buffer).metadata()).hasAlpha).toBe(true);
   });
 
-  it("BiRefNet v2 sonucunu güvenli bir şeffaf PNG olarak doğrular", async () => {
-    const transparentPng = await sharp({ create: { width: 32, height: 32, channels: 4, background: { r: 20, g: 40, b: 60, alpha: 0 } } }).png().toBuffer();
-    let requestBody: Record<string, unknown> | undefined;
-    const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
-      expect(String(url)).toBe("https://fal.run/fal-ai/birefnet/v2");
-      expect(new Headers(init?.headers).get("Authorization")).toBe("Key fal-test-key");
-      requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
-      return Response.json({ image: { url: `data:image/png;base64,${transparentPng.toString("base64")}` } });
-    }) as typeof fetch;
-    const service = new BackgroundRemovalService(
-      readConfig({ NODE_ENV: "test", BACKGROUND_REMOVAL_MODE: "fal-birefnet", FAL_KEY: "fal-test-key" }),
-      fakeFetch
-    );
-
-    const input = await sharp({ create: { width: 80, height: 60, channels: 3, background: "white" } }).jpeg().toBuffer();
-    const result = await service.remove(input, "product.jpg");
-
-    expect(result.mode).toBe("fal-birefnet");
-    expect(requestBody?.model).toBe("General Use (Light)");
-    expect(requestBody?.sync_mode).toBe(true);
-    expect(String(requestBody?.image_url)).toMatch(/^data:image\/jpeg;base64,/);
-    expect((await sharp(result.buffer).metadata()).hasAlpha).toBe(true);
-  });
-
   it("auto modunda düz fon için harici servise para harcamaz", async () => {
     const input = await sharp({ create: { width: 420, height: 420, channels: 4, background: "white" } })
       .composite([{ input: Buffer.from('<svg width="160" height="240"><rect width="160" height="240" fill="#111827"/></svg>'), left: 130, top: 90 }])
@@ -70,7 +46,7 @@ describe("BackgroundRemovalService", () => {
       throw new Error("Harici servis çağrılmamalıydı");
     }) as typeof fetch;
     const service = new BackgroundRemovalService(
-      readConfig({ NODE_ENV: "test", BACKGROUND_REMOVAL_MODE: "auto", FAL_KEY: "fal-test-key" }),
+      readConfig({ NODE_ENV: "test", BACKGROUND_REMOVAL_MODE: "auto", REMOVE_BG_API_KEY: "rb-test-key" }),
       fakeFetch
     );
 
@@ -80,25 +56,31 @@ describe("BackgroundRemovalService", () => {
     expect(externalCallCount).toBe(0);
   });
 
-  it("auto modunda karmaşık mağaza fotoğrafını basit dikdörtgen kesime göndermez", async () => {
+  it("V30: auto modunda karmaşık mağaza fotoğrafını remove.bg'ye yollar, yerel dikdörtgen kesime göndermez", async () => {
     const input = await sharp({ create: { width: 480, height: 720, channels: 3, background: "#d8c7ad" } })
       .composite([{ input: Buffer.from('<svg width="480" height="720"><rect width="480" height="180" fill="#202124"/><rect y="180" width="480" height="230" fill="#b7aa94"/><rect y="410" width="480" height="310" fill="#765136"/><circle cx="240" cy="330" r="135" fill="#f3eee3"/><rect x="150" y="430" width="180" height="210" rx="50" fill="#9b6b42"/></svg>') }])
       .jpeg()
       .toBuffer();
-    const transparentPng = await sharp({ create: { width: 32, height: 48, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).png().toBuffer();
+    const cutout = await sharp({ create: { width: 220, height: 220, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+      .composite([{ input: Buffer.from('<svg width="130" height="150"><rect width="130" height="150" rx="18" fill="#1565c0"/></svg>'), left: 45, top: 35 }])
+      .png()
+      .toBuffer();
+    let seenUrl = "";
     let externalCallCount = 0;
-    const fakeFetch = (async () => {
+    const fakeFetch = (async (url: string | URL | Request) => {
       externalCallCount += 1;
-      return Response.json({ image: { url: `data:image/png;base64,${transparentPng.toString("base64")}` } });
+      seenUrl = String(url);
+      return new Response(cutout, { status: 200, headers: { "content-type": "image/png" } });
     }) as typeof fetch;
     const service = new BackgroundRemovalService(
-      readConfig({ NODE_ENV: "test", BACKGROUND_REMOVAL_MODE: "auto", FAL_KEY: "fal-test-key" }),
+      readConfig({ NODE_ENV: "test", BACKGROUND_REMOVAL_MODE: "auto", REMOVE_BG_API_KEY: "rb-test-key" }),
       fakeFetch
     );
 
     const result = await service.remove(input, "store-photo.jpg");
 
-    expect(result.mode).toBe("fal-birefnet");
+    expect(result.mode).toBe("removebg");
+    expect(seenUrl).toBe("https://api.remove.bg/v1.0/removebg");
     expect(externalCallCount).toBe(1);
   });
 
@@ -109,7 +91,7 @@ describe("BackgroundRemovalService", () => {
       .toBuffer();
     let externalCallCount = 0;
     const service = new BackgroundRemovalService(
-      readConfig({ NODE_ENV: "test", BACKGROUND_REMOVAL_MODE: "fal-birefnet", FAL_KEY: "fal-test-key" }),
+      readConfig({ NODE_ENV: "test", BACKGROUND_REMOVAL_MODE: "removebg", REMOVE_BG_API_KEY: "rb-test-key" }),
       (async () => { externalCallCount += 1; throw new Error("Harici servis çağrılmamalıydı"); }) as typeof fetch
     );
 
