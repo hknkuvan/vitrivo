@@ -16,7 +16,7 @@ import { appLanguage, l } from './localization';
 import { fonts, layout, palette, radius, shadow, space } from './theme';
 import { C, s } from './legacyStyles';
 import { Shell, BottomNav, showError } from './legacyUi';
-import { Button, Card, Field, IconButton, ScreenHeader, T, ToolTile } from './ui';
+import { BeforeAfterSlider, Button, Card, Field, IconButton, ScreenHeader, T, ToolTile } from './ui';
 import {
   API_URL, API_HOST, TOKEN_KEY, ACTIVE_JOB_KEY, AI_CONSENT_KEY, ONBOARDING_KEY, GOOGLE_SIGN_IN_ENABLED, SCREEN_DEPTH,
   qualityIssueMessage, angleLabels, scanRoles, categories, visualizationOptions, CREDIT_PRODUCT_IDS, CREDIT_AMOUNTS, scenes,
@@ -83,7 +83,6 @@ function VitrivoApp() {
   const [resultLabels, setResultLabels] = useState<string[]>([]);
   const [resultObjectKey, setResultObjectKey] = useState<string>();
   const [resultKeysByUrl, setResultKeysByUrl] = useState<Record<string, string>>({});
-  const [showAfter, setShowAfter] = useState(true);
   const [resultView, setResultView] = useState<'compare' | 'after' | 'variants'>('compare');
   const [basicMode, setBasicMode] = useState(false);
   const [compositionMode, setCompositionMode] = useState<'hybrid' | 'openai' | 'local'>('local');
@@ -545,7 +544,7 @@ function VitrivoApp() {
         }
         setResultURLs(completedURLs); setResultLabels(packageLabels); setResultObjectKey(completedKeys[0]); setResultURL(completedURLs[0]); setCompositionMode('openai'); setResultKind('studio');
         setCredits((await requestJSON<{ balance: number }>('/api/credits', {}, token)).balance);
-        setShowAfter(true); setScreen('result'); setActiveJobId(undefined);
+        setScreen('result'); setActiveJobId(undefined);
         await SecureStore.deleteItemAsync(ACTIVE_JOB_KEY);
         return;
       }
@@ -570,7 +569,7 @@ function VitrivoApp() {
       await showCompletedJob(composed, token);
     } catch (error) {
       if (partialPackageURLs.length > 0) {
-        setResultURLs(partialPackageURLs); setResultURL(partialPackageURLs[0]); setResultObjectKey(undefined); setCompositionMode('openai'); setShowAfter(true); setScreen('result');
+        setResultURLs(partialPackageURLs); setResultURL(partialPackageURLs[0]); setResultObjectKey(undefined); setCompositionMode('openai'); setScreen('result');
         setCredits((await requestJSON<{ balance: number }>('/api/credits', {}, token).catch(() => ({ balance: credits }))).balance);
         Alert.alert(l('Paket kısmen hazırlandı', 'Pack partially completed'), l(`${partialPackageURLs.length} görsel hazır. Başarısız olan işlem için kredi iade edildi; hazır görselleri kaydedebilirsiniz.`, `${partialPackageURLs.length} images are ready. The failed job was refunded; you can save the completed images.`));
       } else {
@@ -609,7 +608,7 @@ function VitrivoApp() {
     setResultKind(caption ? 'visualization' : 'studio');
     setCompositionMode(job.processing_mode === 'openai' ? 'openai' : job.processing_mode === 'hybrid' ? 'hybrid' : 'local');
     setCredits((await requestJSON<{ balance: number }>('/api/credits', {}, authToken)).balance);
-    setShowAfter(true); setScreen('result'); setActiveJobId(undefined);
+    setScreen('result'); setActiveJobId(undefined);
     await SecureStore.deleteItemAsync(ACTIVE_JOB_KEY);
   }
 
@@ -623,7 +622,7 @@ function VitrivoApp() {
     setResultKind('removal');
     setCompositionMode('local'); setBasicMode(job.processing_mode === 'local-basic');
     setCredits((await requestJSON<{ balance: number }>('/api/credits', {}, authToken)).balance);
-    setShowAfter(true); setScreen('result'); setActiveJobId(undefined);
+    setScreen('result'); setActiveJobId(undefined);
     await SecureStore.deleteItemAsync(ACTIVE_JOB_KEY);
   }
 
@@ -724,7 +723,7 @@ function VitrivoApp() {
       setResultURLs((current) => [...current, url]);
       setResultLabels((current) => [...current, angleLabels[angle]]);
       if (job.result_object_key) setResultKeysByUrl((current) => ({ ...current, [url]: job.result_object_key! }));
-      setResultURL(url); setResultObjectKey(job.result_object_key); setShowAfter(true);
+      setResultURL(url); setResultObjectKey(job.result_object_key);
       setCredits((await requestJSON<{ balance: number }>('/api/credits', {}, token)).balance);
     } catch (error) { showError(error); } finally { setActiveJobId(undefined); setBusy(undefined); }
   }
@@ -806,7 +805,7 @@ function VitrivoApp() {
   if (!token && showAuth) return <ScreenTransition key="auth" direction={1}><AuthScreen busy={Boolean(busy)} onClose={() => setShowAuth(false)} onAuthenticate={authenticate} onSocialAuthenticate={authenticateSocial} onVerifyEmail={verifyEmail} /></ScreenTransition>;
   if (screen === 'processing') return <ScreenTransition key="processing" direction={1}><Processing step={step} message={busy} onCancel={activeJobId ? cancelActiveJob : undefined} onHome={() => setScreen('upload')} imageUri={image?.uri} /></ScreenTransition>;
   if (token && screen === 'credits') return <ScreenTransition key="credits" direction={transitionDirection}><CreditStoreScreen token={token} userId={authProfile.id} credits={credits} onBalance={setCredits} onBack={() => setScreen('account')} /></ScreenTransition>;
-  if (token && screen === 'gallery') return <ScreenTransition key="gallery" direction={transitionDirection}><GalleryScreen token={token} credits={credits} onStudio={() => setScreen('upload')} onTools={() => setScreen('tools')} onAccount={() => setScreen('account')} onBuyCredits={() => setScreen('credits')} onOpen={(job: GalleryJob) => { if (!job.final_url || !job.result_object_key) return; setImage(undefined); setResultURL(job.final_url); setResultURLs([job.final_url]); setResultLabels([l('Galeri', 'Gallery')]); setResultObjectKey(job.result_object_key); setResultKeysByUrl({ [job.final_url]: job.result_object_key }); setResultCaption(undefined); setResultQualityNotice(job.quality_notice); setResultKind(job.kind === 'remove_background' ? 'removal' : job.processing_mode?.startsWith('visualize:') ? 'visualization' : 'studio'); setShowAfter(true); setScreen('result'); }} /></ScreenTransition>;
+  if (token && screen === 'gallery') return <ScreenTransition key="gallery" direction={transitionDirection}><GalleryScreen token={token} credits={credits} onStudio={() => setScreen('upload')} onTools={() => setScreen('tools')} onAccount={() => setScreen('account')} onBuyCredits={() => setScreen('credits')} onOpen={(job: GalleryJob) => { if (!job.final_url || !job.result_object_key) return; setImage(undefined); setResultURL(job.final_url); setResultURLs([job.final_url]); setResultLabels([l('Galeri', 'Gallery')]); setResultObjectKey(job.result_object_key); setResultKeysByUrl({ [job.final_url]: job.result_object_key }); setResultCaption(undefined); setResultQualityNotice(job.quality_notice); setResultKind(job.kind === 'remove_background' ? 'removal' : job.processing_mode?.startsWith('visualize:') ? 'visualization' : 'studio'); setScreen('result'); }} /></ScreenTransition>;
   if (token && screen === 'account') return <ScreenTransition key="account" direction={transitionDirection}><AccountScreen token={token} email={userEmail} credits={credits} busy={Boolean(busy)} hasPassword={authProfile.has_password} providers={authProfile.providers} onStudio={() => setScreen('upload')} onTools={() => setScreen('tools')} onGallery={() => setScreen('gallery')} onBuyCredits={() => setScreen('credits')} onLogout={logout} onDelete={deleteAccount} onDeleteSocial={deleteSocialAccount} /></ScreenTransition>;
   if (token && screen === 'batch') return <ScreenTransition key="batch" direction={transitionDirection}><BatchCatalogScreen token={token} credits={credits} scenes={scenes} onBack={() => setScreen('tools')} onBuyCredits={() => setScreen('credits')} onQueued={(jobIds, balance) => { setCredits(balance); Alert.alert(l('Katalog sıraya alındı', 'Catalog queued'), l(`${jobIds.length} ürün işleniyor. Sonuçları Galeri'de takip edebilirsiniz.`, `${jobIds.length} products are processing. Track them in Gallery.`)); setScreen('gallery'); }} /></ScreenTransition>;
   if (token && screen === 'copy-generator') return <ScreenTransition key="copy-generator" direction={transitionDirection}><CopyGeneratorScreen token={token} onBack={() => setScreen('tools')} /></ScreenTransition>;
@@ -1220,17 +1219,23 @@ function VitrivoApp() {
         <IconButton icon="share-2" onPress={shareResult} accessibilityLabel={l('Paylaş', 'Share')} />
       </View>
       <ScrollView contentContainerStyle={{ paddingHorizontal: space.xl, paddingBottom: space.xl }} keyboardShouldPersistTaps="handled">
-        <View style={{ flexDirection: 'row', backgroundColor: palette.fill, borderRadius: radius.pill, padding: 4, marginBottom: space.md }}>{([{ id: 'compare', tr: 'Öncesi / Sonrası', en: 'Before / After' }, { id: 'after', tr: 'Tek Sahne', en: 'Final Scene' }, { id: 'variants', tr: '3 Sahne Sonucu', en: '3 Scene Results' }] as const).map((item) => <Pressable key={item.id} onPress={() => setResultView(item.id)} style={{ flex: 1, minHeight: 36, borderRadius: radius.pill, backgroundColor: resultView === item.id ? palette.surface : 'transparent', alignItems: 'center', justifyContent: 'center' }}><T variant="caption" color={resultView === item.id ? palette.accent : palette.inkMuted} center>{l(item.tr, item.en)}</T></Pressable>)}</View>
-        {resultView === 'compare' ? <View style={{ borderRadius: radius.lg, overflow: 'hidden', backgroundColor: palette.fill, aspectRatio: .92, flexDirection: 'row', ...shadow.card }}>
-          <Pressable onPress={() => setShowAfter(false)} style={{ flex: 1, overflow: 'hidden', backgroundColor: palette.fill }}><RevealImage uri={image?.uri ?? resultURL!} style={{ width: '100%', height: '100%' }} /><View style={{ position: 'absolute', left: 10, top: 10, backgroundColor: 'rgba(23,0,64,.72)', borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 5 }}><T variant="caption" color="#FFF">{l('ÖNCESİ', 'BEFORE')}</T></View></Pressable>
-          <Pressable onPress={() => setShowAfter(true)} style={{ flex: 1, overflow: 'hidden', backgroundColor: palette.fill }}><RevealImage uri={resultURL!} style={{ width: '100%', height: '100%' }} /><View style={{ position: 'absolute', right: 10, top: 10, backgroundColor: 'rgba(255,255,255,.92)', borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 5 }}><T variant="caption" color={palette.accent}>{l('SONRASI', 'AFTER')}</T></View></Pressable>
-          <View pointerEvents="none" style={{ position: 'absolute', left: '50%', top: 0, bottom: 0, width: 2, marginLeft: -1, backgroundColor: '#FFF' }}><View style={{ position: 'absolute', top: '50%', left: -18, marginTop: -18, width: 38, height: 38, borderRadius: 19, backgroundColor: '#FFF', alignItems: 'center', justifyContent: 'center', ...shadow.card }}><Feather name="chevrons-left" size={16} color={palette.accent} /></View></View>
-        </View> : <View style={{ borderRadius: radius.lg, overflow: 'hidden', backgroundColor: palette.fill, aspectRatio: .92, ...shadow.card }}><RevealImage uri={resultURL!} style={{ width: '100%', height: '100%' }} /><View style={{ position: 'absolute', left: 10, top: 10, backgroundColor: 'rgba(255,255,255,.92)', borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 5 }}><T variant="caption" color={palette.accent}>{resultView === 'variants' ? l('STÜDYO VARYASYONU', 'STUDIO VARIATION') : l('STÜDYO SONUCU', 'STUDIO RESULT')}</T></View></View>}
+        {(() => {
+          // Gerçek kaynak fotoğraf yoksa (ör. galeriden açılan eski iş) veya
+          // kaynak = sonuç ise sahte karşılaştırma gösterme; Compare sekmesini gizle.
+          const beforeUri = image?.uri;
+          const canCompare = Boolean(beforeUri && beforeUri !== resultURL);
+          const view = resultView === 'compare' && !canCompare ? 'after' : resultView;
+          return (<>
+            <View style={{ flexDirection: 'row', backgroundColor: palette.fill, borderRadius: radius.pill, padding: 4, marginBottom: space.md }}>{([{ id: 'compare', tr: 'Öncesi / Sonrası', en: 'Before / After' }, { id: 'after', tr: 'Tek Sahne', en: 'Final Scene' }, { id: 'variants', tr: '3 Sahne Sonucu', en: '3 Scene Results' }] as const).filter((item) => item.id !== 'compare' || canCompare).map((item) => <Pressable key={item.id} onPress={() => setResultView(item.id)} style={{ flex: 1, minHeight: 36, borderRadius: radius.pill, backgroundColor: view === item.id ? palette.surface : 'transparent', alignItems: 'center', justifyContent: 'center' }}><T variant="caption" color={view === item.id ? palette.accent : palette.inkMuted} center>{l(item.tr, item.en)}</T></Pressable>)}</View>
+            {view === 'compare' ? <BeforeAfterSlider beforeUri={beforeUri!} afterUri={resultURL!} beforeLabel={l('ÖNCE', 'BEFORE')} afterLabel={l('SONRA', 'AFTER')} /> : <View style={{ borderRadius: radius.lg, overflow: 'hidden', backgroundColor: palette.fill, aspectRatio: .92, ...shadow.card }}><RevealImage uri={resultURL!} style={{ width: '100%', height: '100%' }} /><View style={{ position: 'absolute', left: 10, top: 10, backgroundColor: 'rgba(255,255,255,.92)', borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 5 }}><T variant="caption" color={palette.accent}>{view === 'variants' ? l('STÜDYO VARYASYONU', 'STUDIO VARIATION') : l('STÜDYO SONUCU', 'STUDIO RESULT')}</T></View></View>}
+            {!canCompare && resultURLs.length <= 1 && <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.sm }}>{l('Bu kayıt için kaynak fotoğraf bulunmadığından önce/sonra karşılaştırması gösterilemiyor.', 'The source photo for this result isn’t available, so a before/after comparison can’t be shown.')}</T>}
+          </>);
+        })()}
 
         <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.md }}>{resultURLs.length > 1 ? l('3 satış görseli · aynı ana ürün referansı', '3 sales images · same hero product reference') : resultCaption ?? scene.title}</T>
         {resultQualityNotice ? <View style={{ marginTop: space.sm, alignSelf: 'flex-start', borderRadius: radius.pill, backgroundColor: palette.accentSoft, paddingHorizontal: space.sm, paddingVertical: 6 }}><T variant="caption" color={palette.accent}>{resultQualityNotice}</T></View> : null}
 
-        {resultURLs.length > 1 && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingVertical: space.md }}>{resultURLs.map((url) => <Pressable key={url} onPress={() => { setResultURL(url); setResultObjectKey(resultKeysByUrl[url]); setShowAfter(true); }} style={{ borderRadius: radius.sm, borderWidth: 2, borderColor: resultURL === url ? palette.accent : palette.hairline, overflow: 'hidden' }}><Image source={{ uri: url }} style={{ width: 72, height: 72 }} /></Pressable>)}</ScrollView>}
+        {resultURLs.length > 1 && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingVertical: space.md }}>{resultURLs.map((url) => <Pressable key={url} onPress={() => { setResultURL(url); setResultObjectKey(resultKeysByUrl[url]); }} style={{ borderRadius: radius.sm, borderWidth: 2, borderColor: resultURL === url ? palette.accent : palette.hairline, overflow: 'hidden' }}><Image source={{ uri: url }} style={{ width: 72, height: 72 }} /></Pressable>)}</ScrollView>}
 
         {basicMode && <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.md }}>{l('Temel silme modu kullanıldı. Düz fonlarda en iyi sonucu verir.', 'Basic removal mode was used. It works best with flat backgrounds.')}</T>}
 

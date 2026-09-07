@@ -4,7 +4,7 @@ import { Feather } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useRef, useState, type ComponentProps, type PropsWithChildren, type ReactNode } from 'react';
 import {
-  AccessibilityInfo, ActivityIndicator, Animated, Easing, type LayoutChangeEvent, Pressable, ScrollView, StyleSheet,
+  AccessibilityInfo, ActivityIndicator, Animated, Easing, Image, type LayoutChangeEvent, PanResponder, Pressable, ScrollView, StyleSheet,
   Text, TextInput, View, type StyleProp, type TextStyle, type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -315,6 +315,76 @@ export function ScanLine(_props: { height?: number }) {
         >
           {line}
         </Animated.View>
+      )}
+    </View>
+  );
+}
+
+// ---- Before / after slider -----------------------------
+// AFTER görsel tam alanı kaplayan alt katman; BEFORE görsel soldan tutacağa
+// kadar kırpılan üst katman. Tutacak sola → daha çok AFTER, sağa → daha çok
+// BEFORE. İki görsel de kapsayıcı boyutunda ve aynı resizeMode ile çizilir;
+// BEFORE fotoğrafı wrapper daralırken yeniden ölçeklenmez.
+export function BeforeAfterSlider({ beforeUri, afterUri, beforeLabel, afterLabel }: {
+  beforeUri: string; afterUri: string; beforeLabel: string; afterLabel: string;
+}) {
+  const [width, setWidth] = useState(0);
+  const [handle, setHandle] = useState(0);
+  const widthRef = useRef(0);
+  const handleRef = useRef(0);
+  handleRef.current = handle;
+
+  const clamp = (value: number) => Math.max(0, Math.min(widthRef.current, value));
+  const move = (x: number) => { const next = clamp(x); handleRef.current = next; setHandle(next); };
+
+  const responder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderGrant: (event) => move(event.nativeEvent.locationX),
+      onPanResponderMove: (event) => move(event.nativeEvent.locationX),
+    }),
+  ).current;
+
+  const onLayout = (event: LayoutChangeEvent) => {
+    const next = event.nativeEvent.layout.width;
+    widthRef.current = next;
+    setWidth(next);
+    if (handleRef.current === 0 || handleRef.current > next) move(next / 2);
+  };
+
+  const pct = width > 0 ? Math.round((handle / width) * 100) : 50;
+
+  return (
+    <View
+      onLayout={onLayout}
+      {...responder.panHandlers}
+      accessibilityRole="adjustable"
+      accessibilityLabel={`${beforeLabel} / ${afterLabel}`}
+      accessibilityValue={{ min: 0, max: 100, now: pct }}
+      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+      onAccessibilityAction={(event) => {
+        const step = widthRef.current / 10;
+        if (event.nativeEvent.actionName === 'increment') move(handleRef.current + step);
+        if (event.nativeEvent.actionName === 'decrement') move(handleRef.current - step);
+      }}
+      style={{ width: '100%', aspectRatio: 0.92, borderRadius: radius.lg, overflow: 'hidden', backgroundColor: palette.fill, ...shadow.card }}
+    >
+      {width > 0 && (
+        <>
+          <Image source={{ uri: afterUri }} style={{ position: 'absolute', width, height: '100%' }} resizeMode="cover" />
+          <View style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: handle, overflow: 'hidden' }}>
+            <Image source={{ uri: beforeUri }} style={{ width, height: '100%' }} resizeMode="cover" />
+          </View>
+          <View style={{ position: 'absolute', left: 10, top: 10, backgroundColor: 'rgba(23,0,64,.72)', borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 5 }}><Text style={[typeScale.caption, { color: '#FFF' }]}>{beforeLabel}</Text></View>
+          <View style={{ position: 'absolute', right: 10, top: 10, backgroundColor: 'rgba(255,255,255,.92)', borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 5 }}><Text style={[typeScale.caption, { color: palette.accent }]}>{afterLabel}</Text></View>
+          <View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: handle, width: 2, marginLeft: -1, backgroundColor: '#FFF' }}>
+            <View style={{ position: 'absolute', top: '50%', left: -21, marginTop: -21, width: 42, height: 42, borderRadius: 21, backgroundColor: '#FFF', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', ...shadow.card }}>
+              <Feather name="chevron-left" size={15} color={palette.accent} />
+              <Feather name="chevron-right" size={15} color={palette.accent} />
+            </View>
+          </View>
+        </>
       )}
     </View>
   );
