@@ -15,6 +15,18 @@ Codex ve Claude'un ortak çalışma panosu. **Codex plan yazar, Claude kod yazar
 
 ## Backlog
 
+### 2026-09-07 — Giriş ekranı sosyal buton biçimi
+
+- **V29 — Google ile devam et butonunu Apple butonuyla aynı kapsül geometriye getir** (Claude, mobil UI).
+  - **Ne:** `apps/mobile/screens.tsx` içindeki resmî `GoogleSigninButton` kare/dikdörtgen görünmemeli. Google butonunu kırpmayı destekleyen bir dış kapsayıcıyla (`overflow: hidden`) sarmala ve Apple ile devam et butonuyla aynı görünür genişlik, 58 pt yükseklik, köşe yarıçapı, yatay hizalama ve dikey boşlukları kullan. Resmî çok renkli Google “G” işareti, doğru “Google ile devam et / Continue with Google” metni ve mevcut OAuth davranışı korunmalı; buton sıkışmamalı, ayrı bir kare kutu veya taşan beyaz köşe görünmemeli. Google marka kurallarını bozacak logo yeniden çizimi/renk değişimi yapma.
+  - **Neden:** Build #28 gerçek cihaz ekranında Google seçeneği kare köşeli görünürken Apple seçeneği kapsül biçimli; aynı sosyal giriş grubunda tutarsız ve amatör bir görünüm oluşturuyor.
+  - **Kabul:** iPhone/TestFlight ekran görüntüsünde Google ve Apple butonlarının dış sınırları piksel seviyesinde aynı genişlik, yükseklik ve köşe yarıçapına sahip; Google butonunun dört köşesinde kare arka plan/taşma yok. TR ve EN metinleri tek satır ve ortalı, logo solda doğru oranla görünür, loading/disabled durumları çalışır, VoiceOver etiketi korunur. Expo Go'da native modül yokken mevcut gizleme/fallback davranışı bozulmaz; mobil typecheck ve auth-flow testleri yeşil olur. Hakan açıkça istemeden EAS/TestFlight build alınmaz.
+
+- **V30 — Fal.ai desteğini ve kullanıcıya gösterilen tüm Fal referanslarını tamamen kaldır** (Claude, backend + legal).
+  - **Ne:** Hakan'ın “Fal kullanmayalım” kararını eksiksiz uygula. `FAL_KEY` yapılandırmasını, `fal-birefnet` enum/route ve sağlayıcı implementasyonunu, `https://fal.run/...` çağrısını, Fal'a özel test fixture/testlerini, `.env.example`/deployment değişkenlerini ve güncel gizlilik/AI rıza metinlerindeki `fal.ai` ifadesini kaldır. Geçmiş commit ve migration kayıtlarına dokunma. Arka plan kaldırmada yalnız remove.bg production rotası kalsın; remove.bg yok/kota dolu/başarısız olduğunda karmaşık fotoğraf sessizce Fal veya düşük kaliteli yerel moda düşmesin, açık ve kullanıcıya anlaşılır hata dönsün.
+  - **Neden:** Repoda Fal hâlâ çalıştırılabilir bir fallback olarak mevcut; buna rağmen ürün kararı Fal kullanılmaması yönünde. Kullanılmayan sağlayıcıyı config ve yasal metinde tutmak güvenlik yüzeyini büyütüyor ve App Store veri paylaşımı beyanını gereksiz yere karmaşıklaştırıyor.
+  - **Kabul:** `rg -i "fal\\.ai|fal_key|fal-birefnet|fal\\.run" apps/api apps/mobile` güncel runtime, config, test ve legal dosyalarında sonuç döndürmez. `BACKGROUND_REMOVAL_MODE=auto` karmaşık fonda remove.bg kullanır; anahtar/yetki/kota/ağ hatasında düşük kaliteli fallback üretmeden belirlenmiş 4xx/5xx hata kodu verir. Background-removal testleri yeni sözleşmeyi doğrular; tüm API testleri ve typecheck yeşil olur. Railway'de eski `FAL_KEY` varsa Hakan'a panelden silme adımı açıkça bildirilir; Claude panel değişikliği yapmaz. Hakan açıkça istemeden deploy veya TestFlight build alınmaz.
+
 ### 2026-09-06 — Hakan kararı: mod bazlı sağlayıcı rotası (son karar)
 
 - **V26 — Sağlayıcı seçimini tek global modelden çıkarıp mod bazlı, testli router'a bağla** (Claude; V03/V05/V13–V15/V19 ile birlikte).
