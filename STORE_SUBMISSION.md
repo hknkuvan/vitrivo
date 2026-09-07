@@ -8,7 +8,7 @@ Apple app id: `6807395380` · Bundle: `com.hakankuvan.vitrivo` · Team: `PGF7YFS
 ## 0. 2026-09-03 uyumluluk düzeltmeleri (kod tarafı — yeni build şart)
 
 - **Üçüncü taraf AI rıza ekranı** (Guideline 5.1.2(i), Kasım 2025 zorunlu): ilk fotoğraf akışından önce `AiDisclosureScreen` gösteriliyor; sağlayıcıları adıyla belirtiyor (OpenAI, Microsoft Azure OpenAI, Black Forest Labs, remove.bg, fal.ai, Photoroom) ve açık onay alıyor. Onay `SecureStore`'da saklanıyor.
-- **Gizlilik Politikası** artık bu sağlayıcıları açıkça sayıyor (`/privacy` — Render deploy'u ile canlıya çıkar).
+- **Gizlilik Politikası** artık bu sağlayıcıları açıkça sayıyor (`/privacy` — Railway deploy'u ile canlıya çıkar).
 - **Hesap silme** (5.1.1(v)): depolama silme hatası artık hesap silmeyi bloke etmiyor (`Promise.allSettled`).
 - **Tasarım:** kalıcı çerçeve (TopBar/BottomNav/Launch) beyaz + `#5B4BFF` tasarım sistemine taşındı; özel font yüklemesi kaldırıldı (daha hızlı açılış).
 
@@ -157,7 +157,7 @@ Review notes hazır. Ürünler "Ready to Submit" olunca sürümle birlikte revie
   - Demo hesabı: uygulamadan bir e-posta ile kayıt ol (örn. `review@vitrivo.app`), sonra krediyi yükle:
     ```
     cd apps/api
-    DATABASE_URL="<Render'daki DATABASE_URL>" npx tsx scripts/grant-credits.ts review@vitrivo.app 50
+    DATABASE_URL="<Railway'deki DATABASE_URL>" npx tsx scripts/grant-credits.ts review@vitrivo.app 50
     ```
   - Not: "Credits were granted to the review account manually; in-app purchases can also be tested via the sandbox."
 - **Review Notes'a ekle (AI açıklaması için):**

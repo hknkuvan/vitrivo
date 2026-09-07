@@ -74,16 +74,16 @@ Anahtarları mobil uygulamanın içine, sohbete veya Git'e koymayın.
 
 ## Üyelik ve sosyal giriş ayarları
 
-E-posta doğrulama ve şifre sıfırlama için Render'da `RESEND_API_KEY` ile doğrulanmış bir
+E-posta doğrulama ve şifre sıfırlama için Railway'da `RESEND_API_KEY` ile doğrulanmış bir
 `PASSWORD_RESET_FROM_EMAIL` tanımlanır. Uygulama bağlantıları varsayılan olarak
 `vitrivo://verify-email` ve `vitrivo://reset-password` şemalarını kullanır. Bir alan adı ve
 Apple Associated Domains dosyası yayınlandıktan sonra `APP_UNIVERSAL_LINK` HTTPS adresiyle değiştirilebilir.
 
 Apple için App Store Connect/Developer portalında `com.hakankuvan.vitrivo` App ID'sinde
-Sign in with Apple yeteneği açılır ve Render'daki `APPLE_CLIENT_ID` aynı bundle ID olur.
+Sign in with Apple yeteneği açılır ve Railway'daki `APPLE_CLIENT_ID` aynı bundle ID olur.
 
 Google Cloud Console'da bir Web OAuth istemcisi ile bir iOS OAuth istemcisi oluşturulur.
-Render `GOOGLE_CLIENT_IDS` alanına iki Client ID virgülle ayrılarak, `apps/mobile/.env`
+Railway `GOOGLE_CLIENT_IDS` alanına iki Client ID virgülle ayrılarak, `apps/mobile/.env`
 dosyasına `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`, `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` ve ters
 çevrilmiş `GOOGLE_IOS_URL_SCHEME` yazılır. Google native modülü Expo Go'da bulunmadığı için
 bu akış EAS development build veya TestFlight build'iyle denenmelidir. Gizli anahtar gerekmez;
