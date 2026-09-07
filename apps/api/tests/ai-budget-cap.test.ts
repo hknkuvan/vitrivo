@@ -6,7 +6,7 @@ import type { ImageJob } from "../src/domain.js";
 import { ImageJobWorker } from "../src/job-worker.js";
 import { BudgetGuard, ImageService } from "../src/services/image-service.js";
 import type { ObjectStorage } from "../src/services/object-storage.js";
-import { estimateBflCostUsd } from "../src/services/pricing.js";
+import { GPT_IMAGE_2_ESTIMATED_USD, estimateOpenAiCostUsd } from "../src/services/pricing.js";
 import type { ProductIdentityAnalyzer, ProductIdentityComparison } from "../src/services/product-identity-service.js";
 import { SceneGenerationService } from "../src/services/scene-generation-service.js";
 import { MemoryStore } from "../src/store.js";
@@ -30,10 +30,12 @@ function sleep(ms: number) {
 }
 
 describe("pricing.ts — sürümlü fiyat tablosu", () => {
-  it("Klein 9B referans başına ek maliyeti PLAN.md tablosuyla eşleşir", () => {
-    expect(estimateBflCostUsd("flux-2-klein-9b", 1)).toBeCloseTo(0.017, 5);
-    expect(estimateBflCostUsd("flux-2-klein-9b", 2)).toBeCloseTo(0.019, 5);
-    expect(estimateBflCostUsd("flux-2-klein-9b", 3)).toBeCloseTo(0.021, 5);
+  it("V31: üretken görsel için gpt-image-2 sabit üst-sınır tahmini kullanılır", () => {
+    expect(GPT_IMAGE_2_ESTIMATED_USD).toBeCloseTo(0.06, 5);
+  });
+  it("metin üretimi için OpenAI token tahmini hesaplanır", () => {
+    expect(estimateOpenAiCostUsd(1_000_000, 0)).toBeCloseTo(0.4, 5);
+    expect(estimateOpenAiCostUsd(0, 1_000_000)).toBeCloseTo(1.6, 5);
   });
 });
 

@@ -174,7 +174,8 @@ export class ImageJobWorker {
       const strategy: CompositionStrategy = professional ? "perspective" : "hybrid";
       const modeParts = job.processingMode?.split(":") ?? [];
       const category = professional ? modeParts[1] ?? "auto" : "auto";
-      const quality: OpenAiQuality = professional && modeParts[2] === "high" ? "high" : "medium";
+      // V31: kalite tek değer. Eski `perspective:<cat>:high` iş kayıtları da medium işlenir.
+      const quality: OpenAiQuality = "medium";
       const result = professional
         ? await this.images.composeProfessional(compositionObjectKey, job.sceneId, job.userId, job.referenceObjectKeys ?? [], category, job.id, quality)
         : await this.images.compose(compositionObjectKey, job.sceneId, job.userId, strategy, job.referenceObjectKeys ?? [], job.id);

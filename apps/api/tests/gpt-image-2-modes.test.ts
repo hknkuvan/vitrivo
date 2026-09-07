@@ -93,7 +93,7 @@ describe("Kimliği Koru + Profesyonel Yeniden Çekim — zorunlu gpt-image-2", (
     expect((result as { quality: string }).quality).toBe("medium");
   });
 
-  it("Profesyonel Yeniden Çekim: premium_quality → high kalite gpt-image-2'ye gönderilir", async () => {
+  it("V31: eski istemciden gelen quality=high yok sayılır, gpt-image-2'ye yine medium gönderilir", async () => {
     const source = await sharp({ create: { width: 500, height: 500, channels: 4, background: "#cc5533" } }).png().toBuffer();
     const generated = await sharp({ create: { width: 1024, height: 1024, channels: 3, background: "#eeeeee" } }).png().toBuffer();
     const storage = new MemoryStorage(); storage.objects.set("shoe.png", source);
@@ -108,12 +108,13 @@ describe("Kimliği Koru + Profesyonel Yeniden Çekim — zorunlu gpt-image-2", (
       assess: async () => ({ route: "generative", productKind: "shoe", transparentOrGlass: false, criticalTextOrLogo: false, reasons: [] }),
       compare: async () => passed
     };
-    const config = readConfig({ NODE_ENV: "test", IMAGE_AI_PROVIDER: "openai", OPENAI_API_KEY: "test-key" });
+    const config = readConfig({ NODE_ENV: "test", OPENAI_API_KEY: "test-key" });
     const service = new ImageService(config, undefined, new SceneGenerationService(config, fakeFetch), storage, analyzer);
 
-    await service.composeProfessional("shoe.png", "white_studio", "user", [], "fashion", undefined, "high");
+    // 7. argüman ("high") eski istemci sözleşmesi — router değişmemeli.
+    await service.composeProfessional("shoe.png", "white_studio", "user", [], "fashion", undefined, "high" as never);
 
-    expect(sentQuality).toBe("high");
+    expect(sentQuality).toBe("medium");
   });
 
   it("Profesyonel Yeniden Çekim: tek referansta kontrollü perspektif düzeltmesi yapılır, görünmeyen yüzler serbest bırakılmaz", async () => {

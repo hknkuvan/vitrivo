@@ -1,13 +1,16 @@
 import type { AppConfig } from "../config.js";
 import type { VisualizationMode } from "../domain.js";
-import { estimateBflCostUsd, GPT_IMAGE_2_ESTIMATED_USD } from "./pricing.js";
+import { GPT_IMAGE_2_ESTIMATED_USD } from "./pricing.js";
 
 /**
- * V26: tek global `BFL_IMAGE_MODEL` yerine mod bazlı, sunucu tarafında sabit sağlayıcı/model
- * tablosu. İstek gövdesi model seçimini değiştiremez; her iş bu tablonun sürümünü metadata'da
- * saklar. Premium rotalar sağlayıcı yoksa açık 503 döner — asla sessiz fallback yapmaz.
+ * V26/V31: mod bazlı, sunucu tarafında sabit sağlayıcı/model tablosu. İstek gövdesi model
+ * seçimini değiştiremez; her iş bu tablonun sürümünü metadata'da saklar.
+ *
+ * V31 kararı: arka plan kaldırma dışındaki BÜTÜN üretken modlar tek motorda birleşti —
+ * OpenAI `gpt-image-2`, production'da sabit `quality=medium`. FLUX/BFL ve Azure MAI
+ * rotaları kaldırıldı; premium rotalar sağlayıcı yoksa açık 503 döner, sessiz fallback yok.
  */
-export const ROUTE_TABLE_VERSION = "2026-09-06-r1";
+export const ROUTE_TABLE_VERSION = "2026-09-07-r1";
 
 export type RouteKey =
   | "background_remove"
@@ -20,7 +23,7 @@ export type RouteKey =
   | "angle_variant_supported"
   | "standard_scene";
 
-export type RouteProvider = "removebg" | "openai" | "bfl" | "local";
+export type RouteProvider = "removebg" | "openai" | "local";
 
 export type ResolvedRoute = {
   key: RouteKey;
@@ -30,16 +33,18 @@ export type ResolvedRoute = {
   beta: boolean;
 };
 
+const GENERATIVE = { provider: "openai", model: "gpt-image-2" } as const;
+
 const TABLE: Record<RouteKey, Omit<ResolvedRoute, "key">> = {
   background_remove: { provider: "removebg", model: "removebg-product", beta: false },
-  identity_lock: { provider: "openai", model: "gpt-image-2", beta: false },
-  professional_reshoot: { provider: "openai", model: "gpt-image-2", beta: false },
-  clothing_try_on: { provider: "openai", model: "gpt-image-2", beta: true },
-  placement_jewelry: { provider: "bfl", model: "flux-2-pro", beta: false },
-  placement_home: { provider: "bfl", model: "flux-2-pro", beta: false },
-  placement_vehicle: { provider: "bfl", model: "flux-2-pro", beta: false },
-  angle_variant_supported: { provider: "bfl", model: "flux-2-pro", beta: false },
-  standard_scene: { provider: "bfl", model: "flux-2-klein-9b", beta: false }
+  identity_lock: { ...GENERATIVE, beta: false },
+  professional_reshoot: { ...GENERATIVE, beta: false },
+  clothing_try_on: { ...GENERATIVE, beta: true },
+  placement_jewelry: { ...GENERATIVE, beta: false },
+  placement_home: { ...GENERATIVE, beta: false },
+  placement_vehicle: { ...GENERATIVE, beta: false },
+  angle_variant_supported: { ...GENERATIVE, beta: false },
+  standard_scene: { ...GENERATIVE, beta: false }
 };
 
 export function resolveRoute(key: RouteKey): ResolvedRoute {
@@ -66,16 +71,13 @@ export function routeProviderConfigured(route: ResolvedRoute, config: AppConfig)
       return Boolean(config.REMOVE_BG_API_KEY);
     case "openai":
       return Boolean(config.OPENAI_API_KEY);
-    case "bfl":
-      return Boolean(config.BFL_API_KEY);
     case "local":
       return true;
   }
 }
 
 /** V05: seçilen gerçek modele ve referans sayısına göre atomik rezervasyon tutarı. */
-export function estimateRouteCostUsd(route: ResolvedRoute, referenceCount: number): number {
-  if (route.provider === "bfl") return estimateBflCostUsd(route.model as never, referenceCount);
+export function estimateRouteCostUsd(route: ResolvedRoute, _referenceCount: number): number {
   if (route.provider === "openai") return GPT_IMAGE_2_ESTIMATED_USD;
   return 0;
 }

@@ -10,15 +10,12 @@ const schema = z.object({
   OPENAI_API_KEY: z.string().optional(),
   OPENAI_MODEL: z.string().default("gpt-4.1-mini"),
   PRODUCT_IDENTITY_MIN_SCORE: z.coerce.number().min(70).max(98).default(84),
-  OPENAI_IMAGE_MODEL: z.string().default("gpt-image-2"),
-  OPENAI_IMAGE_QUALITY: z.enum(["low", "medium", "high"]).default("medium"),
-  OPENAI_BACKGROUND_QUALITY: z.enum(["low", "medium", "high"]).default("low"),
-  IMAGE_AI_PROVIDER: z.enum(["auto", "openai", "azure-mai", "bfl"]).default("auto"),
-  BFL_API_KEY: z.string().optional(),
-  BFL_IMAGE_MODEL: z.enum(["flux-2-pro", "flux-2-pro-preview", "flux-2-klein-4b", "flux-2-klein-9b", "flux-2-klein-9b-preview", "flux-2-max", "flux-2-flex"]).default("flux-2-klein-9b"),
-  AZURE_MAI_ENDPOINT: z.string().url().optional(),
-  AZURE_MAI_API_KEY: z.string().optional(),
-  AZURE_MAI_DEPLOYMENT: z.string().optional(),
+  /**
+   * V31: bütün üretken fotoğraf modları tek motorda — OpenAI `gpt-image-2`, sabit
+   * `quality=medium`. Model/kalite artık yapılandırılamaz; FLUX/BFL ve Azure MAI
+   * çalışma zamanı yolları kaldırıldı. `IMAGE_COMPOSITION_MODE` yalnız "Kimliği Koru"
+   * (piksel-kilitli kompozit) ile tam üretken hat arasında seçim yapar.
+   */
   IMAGE_COMPOSITION_MODE: z.enum(["auto", "hybrid", "openai", "local"]).default("auto"),
   PHOTOROOM_API_KEY: z.string().optional(),
   BACKGROUND_REMOVAL_MODE: z.enum(["auto", "removebg", "photoroom", "local-ai", "local-basic"]).default("auto"),

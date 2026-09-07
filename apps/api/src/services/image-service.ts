@@ -278,7 +278,7 @@ export class ImageService {
       provider: "openai" as const,
       model: "gpt-image-2",
       quality,
-      qualityNotice: `GPT Image 2 · ${quality === "high" ? "Yüksek" : quality === "medium" ? "Orta" : "Düşük"} kalite · Kimlik eşleşmesi %${Math.round(guarded.identityScore)}`,
+      qualityNotice: `GPT Image 2 · Orta kalite · Kimlik eşleşmesi %${Math.round(guarded.identityScore)}`,
       identityScore: guarded.identityScore
     };
   }
@@ -432,9 +432,9 @@ export class ImageService {
   }
 
   /**
-   * V26: "Gerçek hayatta gör". Sağlayıcı/model mod bazlı router'dan gelir (kıyafet → gpt-image-2 beta,
-   * takı/ev/araç → FLUX.2 Pro). Sonuç yayımlanmadan önce ürün kimliği referansla karşılaştırılır;
-   * kritik sapmada en fazla bir kontrollü retry, sonra IdentityValidationError → job-worker krediyi iade eder.
+   * V26/V31: "Gerçek hayatta gör". Bütün modlar gpt-image-2 Images Edit (kıyafet → beta hattı,
+   * takı/ev/araç → yerleştirme önizlemesi). Sonuç yayımlanmadan önce ürün kimliği referansla
+   * karşılaştırılır; kritik sapmada en fazla bir kontrollü retry, sonra IdentityValidationError → job-worker krediyi iade eder.
    */
   async visualize(itemObjectKey: string, contextObjectKey: string, mode: VisualizationMode, subtype: VisualizationSubtype, userId = "anonymous", jobId?: string) {
     // Fetch sequentially so two full-size R2 responses never peak in memory together.
@@ -539,7 +539,7 @@ export class ImageService {
   /**
    * "Kimliği Koru" sahnesi. Ürün pikselleri bu çağrıya hiç girmez — yalnızca boş ortam üretilir,
    * çağıran onu lokal olarak (Sharp ile) ürünün üzerine kompoze eder. HER ZAMAN gpt-image-2
-   * zorlanır (`identityLockScene`); sağlayıcı ayarı ne olursa olsun BFL/Azure'a düşmez.
+   * `quality=medium` kullanır (`identityLockScene`); başka modele düşmez.
    */
   private async hybridBackground(sceneId: SceneId, quality: OpenAiQuality = "medium") {
     if (sceneId === "white_studio") {

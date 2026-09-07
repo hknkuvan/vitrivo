@@ -46,6 +46,7 @@ const composeSchema = z.object({
   mode: z.enum(["hybrid", "perspective"]).default("hybrid"),
   reference_object_keys: z.array(z.string().min(1)).max(3).default([]),
   product_category: z.enum(["auto", "fashion", "cosmetics", "food", "jewelry", "home", "vehicle", "other"]).default("auto"),
+  // V31: kabul ediliyor ama artık yok sayılıyor — tüm üretken modlar sabit quality=medium.
   premium_quality: z.boolean().default(false)
 });
 const visualizationSchema = z.discriminatedUnion("mode", [
@@ -144,8 +145,8 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     service: "vitrivo-api",
     background_removal: imageService.backgroundRemovalProviderLabel(),
     scene_generation: imageService.compositionMode(),
-    scene_provider: config.IMAGE_AI_PROVIDER,
-    scene_quality: config.IMAGE_AI_PROVIDER === "bfl" ? config.BFL_IMAGE_MODEL : imageService.compositionMode() === "hybrid" ? config.OPENAI_BACKGROUND_QUALITY : imageService.compositionMode() === "openai" ? config.OPENAI_IMAGE_QUALITY : "local",
+    scene_provider: config.OPENAI_API_KEY ? "openai" : "unavailable",
+    scene_quality: imageService.compositionMode() === "local" ? "local" : "gpt-image-2:medium",
     virtual_try_on: config.OPENAI_API_KEY ? "gpt-image-2:clothing-tryon-beta" : "unavailable",
     route_table: ROUTE_TABLE_VERSION,
     copy_generation: config.OPENAI_API_KEY ? "openai" : "local-template",
@@ -472,7 +473,8 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
       id: jobId, userId, objectKey: input.bg_removed_object_key, referenceObjectKeys, sceneId: input.scene_id,
       kind: "compose", status: "pending", attempts: 0, maxAttempts: 3,
       cancellationRequested: false, creditCost, creditRefunded: false,
-      processingMode: input.mode === "perspective" ? `perspective:${input.product_category}:${input.premium_quality ? "high" : "medium"}` : input.mode,
+      // V31: kalite tek değer (medium). Eski istemciden gelen premium_quality yok sayılır.
+      processingMode: input.mode === "perspective" ? `perspective:${input.product_category}:medium` : input.mode,
       createdAt: now, updatedAt: now
     }))) return response.status(402).json({ error: `Bu işlem için en az ${creditCost} kredi gerekiyor.`, code: "INSUFFICIENT_CREDITS" });
     if (workerEnabled) jobWorker.wake();
@@ -507,7 +509,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     const input = visualizationSchema.parse(request.body);
     const userId = (request as AuthenticatedRequest).userId;
     const creditCost = 3;
-    if (!config.OPENAI_API_KEY && !config.BFL_API_KEY) return response.status(503).json({ error: "Gerçek hayatta gör modu için görsel sağlayıcısı yapılandırılmamış.", code: "VISUALIZATION_PROVIDER_NOT_CONFIGURED" });
+    if (!config.OPENAI_API_KEY) return response.status(503).json({ error: "Gerçek hayatta gör modu için görsel sağlayıcısı yapılandırılmamış.", code: "VISUALIZATION_PROVIDER_NOT_CONFIGURED" });
     if (await dailyLimitReached(store, userId, config.AI_JOB_LIMIT_PER_DAY)) return response.status(429).json({ error: "Günlük yapay zekâ işlem sınırına ulaştınız.", code: "DAILY_AI_LIMIT" });
     if (await globalDailyLimitReached(store, config.AI_GLOBAL_JOB_LIMIT_PER_DAY)) return response.status(503).json({ error: "Sistem geneli günlük AI kapasitesine ulaşıldı, lütfen daha sonra tekrar deneyin.", code: "AI_CAPACITY_REACHED" });
     if ((await store.creditBalance(userId)) < creditCost) return response.status(402).json({ error: `Bu işlem için en az ${creditCost} kredi gerekiyor.`, code: "INSUFFICIENT_CREDITS" });
