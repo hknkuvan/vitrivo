@@ -6,7 +6,7 @@ import type { AppConfig } from "../config.js";
 export type BackgroundRemovalMode = "removebg" | "photoroom" | "local-ai" | "local-basic";
 
 /** V28: aynı kaynak+segmentasyon sürümü için doğrulanmış kesimi tekrar üretmemek üzere sürüm etiketi. */
-export const SEGMENTATION_VERSION = "removebg-product-v1";
+export const SEGMENTATION_VERSION = "removebg-product-full-v2";
 
 export type BackgroundRemovalResult = {
   buffer: Buffer;
@@ -31,6 +31,7 @@ export class BackgroundRemovalService {
   ) {}
 
   activeMode(): BackgroundRemovalMode {
+    if (this.config.NODE_ENV === "production" || this.config.BACKGROUND_REMOVAL_MODE === "auto") return "removebg";
     if (this.config.BACKGROUND_REMOVAL_MODE === "local-basic") return "local-basic";
     if (this.config.BACKGROUND_REMOVAL_MODE === "removebg") return "removebg";
     if (this.config.BACKGROUND_REMOVAL_MODE === "photoroom") return "photoroom";
@@ -48,17 +49,14 @@ export class BackgroundRemovalService {
   }
 
   async remove(input: Buffer, filename: string, preferredMode?: "local-basic"): Promise<BackgroundRemovalResult> {
+    // White objects/glass can have a plain white background too. Neither a client
+    // hint nor uniform border pixels proves that color-keying is safe.
+    if (this.config.NODE_ENV === "production" || this.config.BACKGROUND_REMOVAL_MODE === "auto") {
+      return this.removeWithRemoveBg(input, filename);
+    }
     // AI ile ürettiğimiz tek renk beyaz stüdyo çıktısında pahalı/kararsız
     // segmentasyon yerine deterministik renk tabanlı kesim kullanılır.
     if (preferredMode === "local-basic") return this.removeLocally(input);
-    if (this.config.BACKGROUND_REMOVAL_MODE === "auto") {
-      if (await this.hasSimpleBackground(input)) return this.removeLocally(input);
-      // V28/V30: karmaşık fonda tek production rotası remove.bg — yetki/kota/ağ
-      // hatasında removeWithRemoveBg açık 4xx/5xx atar, düşük kaliteli moda düşmez.
-      if (this.config.REMOVE_BG_API_KEY) return this.removeWithRemoveBg(input, filename);
-      if (existsSync(this.config.LOCAL_BG_MODEL_PATH)) return this.removeWithLocalAi(input);
-      return this.removeLocally(input);
-    }
     const mode = this.activeMode();
     if (mode === "removebg") return this.removeWithRemoveBg(input, filename);
     if (mode === "photoroom") return this.removeWithPhotoRoom(input, filename);
@@ -190,16 +188,17 @@ export class BackgroundRemovalService {
       );
     }
 
-    // 25 MP / 12 MB sağlayıcı sınırının altında kalmak için kaynağı sınırla; oran korunur.
+    // PNG output supports at most 10 MP. Keep the full source resolution within
+    // that limit and explicitly request full; auto silently returned 0.25 MP.
     const normalized = await sharp(input)
       .rotate()
-      .resize({ width: 4000, height: 4000, fit: "inside", withoutEnlargement: true })
+      .resize({ width: 3162, height: 3162, fit: "inside", withoutEnlargement: true })
       .jpeg({ quality: 95, chromaSubsampling: "4:4:4" })
       .toBuffer();
 
     const form = new FormData();
     form.append("image_file", new Blob([new Uint8Array(normalized)]), filename || "product.jpg");
-    form.append("size", "auto");
+    form.append("size", "full");
     form.append("type", "product");
     form.append("format", "png");
     form.append("crop", "false");
@@ -222,6 +221,11 @@ export class BackgroundRemovalService {
     const metadata = await sharp(result).metadata().catch(() => undefined);
     if (!metadata?.width || !metadata.height || !metadata.hasAlpha) {
       throw new BackgroundRemovalError("Arka plan servisi şeffaf bir görsel döndürmedi.", 502, "INVALID_PROVIDER_OUTPUT");
+    }
+
+    const sourceMetadata = await sharp(normalized).metadata();
+    if (metadata.width < sourceMetadata.width! || metadata.height < sourceMetadata.height!) {
+      throw new BackgroundRemovalError("Arka plan servisi tam çözünürlük yerine düşük çözünürlüklü önizleme döndürdü. Yüksek çözünürlük kredisi kontrol edilmeli.", 503, "BACKGROUND_PROVIDER_LOW_RESOLUTION");
     }
 
     await assertCutoutQuality(result);

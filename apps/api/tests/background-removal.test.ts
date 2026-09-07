@@ -35,15 +35,16 @@ describe("BackgroundRemovalService", () => {
     expect((await sharp(result.buffer).metadata()).hasAlpha).toBe(true);
   });
 
-  it("auto modunda düz fon için harici servise para harcamaz", async () => {
+  it("auto modunda düz fon da güvenilir segmentasyondan geçer", async () => {
     const input = await sharp({ create: { width: 420, height: 420, channels: 4, background: "white" } })
       .composite([{ input: Buffer.from('<svg width="160" height="240"><rect width="160" height="240" fill="#111827"/></svg>'), left: 130, top: 90 }])
       .png()
       .toBuffer();
     let externalCallCount = 0;
+    const cutout = await sharp(await opaqueSubjectPng()).resize(420, 420).png().toBuffer();
     const fakeFetch = (async () => {
       externalCallCount += 1;
-      throw new Error("Harici servis çağrılmamalıydı");
+      return new Response(cutout, { status: 200 });
     }) as typeof fetch;
     const service = new BackgroundRemovalService(
       readConfig({ NODE_ENV: "test", BACKGROUND_REMOVAL_MODE: "auto", REMOVE_BG_API_KEY: "rb-test-key" }),
@@ -52,8 +53,8 @@ describe("BackgroundRemovalService", () => {
 
     const result = await service.remove(input, "simple.png");
 
-    expect(result.mode).toBe("local-basic");
-    expect(externalCallCount).toBe(0);
+    expect(result.mode).toBe("removebg");
+    expect(externalCallCount).toBe(1);
   });
 
   it("V30: auto modunda karmaşık mağaza fotoğrafını remove.bg'ye yollar, yerel dikdörtgen kesime göndermez", async () => {
@@ -70,7 +71,7 @@ describe("BackgroundRemovalService", () => {
     const fakeFetch = (async (url: string | URL | Request) => {
       externalCallCount += 1;
       seenUrl = String(url);
-      return new Response(cutout, { status: 200, headers: { "content-type": "image/png" } });
+      return new Response(await sharp(cutout).resize(480, 720).png().toBuffer(), { status: 200, headers: { "content-type": "image/png" } });
     }) as typeof fetch;
     const service = new BackgroundRemovalService(
       readConfig({ NODE_ENV: "test", BACKGROUND_REMOVAL_MODE: "auto", REMOVE_BG_API_KEY: "rb-test-key" }),
@@ -141,24 +142,33 @@ describe("BackgroundRemovalService", () => {
     expect(seenUrl).toBe("https://api.remove.bg/v1.0/removebg");
     expect(seenApiKey).toBe("rb-test-key");
     expect(formType).toBe("product");
-    expect(formSize).toBe("auto");
+    expect(formSize).toBe("full");
     expect(service.providerLabel()).toMatch(/^removebg:/);
   });
 
-  it("V28: REMOVE_BG_API_KEY varken auto modu düz beyaz fonu yine yerelde bırakır", async () => {
+  it("production'da known-white ipucu beyaz ürünleri renk eşiğiyle silemez", async () => {
     const input = await sharp({ create: { width: 420, height: 420, channels: 4, background: "white" } })
       .composite([{ input: Buffer.from('<svg width="160" height="240"><rect width="160" height="240" fill="#111827"/></svg>'), left: 130, top: 90 }])
       .png()
       .toBuffer();
     let externalCalls = 0;
+    const output = await sharp(await opaqueSubjectPng()).resize(420, 420).png().toBuffer();
     const service = new BackgroundRemovalService(
-      readConfig({ NODE_ENV: "test", BACKGROUND_REMOVAL_MODE: "auto", REMOVE_BG_API_KEY: "rb-test-key" }),
-      (async () => { externalCalls += 1; throw new Error("çağrılmamalıydı"); }) as typeof fetch
+      readConfig({ NODE_ENV: "production", JWT_SECRET: "test-secret-with-at-least-32-characters", BACKGROUND_REMOVAL_MODE: "auto", REMOVE_BG_API_KEY: "rb-test-key" }),
+      (async () => { externalCalls += 1; return new Response(output, {status:200}); }) as typeof fetch
     );
-    const result = await service.remove(input, "simple.png");
-    expect(result.mode).toBe("local-basic");
-    expect(externalCalls).toBe(0);
+    const result = await service.remove(input, "simple.png", "local-basic");
+    expect(result.mode).toBe("removebg");
+    expect(externalCalls).toBe(1);
     expect(service.activeMode()).toBe("removebg");
+  });
+
+  it("433x577 önizlemeyi 1920x2560 kaynak için tam çözünürlük diye kabul etmez", async () => {
+    const output = await sharp(await opaqueSubjectPng()).resize(433, 577).png().toBuffer();
+    const source = await sharp({create:{width:1920,height:2560,channels:3,background:'white'}}).jpeg().toBuffer();
+    const service = new BackgroundRemovalService(readConfig({NODE_ENV:'test',BACKGROUND_REMOVAL_MODE:'removebg',REMOVE_BG_API_KEY:'test'}),
+      (async()=>new Response(output,{status:200})) as typeof fetch);
+    await expect(service.remove(source,'source.jpg')).rejects.toMatchObject({code:'BACKGROUND_PROVIDER_LOW_RESOLUTION'});
   });
 
   it("V28: remove.bg yetki hatasında sessizce yerele düşmeden açık hata döner", async () => {

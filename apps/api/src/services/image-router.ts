@@ -10,7 +10,7 @@ import { GPT_IMAGE_2_ESTIMATED_USD } from "./pricing.js";
  * OpenAI `gpt-image-2`, production'da sabit `quality=medium`. FLUX/BFL ve Azure MAI
  * rotaları kaldırıldı; premium rotalar sağlayıcı yoksa açık 503 döner, sessiz fallback yok.
  */
-export const ROUTE_TABLE_VERSION = "2026-09-07-r1";
+export const ROUTE_TABLE_VERSION = "2026-09-07-r2";
 
 export type RouteKey =
   | "background_remove"

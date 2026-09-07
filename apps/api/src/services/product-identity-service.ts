@@ -2,6 +2,7 @@ import OpenAI from "openai";
 import sharp from "sharp";
 import { z } from "zod";
 import type { AppConfig } from "../config.js";
+import type { VisualizationMode, VisualizationSubtype } from "../domain.js";
 
 export type ProductIdentityRoute = "identity_preserved" | "generative";
 export type ProductKind = "shoe" | "furniture" | "simple_accessory" | "other";
@@ -15,6 +16,7 @@ export type ProductRiskAssessment = {
 };
 
 export type ProductIdentityComparison = {
+  evaluationAvailable?: boolean;
   passed: boolean;
   overallScore: number;
   shapeScore: number;
@@ -25,10 +27,16 @@ export type ProductIdentityComparison = {
   reasons: string[];
 };
 
+export type IdentityComparisonContext = {
+  mode: VisualizationMode;
+  subtype: VisualizationSubtype;
+  contextImage: Buffer;
+};
+
 export interface ProductIdentityAnalyzer {
   available(): boolean;
   assess(references: Buffer[], category?: string): Promise<ProductRiskAssessment>;
-  compare(references: Buffer[], candidate: Buffer, criticalTextOrLogo: boolean): Promise<ProductIdentityComparison>;
+  compare(references: Buffer[], candidate: Buffer, criticalTextOrLogo: boolean, context?: IdentityComparisonContext): Promise<ProductIdentityComparison>;
 }
 
 const assessmentSchema = z.object({
@@ -39,11 +47,12 @@ const assessmentSchema = z.object({
 });
 
 const comparisonSchema = z.object({
-  overall_score: z.number().min(0).max(100),
-  shape_score: z.number().min(0).max(100),
-  color_score: z.number().min(0).max(100),
-  material_score: z.number().min(0).max(100),
-  branding_score: z.number().min(0).max(100),
+  score_scale: z.literal("0_to_100"),
+  overall_score: z.number().int().min(0).max(100),
+  shape_score: z.number().int().min(0).max(100),
+  color_score: z.number().int().min(0).max(100),
+  material_score: z.number().int().min(0).max(100),
+  branding_score: z.number().int().min(0).max(100),
   severe_mismatch: z.boolean(),
   reasons: z.array(z.string()).max(6)
 });
@@ -63,13 +72,14 @@ const assessmentJsonSchema = {
 const comparisonJsonSchema = {
   type: "object",
   additionalProperties: false,
-  required: ["overall_score", "shape_score", "color_score", "material_score", "branding_score", "severe_mismatch", "reasons"],
+  required: ["score_scale", "overall_score", "shape_score", "color_score", "material_score", "branding_score", "severe_mismatch", "reasons"],
   properties: {
-    overall_score: { type: "number", minimum: 0, maximum: 100 },
-    shape_score: { type: "number", minimum: 0, maximum: 100 },
-    color_score: { type: "number", minimum: 0, maximum: 100 },
-    material_score: { type: "number", minimum: 0, maximum: 100 },
-    branding_score: { type: "number", minimum: 0, maximum: 100 },
+    score_scale: { type: "string", enum: ["0_to_100"] },
+    overall_score: { type: "integer", minimum: 0, maximum: 100, description: "Identity fidelity percentage: 100 is identical, 0 is unrelated. Never a 0-1 probability." },
+    shape_score: { type: "integer", minimum: 0, maximum: 100 },
+    color_score: { type: "integer", minimum: 0, maximum: 100 },
+    material_score: { type: "integer", minimum: 0, maximum: 100 },
+    branding_score: { type: "integer", minimum: 0, maximum: 100 },
     severe_mismatch: { type: "boolean" },
     reasons: { type: "array", maxItems: 6, items: { type: "string" } }
   }
@@ -112,7 +122,7 @@ export class ProductIdentityService implements ProductIdentityAnalyzer {
     }
   }
 
-  async compare(references: Buffer[], candidate: Buffer, criticalTextOrLogo: boolean): Promise<ProductIdentityComparison> {
+  async compare(references: Buffer[], candidate: Buffer, criticalTextOrLogo: boolean, context?: IdentityComparisonContext): Promise<ProductIdentityComparison> {
     if (!this.available()) return failedComparison("Kimlik karşılaştırma servisi yapılandırılmamış.");
     try {
       const output = comparisonSchema.parse(await this.structuredVision(
@@ -120,13 +130,16 @@ export class ProductIdentityService implements ProductIdentityAnalyzer {
         comparisonJsonSchema,
         [
           "Compare one generated ecommerce photograph against reference photos of the exact same physical product.",
-          "All images except the last are SOURCE REFERENCES; the LAST image is the GENERATED CANDIDATE.",
+          "SCORING CONTRACT: every score is an INTEGER PERCENTAGE from 0 to 100. 100 = exact match, 90 = close match with minor acceptable differences, 50 = substantial drift, 0 = unrelated. Identical source and candidate images must score 100, NEVER 1. Do not use normalized 0-1 scores or probabilities. Set score_scale to 0_to_100.",
+          context ? `The FIRST ${Math.min(references.length, 3)} image(s) are PRODUCT REFERENCES. The PENULTIMATE image is the original destination/person context, NOT another product. The LAST image is the generated candidate.` : "All images except the last are SOURCE REFERENCES; the LAST image is the GENERATED CANDIDATE.",
           "Allow only changes caused by lighting, background, crop, lens correction, and a viewpoint supported by the source references.",
+          context ? visualizationComparisonInstructions(context) : "Compare the product itself, not the background or its position in the frame. For glass/metal, physically appropriate changes to environmental reflections and refraction are allowed; preserve shape, material and contents.",
           "Score identity fidelity for geometry/silhouette, proportions and part count; base color/pattern; material/texture/transparency/contents; and exact visible logo, label, typography and markings.",
+          "If no branding or readable text exists in the source and none was invented in the candidate, branding_score is 100. Do not penalize absent branding or unreadable microscopic text without visible evidence of alteration.",
           "Set severe_mismatch true for redesigned geometry, missing or added parts, changed contents/liquid level, invented or corrupted text/logo, materially wrong color/material, or an unsupported new side.",
           "Do not reward photographic beauty. Judge whether a buyer would receive the exact same product."
         ].join(" "),
-        [...references.slice(0, 3), candidate]
+        [...references.slice(0, 3), ...(context ? [context.contextImage] : []), candidate]
       ));
       const passed = identityScoresPass({
         overallScore: output.overall_score,
@@ -137,6 +150,7 @@ export class ProductIdentityService implements ProductIdentityAnalyzer {
         severeMismatch: output.severe_mismatch
       }, criticalTextOrLogo, this.config.PRODUCT_IDENTITY_MIN_SCORE);
       return {
+        evaluationAvailable: true,
         passed,
         overallScore: output.overall_score,
         shapeScore: output.shape_score,
@@ -158,15 +172,15 @@ export class ProductIdentityService implements ProductIdentityAnalyzer {
       { type: "input_text", text: prompt }
     ];
     for (const image of images) {
-      const normalized = await sharp(image).rotate().resize(640, 640, { fit: "inside", withoutEnlargement: true })
-        .flatten({ background: "#ffffff" }).jpeg({ quality: 84, chromaSubsampling: "4:4:4" }).toBuffer();
+      const normalized = await sharp(image).rotate().resize(1280, 1280, { fit: "inside", withoutEnlargement: true })
+        .flatten({ background: "#ffffff" }).jpeg({ quality: 95, chromaSubsampling: "4:4:4" }).toBuffer();
       content.push({ type: "input_image", image_url: `data:image/jpeg;base64,${normalized.toString("base64")}`, detail: "high" });
     }
     const response = await client.responses.create({
       model: this.config.OPENAI_MODEL,
       input: [{ role: "user", content }],
       text: { format: { type: "json_schema", name, strict: true, schema } },
-      max_output_tokens: 350,
+      max_output_tokens: 900,
       store: false
     });
     return JSON.parse(response.output_text) as unknown;
@@ -196,5 +210,16 @@ function conservativeAssessment(reason: string): ProductRiskAssessment {
 }
 
 function failedComparison(reason: string): ProductIdentityComparison {
-  return { passed: false, overallScore: 0, shapeScore: 0, colorScore: 0, materialScore: 0, brandingScore: 0, severeMismatch: true, reasons: [reason] };
+  return { evaluationAvailable: false, passed: false, overallScore: 0, shapeScore: 0, colorScore: 0, materialScore: 0, brandingScore: 0, severeMismatch: true, reasons: [reason] };
+}
+
+function visualizationComparisonInstructions(context: IdentityComparisonContext): string {
+  const common = `Evaluate ${context.mode}/${context.subtype}. Locate the referenced product INSIDE the candidate, allowing placement scale, translation, natural occlusion and scene lighting. Also compare the original context to the candidate: unrelated people, anatomy and room/scene structure must remain intact. Context destruction or missing product is a severe mismatch.`;
+  const rules: Record<VisualizationMode, string> = {
+    clothing: "Flat or hanging fabric becomes naturally draped on the person: folds, silhouette from wearing and garment pose are expected changes, NOT redesigned geometry. Check cut, neckline, sleeve/hem length, seams, pattern and logo. Check the person's face, body, hands and clothing outside the selected region against the context.",
+    jewelry: "Check piece count, stones/settings, metal, engraving, fastening and relative proportions; check anatomically plausible placement and scale at the selected body region. Natural partial occlusion by skin/hair is allowed; malformed anatomy is not.",
+    home: "Check furniture/accessory geometry, legs, hardware, material and proportions. Allow perspective matching to the room. Check floor contact, plausible scale and that walls, openings and existing furnishings are preserved.",
+    vehicle: "Check body model, wheels, lights, paint and trim; allow reflections matching the destination. Check tire contact and road perspective; unsupported redesigned bodywork or floating wheels is a severe mismatch."
+  };
+  return `${common} ${rules[context.mode]}`;
 }

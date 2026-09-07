@@ -227,6 +227,13 @@ Kaynaklar: [BFL fiyatlandırma](https://bfl.ai/pricing?category=flux.2), [BFL AP
 
 ## Done
 
+### 2026-09-07 — Görsel kalite kök neden düzeltmesi (Codex; Hakan doğrudan düzeltme istedi)
+
+- Canlı arıza yeniden üretildi: aynı fotoğraf karşılaştırması 0–1 ölçeğinde `1` veriyor, backend 84/100 beklediği için mükemmel eşleşmeyi reddediyordu. Tam sayı 0–100 sözleşmesi, kontrollü hata davranışı, moda özgü bağlam ve retry geri bildirimi eklendi. Gerçek tekrar testinde aynı fotoğraf 100, yanlış kupa 0, profesyonel tuzluk ilk üretimde 90 puanla sonuçlandı (126.6 sn).
+- remove.bg auto'nun 1920×2560 kaynağı 433×577 preview'a düşürdüğü bulundu; full isteği, çözünürlük doğrulaması, cache sürümü, production'da local-basic engeli ve opak RGBA kontrolü düzeltildi. **Canlı full çağrısı kota/bakiye hatası veriyor; ücretli HD kredi olmadan arka plan / beyaz fon / kesim gerektiren Kimliği Koru akışı bloke.** Satın alma yapılmadı.
+- Mobilde perspektife geçişte önceden hazırlanmış kesim yerine orijinal kaynak seçiliyor; bu mobil değişiklik sonraki build'i bekler. Yeni TestFlight build talep edilmedi/başlatılmadı.
+- Ayrıntılı kanıt ve kalan sınırlar: `IMAGE_QUALITY_FIX_2026-09-07.md`. Bu kayıt tüm modlarda gerçek QA tamamlandı anlamına gelmez. Commit: bu kaydı ekleyen `fix(images): correct identity score scale and prevent preview cutout degradation` commit'i (git log ile bulunabilir).
+
 - **V29 — Google butonu Apple butonuyla aynı kapsül geometri** — commit `3fdf0ff` (2026-09-07). `screens.tsx` sağlayıcı seçicisinde resmî `GoogleSigninButton` artık `{ height: 58, borderRadius: 29, overflow: 'hidden', backgroundColor: '#F2F3F7' }` kapsayıcı içinde; Apple ile aynı genişlik/yükseklik/köşe/boşluk. Resmî "G", buton metni ve OAuth davranışı değişmedi; Expo Go fallback korundu. Cihaz ekran görüntüsü doğrulaması Hakan'da.
 
 - **V30 — Fal.ai tamamen kaldırıldı** — commit `3af5cae` (2026-09-07). `FAL_KEY` config, `fal-birefnet` enum/route, `removeWithFal` + `https://fal.run` çağrısı, Fal test fixture'ı, `.env.example` girdisi, gizlilik/rıza metnindeki `fal.ai` ve mobil `AI_PROVIDERS` listesindeki `fal.ai` silindi. `rg -i "fal\.ai|fal_key|fal-birefnet|fal\.run" apps/` temiz. Arka plan kaldırmada tek production rotası remove.bg; auto modda karmaşık fon doğrudan remove.bg'ye gider, yetki/kota/ağ hatasında açık 4xx/5xx döner. **Hakan: Railway panelinden `FAL_KEY` sil.**

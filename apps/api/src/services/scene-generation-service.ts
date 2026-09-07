@@ -51,18 +51,6 @@ const angleVariantPrompts: Record<AngleVariant, string> = {
   close_up: "Move the camera closer for a tight detail shot that fills the frame with the product's material, texture, and craftsmanship, keeping the same viewing angle as the reference."
 };
 
-/** Hakan'ın verdiği tam metin — "Kimliği Koru" için GPT-Image-2 studio-sahne üretim promptu. */
-const IDENTITY_LOCK_SCENE_PROMPT = `You are a precision commercial product photo retoucher. Image 1 is the authoritative product reference.
-
-IDENTITY LOCK:
-Preserve the exact product identity, silhouette, geometry, proportions, camera viewpoint, perspective, materials, colors, surface texture, seams, edges, branding, logos, labels and all readable typography. Do not redesign, beautify, simplify, replace, bend, enlarge, shrink or invent any part of the product.
-
-Edit only the environment surrounding the product. Replace the original background with the requested professional commercial scene. Keep the product in its original orientation and perspective. Create physically plausible studio lighting, natural contact shadows, ambient reflections and correct grounding. Props must never cover or touch important product details.
-
-For transparent or reflective products, preserve the exact outer shape, rim, thickness, branding and material identity while making transparency, refraction and reflections physically consistent with the new environment.
-
-No additional products, duplicated parts, invented text, altered logo, watermark, border or promotional writing. Produce a clean, photorealistic commercial photograph.`;
-
 /** Hakan'ın verdiği tam metin — "Profesyonel Yeniden Çekim" için GPT-Image-2 promptu. */
 const PROFESSIONAL_RESHOOT_PROMPT = `You are an expert commercial product photographer creating a premium photorealistic product photograph.
 
@@ -282,7 +270,7 @@ export class SceneGenerationService {
       headers: { Authorization: `Bearer ${this.config.OPENAI_API_KEY}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         model: OPENAI_IMAGE_MODEL,
-        prompt: [IDENTITY_LOCK_SCENE_PROMPT, "The scene must contain no product — only the empty environment described below, ready for a real product photograph to be composited into it afterward.", emptyScenePrompts[sceneId]].join(" "),
+        prompt: ["Create an EMPTY photorealistic commercial product photography background plate. No reference image is attached and no product is to be invented.", emptyScenePrompts[sceneId], "The central 65 percent must be empty. Use a continuous supporting surface in the foreground with subtle frontal perspective; no raised pedestal, objects or occluders in the central placement area. Soft natural light. Do not show studio equipment, text, logos, people, products, borders or watermarks."].join(" "),
         quality: FIXED_IMAGE_QUALITY,
         size: "1024x1024",
         output_format: "png"
@@ -339,22 +327,22 @@ export class SceneGenerationService {
    * V26/V31: "Gerçek hayatta gör" dağıtıcısı. Bütün modlar gpt-image-2 Images Edit —
    * kıyafet için beta hattı, takı/ev/araç için yerleştirme önizlemesi. Sessiz fallback yok.
    */
-  async visualize(itemImage: Buffer, contextImage: Buffer, mode: VisualizationMode, subtype: VisualizationSubtype) {
+  async visualize(itemImage: Buffer, contextImage: Buffer, mode: VisualizationMode, subtype: VisualizationSubtype, identityFeedback: string[] = []) {
     // Keep the context first: the image edit model treats it as the canvas to retain.
     const context = await this.prepareReference(contextImage);
     const item = await this.prepareReference(itemImage);
 
     if (mode === "clothing") {
-      return this.clothingTryOn(context, item, subtype as ClothingSubtype);
+      return this.clothingTryOn(context, item, subtype as ClothingSubtype, identityFeedback);
     }
-    return this.placementPreview(context, item, mode, subtype);
+    return this.placementPreview(context, item, mode, subtype, identityFeedback);
   }
 
   /**
    * V27: kıyafet deneme — gpt-image-2 Images Edit API. Birinci girdi kişi, ikinci girdi tam
    * kıyafet referansı. `medium` kalite + beta etiketi. OpenAI yoksa iş başlamadan 503 döner.
    */
-  async clothingTryOn(personImage: Buffer, garmentImage: Buffer, subtype: ClothingSubtype) {
+  async clothingTryOn(personImage: Buffer, garmentImage: Buffer, subtype: ClothingSubtype, identityFeedback: string[] = []) {
     if (!this.config.OPENAI_API_KEY) {
       throw new SceneGenerationError(
         "Kıyafet deneme (beta) için OpenAI (gpt-image-2) yapılandırılmamış.",
@@ -365,6 +353,7 @@ export class SceneGenerationService {
     const prompt = [
       visualizationPrompts.clothing,
       clothingRegionPrompts[subtype],
+      identityFeedback.length ? `Correct the previous candidate's specific defects: ${identityFeedback.join("; ")}. Rebuild from the original references, preserving all unaffected details.` : "",
       "Preserve the person's face, hair, skin tone, body shape, pose, hands, and the entire background exactly. Do not slim, retouch, or restyle the person.",
       "This is a visual preview only; it does not guarantee real-world fit or size.",
       "Return one photorealistic finished photograph based on the first image, never a collage, panel, or side-by-side. No added text, labels, borders, watermark, extra people, or duplicated garments."
@@ -392,7 +381,7 @@ export class SceneGenerationService {
    * V26/V31: takı / ev / araç yerleştirme önizlemesi — gpt-image-2 Images Edit. Birinci girdi
    * yerleştirme sahnesi (korunacak taban), ikinci girdi ürün referansı. OpenAI yoksa 503 döner.
    */
-  async placementPreview(contextImage: Buffer, itemImage: Buffer, mode: Exclude<VisualizationMode, "clothing">, subtype: VisualizationSubtype) {
+  async placementPreview(contextImage: Buffer, itemImage: Buffer, mode: Exclude<VisualizationMode, "clothing">, subtype: VisualizationSubtype, identityFeedback: string[] = []) {
     if (!this.config.OPENAI_API_KEY) {
       throw new SceneGenerationError(
         `${mode} yerleştirme önizlemesi için OpenAI (gpt-image-2) yapılandırılmamış.`,
@@ -402,6 +391,7 @@ export class SceneGenerationService {
     }
     const prompt = [
       visualizationPrompts[mode],
+      identityFeedback.length ? `Correct the previous candidate's specific defects: ${identityFeedback.join("; ")}. Rebuild from the original references, preserving all unaffected details.` : "",
       `The selected category is ${subtype.replaceAll("_", " ")}; obey that placement region precisely.`,
       "Return one photorealistic finished photograph based on the first image, not a collage or comparison. The second image is reference material only and must not appear as a separate panel.",
       "Do not add text, labels, arrows, borders, UI, watermarks, extra people, extra products, or duplicate subjects. If scale cannot be known exactly, choose the most conservative physically plausible scale."

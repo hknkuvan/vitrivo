@@ -4,6 +4,8 @@ node_modules
 .git
 storage
 qa-output
+**/qa-output
+**/storage
 apps/mobile
 apps/ios
 stitch-import

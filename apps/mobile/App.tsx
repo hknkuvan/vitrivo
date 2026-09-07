@@ -550,7 +550,9 @@ function VitrivoApp() {
         await SecureStore.deleteItemAsync(ACTIVE_JOB_KEY);
         return;
       }
-      let cutoutKey = preparedCutoutKey;
+      // A cutout prepared before switching modes must never replace the original
+      // reference for a professional reshoot (glass/text detail may already be lost).
+      let cutoutKey = renderMode === 'perspective' ? objectKey : preparedCutoutKey;
       // Professional reshoot sends the original photo(s) to backend risk analysis.
       // Segmenting first could destroy glass edges or critical label details before routing.
       if (!cutoutKey && packageKind === 'pro_reshoot') {

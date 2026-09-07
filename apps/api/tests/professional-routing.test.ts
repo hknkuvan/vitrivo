@@ -25,6 +25,22 @@ const passed: ProductIdentityComparison = {
 };
 
 describe("profesyonel çekim güvenli yönlendirmesi", () => {
+  it("kimlik servisi bozuksa ikinci ücretli üretim yapmaz", async () => {
+    const source = await sharp({create:{width:100,height:100,channels:3,background:'red'}}).png().toBuffer();
+    const storage = new MemoryStorage(); storage.objects.set('source.png',source);
+    let generations = 0;
+    const config = readConfig({NODE_ENV:'test',OPENAI_API_KEY:'test'});
+    const scene = new SceneGenerationService(config,(async()=>{
+      generations++; return new Response(JSON.stringify({data:[{b64_json:source.toString('base64')}]}),{status:200});
+    }) as typeof fetch);
+    const analyzer: ProductIdentityAnalyzer = {
+      available:()=>true,
+      assess:async()=>({route:'generative',productKind:'shoe',transparentOrGlass:false,criticalTextOrLogo:false,reasons:[]}),
+      compare:async()=>({...failed,evaluationAvailable:false})
+    };
+    await expect(new ImageService(config,undefined,scene,storage,analyzer).composeProfessional('source.png','white_studio')).rejects.toThrow(/kontrolü tamamlanamadı/);
+    expect(generations).toBe(1);
+  });
   it("güvenli üründe başarısız ilk çıktıyı göstermeden ikinci üretimi doğrular", async () => {
     const source = await sharp({ create: { width: 500, height: 500, channels: 4, background: "#cc5533" } }).png().toBuffer();
     const generated = await sharp({ create: { width: 1024, height: 1024, channels: 3, background: "#eeeeee" } }).png().toBuffer();

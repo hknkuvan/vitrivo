@@ -143,6 +143,20 @@ describe("SceneGenerationService — V31: tek motor gpt-image-2, sabit quality=m
     expect(String(capturedForm?.get("prompt"))).toContain("additional views");
   });
 
+  it.each([['clothing','top'],['jewelry','necklace'],['home','seating'],['vehicle','car']] as const)("%s retry uses the evaluator's actual defect feedback", async (mode, subtype) => {
+    const reference = await sharp({create:{width:100,height:120,channels:3,background:'red'}}).png().toBuffer();
+    let sent: FormData | undefined;
+    const config = readConfig({NODE_ENV:'test',OPENAI_API_KEY:'test'});
+    const service = new SceneGenerationService(config,(async (_url,init)=>{
+      sent=init?.body as FormData;
+      return new Response(JSON.stringify({data:[{b64_json:reference.toString('base64')}]}),{status:200});
+    }) as typeof fetch);
+    await service.visualize(reference,reference,mode,subtype,['The logo was duplicated.']);
+    expect(sent?.getAll('image[]')).toHaveLength(2);
+    expect(String(sent?.get('prompt'))).toContain('The logo was duplicated.');
+    expect(sent?.get('quality')).toBe('medium');
+  });
+
   it("açı varyasyonunda hero görseli referans alır ve sahne/ışığı sabit tutmasını ister", async () => {
     const generated = await sharp({ create: { width: 1024, height: 1024, channels: 3, background: "white" } }).png().toBuffer();
     let capturedForm: FormData | undefined;

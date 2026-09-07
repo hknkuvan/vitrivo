@@ -52,6 +52,8 @@ function logIdentityCheck(entry: {
   route: ProductIdentityRoute;
   attempts: 0 | 1 | 2;
   identityScore?: number;
+  reasons?: string[];
+  evaluationAvailable?: boolean;
   outcome: "identity_preserved_route" | "identity_preserved_fallback" | "generated" | "rejected";
 }) {
   console.log(JSON.stringify({
@@ -60,6 +62,8 @@ function logIdentityCheck(entry: {
     route: entry.route,
     generation_attempts: entry.attempts,
     identity_score: entry.identityScore !== undefined ? Math.round(entry.identityScore) : null,
+    evaluation_available: entry.evaluationAvailable ?? true,
+    reasons: entry.reasons?.slice(0, 6).map(reason => reason.slice(0, 240)) ?? [],
     outcome: entry.outcome,
     timestamp: new Date().toISOString()
   }));
@@ -145,7 +149,8 @@ export class ImageService {
     // V28: aynı kaynak + segmentasyon sürümü için doğrulanmış kesimi tekrar üretme;
     // ücretli/kotalı sağlayıcı çağrısını tekrarlama. Yerel modlar (preferredMode)
     // zaten deterministik ve ücretsiz olduğundan cache'lenmez.
-    const cacheKey = preferredMode
+    const localCutoutRequested = preferredMode && this.config.NODE_ENV !== "production" && this.config.BACKGROUND_REMOVAL_MODE !== "auto";
+    const cacheKey = localCutoutRequested
       ? undefined
       : `system/cutouts/${SEGMENTATION_VERSION}-${createHash("sha256").update(input).digest("hex")}.png`;
     if (cacheKey) {
@@ -305,6 +310,7 @@ export class ImageService {
     let attempts: 1 | 2 = 1;
     let generated = await this.generateProfessionalWithBudget(references, sceneId, { anglePolicy, quality });
     let comparison = await this.productIdentity.compare(references, generated, assessment.criticalTextOrLogo);
+    this.assertIdentityEvaluation(comparison);
     if (!comparison.passed) {
       attempts = 2;
       generated = await this.generateProfessionalWithBudget(references, sceneId, {
@@ -314,12 +320,13 @@ export class ImageService {
         identityFeedback: comparison.reasons
       });
       comparison = await this.productIdentity.compare(references, generated, assessment.criticalTextOrLogo);
+      this.assertIdentityEvaluation(comparison);
     }
 
     if (!comparison.passed) {
       // Hakan kararı: otomatik kimlik karşılaştırması ikinci denemede de başarısız olursa
       // sonucu göstermek yerine krediyi iade et — eski "Kimliği Koru'ya sessiz düş" davranışı kaldırıldı.
-      logIdentityCheck({ jobId, route: assessment.route, attempts, identityScore: comparison.overallScore, outcome: "rejected" });
+      logIdentityCheck({ jobId, route: assessment.route, attempts, identityScore: comparison.overallScore, reasons: comparison.reasons, outcome: "rejected" });
       throw new IdentityValidationError("Ürün kimliği yeterince korunamadı; sonuç gösterilmedi ve kredi iade edildi.");
     }
 
@@ -416,10 +423,12 @@ export class ImageService {
     let attempts: 1 | 2 = 1;
     let generated = await this.generateAngleVariantWithBudget(hero, sceneId, angleVariant, [], references);
     let comparison = await this.productIdentity.compare(identityReferences, generated, assessment.criticalTextOrLogo);
+    this.assertIdentityEvaluation(comparison);
     if (!comparison.passed) {
       attempts = 2;
       generated = await this.generateAngleVariantWithBudget(hero, sceneId, angleVariant, comparison.reasons, references);
       comparison = await this.productIdentity.compare(identityReferences, generated, assessment.criticalTextOrLogo);
+      this.assertIdentityEvaluation(comparison);
     }
     if (!comparison.passed) {
       logIdentityCheck({ jobId, route: "generative", attempts, identityScore: comparison.overallScore, outcome: "rejected" });
@@ -442,13 +451,13 @@ export class ImageService {
     const context = await this.storage.get(contextObjectKey);
     const route = resolveRoute(routeForVisualization(mode));
 
-    const runOnce = async () => {
+    const runOnce = async (identityFeedback: string[] = []) => {
       const reservation = await this.budget.reserve(route.provider, `visualize:${mode}`, estimateRouteCostUsd(route, 2));
       if (!reservation.reserved) {
         throw new BudgetExceededError(`Günlük yapay zekâ bütçesi doldu (${route.provider}/${route.model} rezerve edilemedi).`);
       }
       try {
-        const buffer = await this.sceneGeneration.visualize(item, context, mode, subtype);
+        const buffer = await this.sceneGeneration.visualize(item, context, mode, subtype, identityFeedback);
         if (reservation.reservationId) await this.budget.settle(reservation.reservationId, estimateRouteCostUsd(route, 2));
         return buffer;
       } catch (error) {
@@ -460,14 +469,17 @@ export class ImageService {
     let attempts: 1 | 2 = 1;
     let generated = await runOnce();
     if (this.productIdentity.available()) {
-      let comparison = await this.productIdentity.compare([item], generated, false);
+      const comparisonContext = { mode, subtype, contextImage: context };
+      let comparison = await this.productIdentity.compare([item], generated, false, comparisonContext);
+      this.assertIdentityEvaluation(comparison);
       if (!comparison.passed) {
         attempts = 2;
-        generated = await runOnce();
-        comparison = await this.productIdentity.compare([item], generated, false);
+        generated = await runOnce(comparison.reasons);
+        comparison = await this.productIdentity.compare([item], generated, false, comparisonContext);
+        this.assertIdentityEvaluation(comparison);
       }
       if (!comparison.passed) {
-        logIdentityCheck({ jobId, route: "generative", attempts, identityScore: comparison.overallScore, outcome: "rejected" });
+        logIdentityCheck({ jobId, route: "generative", attempts, identityScore: comparison.overallScore, reasons: comparison.reasons, outcome: "rejected" });
         throw new IdentityValidationError(`${mode} önizlemesinde ürün yeterince korunamadı; sonuç gösterilmedi ve kredi iade edildi.`);
       }
       logIdentityCheck({ jobId, route: "generative", attempts, identityScore: comparison.overallScore, outcome: "generated" });
@@ -505,6 +517,12 @@ export class ImageService {
       .toBuffer();
   }
 
+  private assertIdentityEvaluation(comparison: { evaluationAvailable?: boolean }) {
+    if (comparison.evaluationAvailable === false) {
+      throw new IdentityValidationError("Sonucun kimlik kontrolü tamamlanamadı; yeniden üretim yapılmadı ve kredi iade edildi.");
+    }
+  }
+
   /**
    * "Kimliği Koru": ürün pikselleri hiçbir AI çağrısına girmez, yalnız arka plan gpt-image-2 ile
    * üretilip (`hybridBackground`) yerelde (Sharp) kompoze edilir — açı/geometri/logo yapı gereği
@@ -516,7 +534,10 @@ export class ImageService {
     const metadata = await sharp(source).metadata();
     let cutout = source;
     let cutoutObjectKey: string | undefined;
-    if (!metadata.hasAlpha) {
+    // An RGBA screenshot can be completely opaque; merely having an alpha channel
+    // does not prove the background has been removed.
+    const hasTransparency = metadata.hasAlpha && (await sharp(source).stats()).channels.at(-1)!.min < 250;
+    if (!hasTransparency) {
       const removed = await this.removeBackground(sourceObjectKey, userId);
       cutoutObjectKey = removed.objectKey;
       cutout = await this.storage.get(removed.objectKey);
@@ -545,7 +566,7 @@ export class ImageService {
     if (sceneId === "white_studio") {
       return sharp({ create: { width: 1024, height: 1024, channels: 3, background: "#ffffff" } }).png().toBuffer();
     }
-    const cacheKey = `system/scenes/identity-lock-v1-gpt-image-2-${quality}-${sceneId}.png`;
+    const cacheKey = `system/scenes/identity-lock-v2-gpt-image-2-${quality}-${sceneId}.png`;
     try {
       return await this.storage.get(cacheKey);
     } catch {
