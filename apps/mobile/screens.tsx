@@ -321,7 +321,9 @@ export function AuthScreen({ busy, onClose, onAuthenticate, onSocialAuthenticate
       {showProviderChooser ? <>
         <View style={{ gap: 12 }}>
           {appleAvailable && <View style={{ height: 58, borderRadius: 29, overflow: 'hidden', backgroundColor: '#F2F3F7' }}><AppleAuthentication.AppleAuthenticationButton buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE} buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE} cornerRadius={29} style={{ width: '100%', height: 58 }} onPress={() => void signInWithProvider('apple')} /></View>}
-          {GOOGLE_SIGN_IN_ENABLED && GoogleSigninButton && <View accessibilityRole="button" accessibilityLabel={l('Google ile devam et', 'Continue with Google')} style={{ height: 58, alignItems: 'center', justifyContent: 'center' }}>
+          {GOOGLE_SIGN_IN_ENABLED && GoogleSigninButton && <View style={{ height: 58, borderRadius: 29, overflow: 'hidden', backgroundColor: '#F2F3F7', alignItems: 'center', justifyContent: 'center' }}>
+            {/* V29: Apple butonuyla aynı kapsül geometri — overflow:hidden + borderRadius:29 resmî butonun
+                kare köşelerini kırpar; buton kapsayıcıyı doldurur, ayrı kare kutu/taşan köşe görünmez. */}
             <GoogleSigninButton size={GoogleSigninButton.Size.Wide} color={GoogleSigninButton.Color.Light} disabled={busy} style={{ width: '100%', height: 58 }} onPress={() => void signInWithProvider('google')} />
           </View>}
           <Pressable accessibilityRole="button" onPress={() => setEmailOpen(true)} style={({ pressed }) => ({ height: 58, borderRadius: 29, backgroundColor: '#F2F3F7', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', opacity: pressed ? .78 : 1 })}>
