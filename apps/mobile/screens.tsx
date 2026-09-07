@@ -622,7 +622,7 @@ export function Processing({ step, message, onCancel, onHome, imageUri }: { step
       <Card style={{ alignItems: 'center', padding: space.lg, marginBottom: space.lg }}>
       <View style={{ width: '100%', aspectRatio: 1, maxHeight: 310, borderRadius: radius.md, backgroundColor: palette.fill, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
         {imageUri ? <Image source={{ uri: imageUri }} style={{ width: '100%', height: '100%' }} resizeMode="cover" /> : <ActivityIndicator size="large" color={palette.accent} />}
-        <ScanLine height={300} />
+        <ScanLine />
       </View>
       <T variant="title" center style={{ marginTop: space.lg }}>{label}</T>
       <T variant="footnote" color={palette.inkMuted} center style={{ marginTop: space.xs }}>{l('Doğal gölgeler, doku derinliği ve ortam ışığı hesaplanıyor.', 'Calculating natural shadows, texture depth and ambient light.')}</T>

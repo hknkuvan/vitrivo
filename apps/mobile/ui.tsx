@@ -1,9 +1,10 @@
 // Vitrivo bileşen kütüphanesi. Tüm ekranlar bunlardan kurulur.
 // Ham stil değeri yazma — her şey theme.ts'ten gelir.
 import { Feather } from '@expo/vector-icons';
-import { useEffect, useRef, type ComponentProps, type PropsWithChildren, type ReactNode } from 'react';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useEffect, useRef, useState, type ComponentProps, type PropsWithChildren, type ReactNode } from 'react';
 import {
-  ActivityIndicator, Animated, Easing, Pressable, ScrollView, StyleSheet,
+  AccessibilityInfo, ActivityIndicator, Animated, Easing, type LayoutChangeEvent, Pressable, ScrollView, StyleSheet,
   Text, TextInput, View, type StyleProp, type TextStyle, type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -258,28 +259,64 @@ export function EmptyState({ icon, title, message, action }: {
 }
 
 // ---- Scan line (processing) -----------------------------
-export function ScanLine({ height = 220 }: { height?: number }) {
+// Kapsayıcıyı absolute-fill kaplar ve gerçek yüksekliğini kendi ölçer; çizgi
+// görselin tam üst kenarından tam alt kenarına gidip döner. Sahte yüzde yok.
+const SCAN_GLOW = 28;
+export function ScanLine(_props: { height?: number }) {
   const y = useRef(new Animated.Value(0)).current;
-  const anim = useRef(
-    Animated.loop(
-      Animated.sequence([
-        Animated.timing(y, { toValue: 1, duration: 1400, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
-        Animated.timing(y, { toValue: 0, duration: 1400, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
-      ]),
-    ),
-  ).current;
+  const [boxHeight, setBoxHeight] = useState(0);
+  const [reduceMotion, setReduceMotion] = useState(false);
+
   useEffect(() => {
-    anim.start();
-    return () => anim.stop();
-  }, [anim]);
+    let active = true;
+    void AccessibilityInfo.isReduceMotionEnabled().then((value) => { if (active) setReduceMotion(value); });
+    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
+    return () => { active = false; sub.remove(); };
+  }, []);
+
+  useEffect(() => {
+    if (reduceMotion || boxHeight <= 0) return;
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(y, { toValue: 1, duration: 2000, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+        Animated.timing(y, { toValue: 0, duration: 2000, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => { loop.stop(); y.setValue(0); };
+  }, [reduceMotion, boxHeight, y]);
+
+  const onLayout = (event: LayoutChangeEvent) => setBoxHeight(event.nativeEvent.layout.height);
+
+  const line = (
+    <View style={{ height: SCAN_GLOW * 2, marginTop: -SCAN_GLOW, alignItems: 'center', justifyContent: 'center' }}>
+      <LinearGradient
+        colors={['rgba(86,84,168,0)', 'rgba(120,110,240,0.28)', 'rgba(86,84,168,0)']}
+        style={{ position: 'absolute', left: 0, right: 0, height: SCAN_GLOW * 2, borderRadius: SCAN_GLOW }}
+      />
+      <LinearGradient
+        start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
+        colors={['rgba(97,90,224,0)', 'rgba(120,110,240,0.85)', '#FFFFFF', 'rgba(120,110,240,0.85)', 'rgba(97,90,224,0)']}
+        style={{ height: 2, left: 0, right: 0, borderRadius: 1 }}
+      />
+    </View>
+  );
+
   return (
-    <Animated.View
-      style={{
-        position: 'absolute', left: 0, right: 0, height: 2, backgroundColor: palette.accent,
-        shadowColor: palette.accent, shadowOpacity: 0.6, shadowRadius: 8,
-        transform: [{ translateY: y.interpolate({ inputRange: [0, 1], outputRange: [0, height] }) }],
-      }}
-    />
+    <View pointerEvents="none" style={StyleSheet.absoluteFill} onLayout={onLayout}>
+      {boxHeight <= 0 ? null : reduceMotion ? (
+        <View style={{ position: 'absolute', left: 0, right: 0, top: boxHeight / 2 }}>{line}</View>
+      ) : (
+        <Animated.View
+          style={{
+            position: 'absolute', left: 0, right: 0, top: 0,
+            transform: [{ translateY: y.interpolate({ inputRange: [0, 1], outputRange: [0, boxHeight] }) }],
+          }}
+        >
+          {line}
+        </Animated.View>
+      )}
+    </View>
   );
 }
 
