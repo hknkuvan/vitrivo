@@ -229,6 +229,8 @@ Kaynaklar: [BFL fiyatlandırma](https://bfl.ai/pricing?category=flux.2), [BFL AP
 
 ### 2026-09-07 — Görsel kalite kök neden düzeltmesi (Codex; Hakan doğrudan düzeltme istedi)
 
+- Yayın engeli: API-only GitHub CI, mobil saf auth helper'ını import ederken kurulu olmayan `expo/tsconfig.base` arıyordu; Railway Wait for CI deploy'u atlıyordu. API Vitest'e açık dönüşüm ayarları, test .env izolasyonu ve ortak storage testleri için sıralı çalıştırma eklendi. Varsayılan komutla 116/116 test yeşil. Görsel düzeltme commit'i `66a0856`; canlıya çıkış `/health` r2 ile ayrıca doğrulanmalı.
+
 - Canlı arıza yeniden üretildi: aynı fotoğraf karşılaştırması 0–1 ölçeğinde `1` veriyor, backend 84/100 beklediği için mükemmel eşleşmeyi reddediyordu. Tam sayı 0–100 sözleşmesi, kontrollü hata davranışı, moda özgü bağlam ve retry geri bildirimi eklendi. Gerçek tekrar testinde aynı fotoğraf 100, yanlış kupa 0, profesyonel tuzluk ilk üretimde 90 puanla sonuçlandı (126.6 sn).
 - remove.bg auto'nun 1920×2560 kaynağı 433×577 preview'a düşürdüğü bulundu; full isteği, çözünürlük doğrulaması, cache sürümü, production'da local-basic engeli ve opak RGBA kontrolü düzeltildi. **Canlı full çağrısı kota/bakiye hatası veriyor; ücretli HD kredi olmadan arka plan / beyaz fon / kesim gerektiren Kimliği Koru akışı bloke.** Satın alma yapılmadı.
 - Mobilde perspektife geçişte önceden hazırlanmış kesim yerine orijinal kaynak seçiliyor; bu mobil değişiklik sonraki build'i bekler. Yeni TestFlight build talep edilmedi/başlatılmadı.

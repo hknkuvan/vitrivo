@@ -25,6 +25,10 @@ Mevcut karşılaştırıcıya **aynı fotoğrafı iki kere** göndererek arıza 
 - Kimliği Koru hâlâ kaynak ürün pikselleriyle kompozisyon yapar; kötü kaynak ışığını veya camın içindeki eski ortam yansımalarını profesyonel yeniden çekim gibi onaramaz.
 - Bütün modlar için gerçek insan kabul oranı ölçülmedi. Tek tuzluk testi “tüm ürünlerde kusursuz” kanıtı değildir. Kıyafet/takı/ev/araç gerçek veri seti testi ve gecikme optimizasyonu kalır.
 
-Test komutu: `DOTENV_CONFIG_PATH` var olmayan test yoluna ayarlanıp `npm test --workspace apps/api -- --no-file-parallelism`. Mevcut test dosyaları aynı storage klasörünü sildiğinden paralel çalıştırmada yarış var; .env izolasyonu testlerin gerçek e-posta sağlayıcısına gitmesini önlüyor. API build/typecheck ve mobil typecheck de çalıştırıldı.
+Test komutu: `npm test --workspace apps/api` — 22 dosyada 116 test geçti. `vitest.config.ts` test .env izolasyonunu ve aynı storage klasörünü silen entegrasyon testlerinin sıralı çalışmasını varsayılan yapar. API build/typecheck ve mobil typecheck de çalıştırıldı.
+
+## Yayını engelleyen CI hatası
+
+`66a0856` Railway deploy'u CI nedeniyle SKIPPED oldu. GitHub API job'ı mobil bağımlılıkları kurmuyor; `mobile-auth-flow.test.ts` saf TypeScript mobil helper'ı içe aktarınca Vite komşu mobil tsconfig'deki `expo/tsconfig.base` dosyasını arayıp çöküyordu. Bu hata önceki commit'lerin CI sonuçlarında da vardı. API Vitest yapılandırmasına açık JSON-string `tsconfigRaw` verildi: saf helper API test ayarlarıyla derlenir, CI'ye gereksiz Expo kurulumu eklenmez. Düzeltmenin canlı kabulü `/health` üzerinde `2026-09-07-r2` görülmesini gerektirir; yalnız push edilmiş olması deploy kanıtı değildir.
 
 Resmî kaynaklar: [remove.bg çözünürlük sözleşmesi](https://www.remove.bg/api), [GPT Image 2](https://developers.openai.com/api/docs/models/gpt-image-2).
