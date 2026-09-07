@@ -227,6 +227,11 @@ Kaynaklar: [BFL fiyatlandırma](https://bfl.ai/pricing?category=flux.2), [BFL AP
 
 ## Done
 
+### 2026-09-07 — Diğer dört modun kalite düzeltmesi (Codex; Hakan doğrudan istedi)
+
+- Kaynak kişi/oda kadrajını zorunlu kareye çevirmeme; 18 alt kategori için yerleştirme/giysi kuralları; bağımsız iki-görselli kişi/ortam doğrulaması ve yerleşim puanı. Birleşik kontrolün doğru araç + yanlış oda testini kabul etmesi gerçek çağrıyla yakalandı; bağımsız kontrol aynı hatayı 0 puanla reddetti. GPT Image 2 Medium korundu.
+- 4 eski + 4 yeni gerçek üretim, yeni dört çıktının son bağımsız kontrolü tamamlandı; hepsi bu temiz QA örneklerinde geçti. 144 test yeşil. Tüm ürünlerde kusursuzluk veya alt kategorilerin tamamında gerçek QA iddiası yok. Ayrıntı: `VISUALIZATION_QUALITY_2026-09-07.md`. Sürüm işareti `2026-09-07-r3`; TestFlight build'i istenmedi/alınmadı. Commit bu kaydı ekleyen `fix(visualization): preserve canvas and independently verify placement` commit'idir.
+
 ### 2026-09-07 — Görsel kalite kök neden düzeltmesi (Codex; Hakan doğrudan düzeltme istedi)
 
 - Yayın engeli: API-only GitHub CI, mobil saf auth helper'ını import ederken kurulu olmayan `expo/tsconfig.base` arıyordu; Railway Wait for CI deploy'u atlıyordu. API Vitest'e açık dönüşüm ayarları, test .env izolasyonu ve ortak storage testleri için sıralı çalıştırma eklendi. Varsayılan komutla 116/116 test yeşil. Görsel düzeltme commit'i `66a0856`; canlıya çıkış `/health` r2 ile ayrıca doğrulanmalı.

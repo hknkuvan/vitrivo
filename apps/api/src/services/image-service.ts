@@ -52,6 +52,8 @@ function logIdentityCheck(entry: {
   route: ProductIdentityRoute;
   attempts: 0 | 1 | 2;
   identityScore?: number;
+  contextScore?: number;
+  placementScore?: number;
   reasons?: string[];
   evaluationAvailable?: boolean;
   outcome: "identity_preserved_route" | "identity_preserved_fallback" | "generated" | "rejected";
@@ -62,6 +64,8 @@ function logIdentityCheck(entry: {
     route: entry.route,
     generation_attempts: entry.attempts,
     identity_score: entry.identityScore !== undefined ? Math.round(entry.identityScore) : null,
+    context_score: entry.contextScore ?? null,
+    placement_score: entry.placementScore ?? null,
     evaluation_available: entry.evaluationAvailable ?? true,
     reasons: entry.reasons?.slice(0, 6).map(reason => reason.slice(0, 240)) ?? [],
     outcome: entry.outcome,
@@ -470,19 +474,19 @@ export class ImageService {
     let generated = await runOnce();
     if (this.productIdentity.available()) {
       const comparisonContext = { mode, subtype, contextImage: context };
-      let comparison = await this.productIdentity.compare([item], generated, false, comparisonContext);
+      let comparison = await this.productIdentity.compare([item], generated, true, comparisonContext);
       this.assertIdentityEvaluation(comparison);
       if (!comparison.passed) {
         attempts = 2;
         generated = await runOnce(comparison.reasons);
-        comparison = await this.productIdentity.compare([item], generated, false, comparisonContext);
+        comparison = await this.productIdentity.compare([item], generated, true, comparisonContext);
         this.assertIdentityEvaluation(comparison);
       }
       if (!comparison.passed) {
-        logIdentityCheck({ jobId, route: "generative", attempts, identityScore: comparison.overallScore, reasons: comparison.reasons, outcome: "rejected" });
+        logIdentityCheck({ jobId, route: "generative", attempts, identityScore: comparison.overallScore, contextScore: comparison.contextScore, placementScore: comparison.placementScore, reasons: comparison.reasons, outcome: "rejected" });
         throw new IdentityValidationError(`${mode} önizlemesinde ürün yeterince korunamadı; sonuç gösterilmedi ve kredi iade edildi.`);
       }
-      logIdentityCheck({ jobId, route: "generative", attempts, identityScore: comparison.overallScore, outcome: "generated" });
+      logIdentityCheck({ jobId, route: "generative", attempts, identityScore: comparison.overallScore, contextScore: comparison.contextScore, placementScore: comparison.placementScore, outcome: "generated" });
     }
 
     const outputKey = this.objectKey(userId, `${randomUUID()}-visualize-${mode}-${subtype}.png`);

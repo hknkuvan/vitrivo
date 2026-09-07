@@ -37,12 +37,30 @@ describe("real-provider identity evaluation contract", () => {
   });
 
   it("supplies person context separately and allows wearing-induced folds in clothing", async () => {
-    mocks.create.mockResolvedValue({output_text:JSON.stringify(scores)});
+    mocks.create.mockResolvedValue({output_text:JSON.stringify({...scores,context_score:100,placement_score:100})});
     const image = await source();
     await service().compare([image],image,false,{mode:"clothing",subtype:"top",contextImage:image});
     const content = mocks.create.mock.calls[0]![0].input[0].content;
     expect(content.filter((part:{type:string})=>part.type==="input_image")).toHaveLength(3);
     expect(content[0].text).toContain("NOT another product");
     expect(content[0].text).toContain("NOT redesigned geometry");
+    const canvasRequest=mocks.create.mock.calls[1]![0];
+    expect(canvasRequest.text.format.name).toBe("vitrivo_canvas_comparison");
+    expect(canvasRequest.input[0].content.filter((part:{type:string})=>part.type==="input_image")).toHaveLength(2);
+    expect(canvasRequest.input[0].content[0].text).toContain("different setting is NEVER acceptable");
+  });
+
+  it.each([{context_score:40,placement_score:100},{context_score:100,placement_score:40}])("rejects perfect product scores when context or placement fails: %j", async (extra) => {
+    mocks.create.mockResolvedValue({output_text:JSON.stringify({...scores,...extra})});
+    const image=await source();
+    const result=await service().compare([image],image,true,{mode:"home",subtype:"wall_art",contextImage:image});
+    expect(result).toMatchObject({passed:false,evaluationAvailable:true,overallScore:100});
+    expect(result.reasons.length).toBeGreaterThan(1);
+  });
+
+  it("fails closed when visualization context scores are missing",async()=>{
+    mocks.create.mockResolvedValue({output_text:JSON.stringify(scores)});
+    const image=await source();
+    expect(await service().compare([image],image,true,{mode:"jewelry",subtype:"ring",contextImage:image})).toMatchObject({passed:false,evaluationAvailable:false});
   });
 });

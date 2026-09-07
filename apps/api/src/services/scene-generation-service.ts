@@ -72,13 +72,13 @@ const visualizationPrompts: Record<VisualizationMode, string> = {
   ].join(" "),
   jewelry: [
     "Create a realistic virtual jewelry try-on. The first image is the person's target body area and must remain the base photograph. The second image is the exact jewelry item.",
-    "Place exactly one copy on the anatomically correct anchor for its category, at physically believable scale and orientation. Preserve the person's identity, anatomy, skin texture, pose, clothing, and background.",
+    "Place the referenced jewelry on the anatomically correct anchor for its category, at physically believable scale and orientation. Preserve the person's identity, anatomy, skin texture, pose, clothing, and background.",
     "Preserve the jewelry's exact geometry, metal color, stones, setting, engraving, logo, and proportions. Add only natural contact, occlusion, reflection, and shadow. Never alter fingers, ears, neck, wrist, or facial features."
   ].join(" "),
   home: [
     "Create a realistic interior placement preview. The first image is the real room and must remain the base photograph. The second image is the exact furniture or home accessory to place.",
     "Add exactly one copy in a plausible open location without redesigning the room or removing existing objects. Preserve walls, doors, windows, floor, architecture, camera position, and the product's exact shape, material, color, pattern, hardware, logo, and proportions.",
-    "Match floor plane, perspective, lens, physical scale, ambient light, contact shadow, reflections, occlusion, and depth of field. The item must be stable, usable, and not float or intersect nearby objects."
+    "Match the category-appropriate supporting surface, perspective, lens, physical scale, ambient light, contact shadow, reflections, occlusion, and depth of field. The item must be stable, usable, and not float or intersect nearby objects."
   ].join(" "),
   vehicle: [
     "Create a realistic vehicle placement preview. The first image is the destination scene and must remain the base photograph. The second image is the exact vehicle to place.",
@@ -96,6 +96,38 @@ const clothingRegionPrompts = {
 } as const;
 
 export type ClothingSubtype = keyof typeof clothingRegionPrompts;
+
+// A wall picture, a rug and a chair must not share a generic floor-placement rule.
+const placementRegionPrompts: Record<Exclude<VisualizationSubtype, ClothingSubtype>, string> = {
+  earring: "Anchor to the visible earlobe/piercing, not hair or cheek. Reproduce the referenced earring design once per visible ear when a matching pair is shown; do not invent a second different design or expose a hidden ear. Use realistic ear-relative size and gravity.",
+  necklace: "Drape one continuous chain naturally around the neck under hair where occluded. Center the pendant on the chest with gravity, following the visible neckline. Keep the exact pendant, stone count and chain construction; do not stretch the pendant or turn it into a choker.",
+  bracelet: "Wrap one bracelet around the visible wrist with continuous geometry and natural skin contact; the rear section is occluded by the wrist. Do not place it on the palm or forearm, duplicate it or change fingers.",
+  ring: "Place one ring on one clearly visible finger near its base. The band must wrap around that finger and be occluded behind it. Preserve finger count and joints, stone setting and ring proportions; do not add a second ring.",
+  seating: "Place the chair/sofa on open floor with every supporting foot/base grounded. Use doorways and room features for approximate human seating scale. Preserve the exact back, arms, base and upholstery; leave practical access around it.",
+  table: "Ground all table legs/base on the room floor; match tabletop perspective to the camera and use plausible human scale. Preserve the reference's exact leg count, top shape and construction.",
+  lighting: "Infer the fixture type only from the product reference: floor lamp stands on the floor, table lamp on a suitable existing surface, pendant hangs from the ceiling, sconce mounts to a wall. Do not convert between fixture types or invent furniture to support it.",
+  rug: "Lay the rug FLAT on the floor plane, never upright or hovering. Perspective-foreshorten its exact pattern, border and rectangular/round outline consistently with the room. Preserve its weave and pattern rather than painting a new one.",
+  wall_art: "Mount the artwork FLUSH on a suitable visible wall at plausible eye height, never on the floor. Preserve the exact artwork, frame and aspect ratio; match the wall plane and add only a subtle frame contact shadow.",
+  decor: "Infer the intended support from the object: place tabletop decor on an existing suitable surface, floor decor on the floor, wall decor against a wall. Never invent a table or remodel the room to make the object fit.",
+  car: "Place one complete car within an open parking/driving area with all visible tires grounded. Preserve the reference's visible side and front/rear; choose placement to suit that viewpoint instead of inventing a new car side. Preserve wheel spoke pattern, grille, lamps and badges.",
+  motorcycle: "Place one motorcycle on open paved ground, with two wheels aligned and supported by a visible reference-supported stand if present. Keep mirrors, handlebars, forks, exhaust and bodywork intact; no rider or invented car-like wheels.",
+  bicycle: "Place one bicycle on suitable ground with its two wheels in the same plane, preserving frame triangles, spokes, chain, pedals and handlebars. Use a plausible supported stance without inventing a rider.",
+  other: "Infer the vehicle type from the reference and place it on a physically appropriate open surface with its actual support points grounded. Preserve its original orientation and visible construction; do not convert it into a car."
+};
+
+const contextCanvasInstruction = "CANVAS LOCK: Image 1 defines the output framing, camera position and aspect ratio. Retain its complete field of view; do not crop, zoom, stretch anatomy, expand the scene or recompose into a square. Image 2 supplies ONLY the item: never import its backdrop, mannequin, model, stand, packaging or studio shadow. Change only the target region and physically necessary contact shadows/occlusions. Match the sharpness, lighting and grain of Image 1, without global beauty retouching.";
+
+/** Preserve the base photo's ratio at approximately 1 MP, within GPT Image 2's size contract. */
+export function visualizationOutputSize(width: number, height: number): string {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0 || Math.max(width / height, height / width) > 3) {
+    throw new SceneGenerationError("Yerleştirme fotoğrafı en fazla 3:1 en-boy oranında olmalı.", 400, "INVALID_CONTEXT_ASPECT_RATIO");
+  }
+  const scale = Math.sqrt((1024 * 1024) / (width * height));
+  const w = Math.floor(width * scale / 16) * 16;
+  const h = Math.floor(height * scale / 16) * 16;
+  // Quantization must not push an exactly 3:1 photo beyond the API limit.
+  return `${Math.min(w, h * 3)}x${Math.min(h, w * 3)}`;
+}
 
 type Operation = "generate" | "generateBackground" | "generateAngleVariant" | "visualize" | "identityLockGenerate" | "professionalReshootGenerate";
 
@@ -353,6 +385,7 @@ export class SceneGenerationService {
     const prompt = [
       visualizationPrompts.clothing,
       clothingRegionPrompts[subtype],
+      contextCanvasInstruction,
       identityFeedback.length ? `Correct the previous candidate's specific defects: ${identityFeedback.join("; ")}. Rebuild from the original references, preserving all unaffected details.` : "",
       "Preserve the person's face, hair, skin tone, body shape, pose, hands, and the entire background exactly. Do not slim, retouch, or restyle the person.",
       "This is a visual preview only; it does not guarantee real-world fit or size.",
@@ -365,7 +398,8 @@ export class SceneGenerationService {
     form.append("image[]", new Blob([new Uint8Array(garmentImage)], { type: "image/png" }), "garment-reference.png");
     form.append("prompt", prompt);
     form.append("quality", FIXED_IMAGE_QUALITY);
-    form.append("size", "1024x1024");
+    const personSize = await sharp(personImage).metadata();
+    form.append("size", visualizationOutputSize(personSize.width!, personSize.height!));
     form.append("output_format", "png");
 
     const response = await this.request("https://api.openai.com/v1/images/edits", {
@@ -391,6 +425,8 @@ export class SceneGenerationService {
     }
     const prompt = [
       visualizationPrompts[mode],
+      contextCanvasInstruction,
+      placementRegionPrompts[subtype as keyof typeof placementRegionPrompts],
       identityFeedback.length ? `Correct the previous candidate's specific defects: ${identityFeedback.join("; ")}. Rebuild from the original references, preserving all unaffected details.` : "",
       `The selected category is ${subtype.replaceAll("_", " ")}; obey that placement region precisely.`,
       "Return one photorealistic finished photograph based on the first image, not a collage or comparison. The second image is reference material only and must not appear as a separate panel.",
@@ -403,7 +439,8 @@ export class SceneGenerationService {
     form.append("image[]", new Blob([new Uint8Array(itemImage)], { type: "image/png" }), "product-reference.png");
     form.append("prompt", prompt);
     form.append("quality", FIXED_IMAGE_QUALITY);
-    form.append("size", "1024x1024");
+    const contextSize = await sharp(contextImage).metadata();
+    form.append("size", visualizationOutputSize(contextSize.width!, contextSize.height!));
     form.append("output_format", "png");
 
     const response = await this.request("https://api.openai.com/v1/images/edits", {

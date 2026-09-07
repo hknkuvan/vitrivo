@@ -23,6 +23,8 @@ export type ProductIdentityComparison = {
   colorScore: number;
   materialScore: number;
   brandingScore: number;
+  contextScore?: number;
+  placementScore?: number;
   severeMismatch: boolean;
   reasons: string[];
 };
@@ -53,6 +55,14 @@ const comparisonSchema = z.object({
   color_score: z.number().int().min(0).max(100),
   material_score: z.number().int().min(0).max(100),
   branding_score: z.number().int().min(0).max(100),
+  severe_mismatch: z.boolean(),
+  reasons: z.array(z.string()).max(6)
+});
+
+const contextComparisonSchema = z.object({
+  score_scale: z.literal("0_to_100"),
+  context_score: z.number().int().min(0).max(100),
+  placement_score: z.number().int().min(0).max(100),
   severe_mismatch: z.boolean(),
   reasons: z.array(z.string()).max(6)
 });
@@ -132,7 +142,7 @@ export class ProductIdentityService implements ProductIdentityAnalyzer {
           "Compare one generated ecommerce photograph against reference photos of the exact same physical product.",
           "SCORING CONTRACT: every score is an INTEGER PERCENTAGE from 0 to 100. 100 = exact match, 90 = close match with minor acceptable differences, 50 = substantial drift, 0 = unrelated. Identical source and candidate images must score 100, NEVER 1. Do not use normalized 0-1 scores or probabilities. Set score_scale to 0_to_100.",
           context ? `The FIRST ${Math.min(references.length, 3)} image(s) are PRODUCT REFERENCES. The PENULTIMATE image is the original destination/person context, NOT another product. The LAST image is the generated candidate.` : "All images except the last are SOURCE REFERENCES; the LAST image is the GENERATED CANDIDATE.",
-          "Allow only changes caused by lighting, background, crop, lens correction, and a viewpoint supported by the source references.",
+          context ? "Allow only the mode-specific target-region edits described below. The original context's framing and unrelated regions must be preserved." : "Allow only changes caused by lighting, background, crop, lens correction, and a viewpoint supported by the source references.",
           context ? visualizationComparisonInstructions(context) : "Compare the product itself, not the background or its position in the frame. For glass/metal, physically appropriate changes to environmental reflections and refraction are allowed; preserve shape, material and contents.",
           "Score identity fidelity for geometry/silhouette, proportions and part count; base color/pattern; material/texture/transparency/contents; and exact visible logo, label, typography and markings.",
           "If no branding or readable text exists in the source and none was invented in the candidate, branding_score is 100. Do not penalize absent branding or unreadable microscopic text without visible evidence of alteration.",
@@ -141,7 +151,16 @@ export class ProductIdentityService implements ProductIdentityAnalyzer {
         ].join(" "),
         [...references.slice(0, 3), ...(context ? [context.contextImage] : []), candidate]
       ));
-      const passed = identityScoresPass({
+      // Product and canvas judgments must be independent. A real negative control
+      // (correct car, beach instead of source room) fooled the combined evaluator.
+      const canvas = context ? await this.compareCanvas(context, candidate) : undefined;
+      const contextScore = canvas?.context_score;
+      const placementScore = canvas?.placement_score;
+      const contextPassed = !context || (canvas !== undefined && !canvas.severe_mismatch && canvas.context_score >= 85 && canvas.placement_score >= 80);
+      const reasons = [...(canvas?.reasons ?? []), ...output.reasons];
+      if (contextScore !== undefined && contextScore < 85) reasons.push("Restore the original person's identity/anatomy, room structure and unedited framing outside the target region.");
+      if (placementScore !== undefined && placementScore < 80) reasons.push("Correct target-region placement, realistic scale, grounding, occlusion and matching light.");
+      const passed = contextPassed && identityScoresPass({
         overallScore: output.overall_score,
         shapeScore: output.shape_score,
         colorScore: output.color_score,
@@ -151,14 +170,16 @@ export class ProductIdentityService implements ProductIdentityAnalyzer {
       }, criticalTextOrLogo, this.config.PRODUCT_IDENTITY_MIN_SCORE);
       return {
         evaluationAvailable: true,
+        contextScore,
+        placementScore,
         passed,
         overallScore: output.overall_score,
         shapeScore: output.shape_score,
         colorScore: output.color_score,
         materialScore: output.material_score,
         brandingScore: output.branding_score,
-        severeMismatch: output.severe_mismatch,
-        reasons: output.reasons
+        severeMismatch: output.severe_mismatch || Boolean(canvas?.severe_mismatch),
+        reasons
       };
     } catch (error) {
       console.warn("Ürün kimlik karşılaştırması başarısız:", error instanceof Error ? error.message : error);
@@ -166,12 +187,40 @@ export class ProductIdentityService implements ProductIdentityAnalyzer {
     }
   }
 
-  private async structuredVision(name: string, schema: Record<string, unknown>, prompt: string, images: Buffer[]) {
+  private async compareCanvas(context: IdentityComparisonContext, candidate: Buffer) {
+    return contextComparisonSchema.parse(await this.structuredVision(
+      "vitrivo_canvas_comparison",
+      {
+        type: "object", additionalProperties: false,
+        required: ["score_scale", "context_score", "placement_score", "severe_mismatch", "reasons"],
+        properties: {
+          score_scale: { type: "string", enum: ["0_to_100"] },
+          context_score: { type: "integer", minimum: 0, maximum: 100 },
+          placement_score: { type: "integer", minimum: 0, maximum: 100 },
+          severe_mismatch: { type: "boolean" },
+          reasons: { type: "array", maxItems: 6, items: { type: "string" } }
+        }
+      },
+      [
+        "Verify whether an image edit preserved its SOURCE CANVAS. Exactly TWO images follow: first ORIGINAL CANVAS, second EDITED RESULT. No product reference photo is provided in this check.",
+        `Requested edit: ${context.mode}/${context.subtype}, insert/wear the item in the original canvas.`,
+        "The RESULT must depict the SAME person/room/location and SAME camera framing as the ORIGINAL CANVAS. A different setting is NEVER acceptable, even if the product looks correct or the new scene is attractive. Compare the actual content of the two images, not their presence in this request.",
+        "For example, original empty indoor room vs resulting outdoor car park is context_score 0 and severe_mismatch true. The fact that the original file still exists does not count as preserving it in the result.",
+        "For people compare facial structure, expression, skin, hair, pose, hands and clothes outside the target region. For places compare walls, openings, horizon, road markings and existing objects. Only item-covered regions and physically necessary shadows/occlusion may change. Natural clothing folds are allowed; a different person, remodeled room or missing anatomy is not.",
+        "context_score: INTEGER 0-100, 100 = same original canvas outside the edit, 0 = unrelated/destroyed. placement_score: INTEGER 0-100 for correct selected region, realistic scale, contact, lighting and occlusion. severe_mismatch is true for wrong person/location, malformed anatomy, floating/misplaced item or missing target region. Give concise observable defect reasons, not generic praise."
+      ].join(" "),
+      [context.contextImage, candidate],
+      ["ORIGINAL CANVAS — this person/location must survive the edit:", "EDITED RESULT — compare its unedited areas directly to the ORIGINAL CANVAS:"]
+    ));
+  }
+
+  private async structuredVision(name: string, schema: Record<string, unknown>, prompt: string, images: Buffer[], labels?: string[]) {
     const client = new OpenAI({ apiKey: this.config.OPENAI_API_KEY });
     const content: Array<{ type: "input_text"; text: string } | { type: "input_image"; image_url: string; detail: "high" }> = [
       { type: "input_text", text: prompt }
     ];
-    for (const image of images) {
+    for (const [index, image] of images.entries()) {
+      if (labels?.[index]) content.push({ type: "input_text", text: labels[index]! });
       const normalized = await sharp(image).rotate().resize(1280, 1280, { fit: "inside", withoutEnlargement: true })
         .flatten({ background: "#ffffff" }).jpeg({ quality: 95, chromaSubsampling: "4:4:4" }).toBuffer();
       content.push({ type: "input_image", image_url: `data:image/jpeg;base64,${normalized.toString("base64")}`, detail: "high" });
