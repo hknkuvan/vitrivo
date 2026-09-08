@@ -166,7 +166,9 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     scene_generation: imageService.compositionMode(),
     scene_provider: config.OPENAI_API_KEY ? "openai" : "unavailable",
     scene_quality: imageService.compositionMode() === "local" ? "local" : "gpt-image-2:medium",
-    virtual_try_on: config.OPENAI_API_KEY ? "gpt-image-2:clothing-tryon-beta" : "unavailable",
+    virtual_try_on: !config.OPENAI_API_KEY || config.CLOTHING_TRYON_MODE === "off"
+      ? "unavailable"
+      : config.CLOTHING_TRYON_MODE === "on" ? "gpt-image-2:clothing-tryon" : "gpt-image-2:clothing-tryon-beta",
     route_table: ROUTE_TABLE_VERSION,
     copy_generation: config.OPENAI_API_KEY ? "openai" : "local-template",
     database: config.DATABASE_URL ? "supabase-postgres" : "memory",
@@ -563,6 +565,10 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     const userId = (request as AuthenticatedRequest).userId;
     const creditCost = 3;
     if (!config.OPENAI_API_KEY) return response.status(503).json({ error: "Gerçek hayatta gör modu için görsel sağlayıcısı yapılandırılmamış.", code: "VISUALIZATION_PROVIDER_NOT_CONFIGURED" });
+    // Q05: Kıyafet Deneme yayın kapısı — kör QA eşiği geçilene kadar kapalı tutulabilir.
+    if (input.mode === "clothing" && config.CLOTHING_TRYON_MODE === "off") {
+      return response.status(503).json({ error: "Kıyafet Deneme şu anda kapalı.", code: "CLOTHING_TRYON_DISABLED" });
+    }
     if (await dailyLimitReached(store, userId, config.AI_JOB_LIMIT_PER_DAY)) return response.status(429).json({ error: "Günlük yapay zekâ işlem sınırına ulaştınız.", code: "DAILY_AI_LIMIT" });
     if (await globalDailyLimitReached(store, config.AI_GLOBAL_JOB_LIMIT_PER_DAY)) return response.status(503).json({ error: "Sistem geneli günlük AI kapasitesine ulaşıldı, lütfen daha sonra tekrar deneyin.", code: "AI_CAPACITY_REACHED" });
     if ((await store.creditBalance(userId)) < creditCost) return response.status(402).json({ error: `Bu işlem için en az ${creditCost} kredi gerekiyor.`, code: "INSUFFICIENT_CREDITS" });
@@ -576,6 +582,11 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
       : undefined;
     try {
       await imageService.assertVisualizationInputReady(input.item_object_key, input.mode, input.subtype, target, input.language);
+      // Q05: Kıyafet Deneme'de çoklu kişi / kişi yok / yanlış giysi tipi / eksik beden
+      // ücretli çağrıdan önce reddedilir (context=kişi, item=kıyafet).
+      if (input.mode === "clothing") {
+        await imageService.assertClothingTryOnReady(input.context_object_key, input.item_object_key, input.subtype, input.language);
+      }
     } catch (error) {
       if (error instanceof InputGateError) {
         return response.status(error.statusCode).json({ error: error.message, code: error.code, guidance: error.guidance });

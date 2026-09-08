@@ -17,6 +17,11 @@ const schema = z.object({
    * (piksel-kilitli kompozit) ile tam üretken hat arasında seçim yapar.
    */
   IMAGE_COMPOSITION_MODE: z.enum(["auto", "hybrid", "openai", "local"]).default("auto"),
+  /**
+   * Q05: Kıyafet Deneme yayın kapısı. "beta" = açık ama "görsel önizleme (beta)" etiketiyle
+   * (varsayılan); "on" = 10 örnek kör QA ≥%90 sonrası genel; "off" = 503 (kapalı).
+   */
+  CLOTHING_TRYON_MODE: z.enum(["beta", "on", "off"]).default("beta"),
   PHOTOROOM_API_KEY: z.string().optional(),
   BACKGROUND_REMOVAL_MODE: z.enum(["auto", "removebg", "photoroom", "local-ai", "local-basic"]).default("auto"),
   /**

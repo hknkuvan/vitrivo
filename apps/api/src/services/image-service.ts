@@ -10,7 +10,7 @@ import { PerspectiveCorrectionService, type PerspectivePoint } from "./perspecti
 import { SceneGenerationService, type OpenAiQuality } from "./scene-generation-service.js";
 import { GPT_IMAGE_2_ESTIMATED_USD, GPT_IMAGE_2_LOW_BACKGROUND_ESTIMATED_USD } from "./pricing.js";
 import { ShapeAnalysisService } from "./shape-analysis-service.js";
-import { InputGateService } from "./input-gate-service.js";
+import { InputGateService, InputGateError } from "./input-gate-service.js";
 import { distinctReferenceCount } from "./reference-set-service.js";
 import type { PlacementTarget } from "../domain.js";
 import { ProductIdentityService, type ProductIdentityAnalyzer, type ProductIdentityRoute } from "./product-identity-service.js";
@@ -265,6 +265,38 @@ export class ImageService {
   ) {
     const itemPhoto = await this.storage.get(itemObjectKey);
     return this.inputGate.assertVisualizationReady(itemPhoto, mode, subtype, target, language);
+  }
+
+  clothingTryOnMode() {
+    return this.config.CLOTHING_TRYON_MODE;
+  }
+
+  /**
+   * Q05: Kıyafet Deneme ücretli çağrısından ÖNCE — çoklu kişi / kişi yok / yanlış giysi
+   * tipi / eksik beden ücretli çağrıdan önce reddedilir. Vision yoksa kapı uygulanmaz
+   * (geçişe izin) ama sonuç yine Beta.
+   */
+  async assertClothingTryOnReady(personObjectKey: string, garmentObjectKey: string, subtype: VisualizationSubtype, language: "tr" | "en" = "tr") {
+    if (!this.productIdentity.assessTryOnInput) return;
+    const [person, garment] = await Promise.all([this.storage.get(personObjectKey), this.storage.get(garmentObjectKey)]);
+    const result = await this.productIdentity.assessTryOnInput(person, garment, subtype);
+    if (!result.available) return;
+    const pick = (tr: string, en: string) => (language === "tr" ? tr : en);
+    if (result.personCount === 0) {
+      throw new InputGateError(pick("Fotoğrafta bir kişi görünmüyor.", "No person is visible in the photo."), 422, "TRYON_NO_PERSON");
+    }
+    if (result.personCount > 1) {
+      throw new InputGateError(pick("Fotoğrafta birden fazla kişi var; tek kişilik bir fotoğraf kullanın.", "The photo has more than one person; use a photo with a single person."), 422, "TRYON_MULTIPLE_PEOPLE");
+    }
+    if (!result.garmentMatchesSubtype) {
+      throw new InputGateError(pick("İkinci fotoğraf seçilen kıyafet tipiyle eşleşmiyor.", "The second photo does not match the selected garment type."), 422, "TRYON_WRONG_GARMENT_TYPE");
+    }
+    if ((subtype === "dress" || subtype === "outerwear") && !result.fullBodyVisible) {
+      throw new InputGateError(pick("Elbise/dış giyim önizlemesi için kişinin tamamı kadraja girmeli.", "The full person must be in frame for a dress or outerwear preview."), 422, "TRYON_BODY_NOT_FULLY_VISIBLE");
+    }
+    if (!result.targetAreaVisible) {
+      throw new InputGateError(pick("Kıyafetin giyileceği bölge fotoğrafta net görünmüyor.", "The area where the garment would be worn is not clearly visible."), 422, "TRYON_TARGET_AREA_HIDDEN");
+    }
   }
 
   async adjust(objectKey: string, userId: string, options: { brightness: number; saturation: number; warmth: number; sharpness: number }) {

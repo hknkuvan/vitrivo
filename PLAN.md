@@ -271,9 +271,19 @@ Kaynaklar: [BFL fiyatlandırma](https://bfl.ai/pricing?category=flux.2), [BFL AP
 
 ## Done
 
+### 2026-09-08 — Q05: Kıyafet Deneme bölgesel + dürüst Beta (Claude)
+
+- **commit `<pending>`** (API + mobil). AI prompt zaten bölgesel (üst/alt/elbise/dış giyim + kişi koruma); migration YOK; Railway/EAS yok.
+- **`CLOTHING_TRYON_MODE`** config (`beta` varsayılan | `on` | `off`). `off` → visualize clothing `503 CLOTHING_TRYON_DISABLED` (kredi düşmez). `/health.virtual_try_on` moda göre `...clothing-tryon-beta` / `...clothing-tryon` / `unavailable`. → "gerçek set eşiğini geçene kadar Beta" feature-flag'i.
+- **`ProductIdentityService.assessTryOnInput`** (ucuz gpt-4.1-mini vision, ücretli görsel çağrısı DEĞİL): person_count / garment_matches_subtype / full_body_visible / target_area_visible. Vision yoksa `available:false` → kapı uygulanmaz (geçiş serbest, sonuç yine Beta).
+- **`ImageService.assertClothingTryOnReady`** → `/api/images/visualize` (clothing) Q02 kapısından SONRA, kredi düşümünden ÖNCE: `TRYON_MULTIPLE_PEOPLE` / `TRYON_NO_PERSON` / `TRYON_WRONG_GARMENT_TYPE` / `TRYON_BODY_NOT_FULLY_VISIBLE` / `TRYON_TARGET_AREA_HIDDEN` (TR/EN). Reddedilen girdide iş/kredi/ücretli çağrı yok.
+- Kişi = `context`, kıyafet = `item` sırası doğrulandı (`clothingTryOn(person, garment)`); post-üretim kişi tuvali (canvas) ile kıyafet ROI'si zaten bağımsız değerlendiriliyor (`compare` + `compareCanvas`), tek nedenli retry sonra iade (mevcut).
+- **Mobil**: Kıyafet Deneme kartı açıklaması "özel virtual try-on modeli" (FASHN kalıntısı yanlış ifade) → "AI ile önizleyin (beta) — beden/ölçü garantisi değildir". Sonuç ekranında zaten "görsel önizleme; gerçek beden/ölçü farklı olabilir" uyarısı var.
+- Testler: `tests/clothing-tryon.test.ts` (9). 204 API testi yeşil, tsc+build temiz, mobil tsc + expo-doctor 18/18.
+
 ### 2026-09-08 — Q04: Profesyonel Yeniden Çekim referans + kimlik kontrollü premium hat (Claude)
 
-- **commit `<pending>`** (API). Üretken rota `gpt-image-2 medium` korundu (otomatik high yok); migration YOK; Railway/EAS yok.
+- **commit `70be5af`** (API). Üretken rota `gpt-image-2 medium` korundu (otomatik high yok); migration YOK; Railway/EAS yok.
 - **`reference-set-service.ts`** (yeni): algısal aHash + Hamming ile `dedupeReferences` / `distinctReferenceCount`. Aynı/yakın-kopya referanslar tek sayılır.
 - **`generateWithIdentityGuard`**: açı politikası artık `distinctReferenceCount ≥ 2` ise `reference_supported`, değilse `locked` (yakın-kopya iki foto açı kilidini AÇMAZ). `professionalReshootGenerate` tek referansta zaten "VIEWPOINT GUARD" promptu; retry promptu somut `identityFeedback` nedenlerini ekler, aynı promptu tekrarlamaz.
 - **Cam/yazı-logo kritik ürün → Kimliği Koru (Q03)**: risk analizi GÜVENİLİR (`confident`) biçimde glass/critical dediğinde profesyonel rota bile `identity_preserved`'e gider; vision flaky (`confident:false` / conservative) ise profesyonel üretken hatta kalır (degrade yok). `ProductRiskAssessment.confident` eklendi.

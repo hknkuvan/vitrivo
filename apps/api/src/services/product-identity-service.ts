@@ -37,10 +37,21 @@ export type IdentityComparisonContext = {
   contextImage: Buffer;
 };
 
+/** Q05: Kıyafet Deneme ücretli çağrı öncesi giriş kontrolü. */
+export type TryOnInputAssessment = {
+  available: boolean;
+  personCount: number;
+  garmentMatchesSubtype: boolean;
+  fullBodyVisible: boolean;
+  targetAreaVisible: boolean;
+  reasons: string[];
+};
+
 export interface ProductIdentityAnalyzer {
   available(): boolean;
   assess(references: Buffer[], category?: string): Promise<ProductRiskAssessment>;
   compare(references: Buffer[], candidate: Buffer, criticalTextOrLogo: boolean, context?: IdentityComparisonContext): Promise<ProductIdentityComparison>;
+  assessTryOnInput?(personImage: Buffer, garmentImage: Buffer, subtype: VisualizationSubtype): Promise<TryOnInputAssessment>;
 }
 
 const assessmentSchema = z.object({
@@ -132,6 +143,62 @@ export class ProductIdentityService implements ProductIdentityAnalyzer {
     } catch (error) {
       console.warn("Ürün kimlik risk analizi başarısız; güvenli rota seçildi:", error instanceof Error ? error.message : error);
       return conservativeAssessment("Ürün riski doğrulanamadığı için Kimliği Koru seçildi.");
+    }
+  }
+
+  /**
+   * Q05: Kıyafet Deneme'de ücretli görsel çağrısından ÖNCE ucuz bir vision kontrolü
+   * (gpt-4.1-mini). Vision yapılandırılmamışsa `available:false` döner — çağıran
+   * geçişe izin verir (kapı uygulanamaz), sonuç yine Beta etiketiyle sunulur.
+   */
+  async assessTryOnInput(personImage: Buffer, garmentImage: Buffer, subtype: VisualizationSubtype): Promise<TryOnInputAssessment> {
+    if (!this.available()) {
+      return { available: false, personCount: 1, garmentMatchesSubtype: true, fullBodyVisible: true, targetAreaVisible: true, reasons: [] };
+    }
+    try {
+      const schema = {
+        type: "object", additionalProperties: false,
+        required: ["person_count", "garment_matches_subtype", "full_body_visible", "target_area_visible", "reasons"],
+        properties: {
+          person_count: { type: "integer", minimum: 0, maximum: 20 },
+          garment_matches_subtype: { type: "boolean" },
+          full_body_visible: { type: "boolean" },
+          target_area_visible: { type: "boolean" },
+          reasons: { type: "array", maxItems: 6, items: { type: "string" } }
+        }
+      } as const;
+      const output = z.object({
+        person_count: z.number().int(),
+        garment_matches_subtype: z.boolean(),
+        full_body_visible: z.boolean(),
+        target_area_visible: z.boolean(),
+        reasons: z.array(z.string()).max(6)
+      }).parse(await this.structuredVision(
+        "vitrivo_tryon_input",
+        schema,
+        [
+          "Exactly TWO images follow: first the PERSON PHOTO, second the GARMENT REFERENCE.",
+          `The user wants a virtual clothing preview for garment type "${subtype}" (top, bottom, dress, or outerwear).`,
+          "person_count: how many distinct real people appear in the PERSON PHOTO (0 if none / not a person photo).",
+          "garment_matches_subtype: true only if the GARMENT REFERENCE is clearly the requested garment type.",
+          "full_body_visible: true if the person is shown at least from head to hips (top/bottom) or head to ankles (dress/outerwear) with the target area unobstructed.",
+          "target_area_visible: true if the body region that would wear this garment is visible and not cropped or hidden.",
+          "Report concise observable reasons only."
+        ].join(" "),
+        [personImage, garmentImage],
+        ["PERSON PHOTO:", "GARMENT REFERENCE:"]
+      ));
+      return {
+        available: true,
+        personCount: output.person_count,
+        garmentMatchesSubtype: output.garment_matches_subtype,
+        fullBodyVisible: output.full_body_visible,
+        targetAreaVisible: output.target_area_visible,
+        reasons: output.reasons
+      };
+    } catch (error) {
+      console.warn("Kıyafet deneme giriş kontrolü başarısız; geçişe izin verildi:", error instanceof Error ? error.message : error);
+      return { available: false, personCount: 1, garmentMatchesSubtype: true, fullBodyVisible: true, targetAreaVisible: true, reasons: [] };
     }
   }
 
