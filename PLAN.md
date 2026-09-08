@@ -271,9 +271,17 @@ Kaynaklar: [BFL fiyatlandırma](https://bfl.ai/pricing?category=flux.2), [BFL AP
 
 ## Done
 
+### 2026-09-08 — Q03: Kimliği Koru kaynak-piksel kilitli kompozit hattı (Claude)
+
+- **commit `<pending>`** (API). AI prompt/fiyat değişmedi; migration YOK; Railway/EAS yok.
+- **`composeIdentityPreserved`**: opak kaynakta artık doğrulanmış segmentasyon sağlayıcısının kesimi (`createTransparentCutout` → `assertCutoutQuality`) kullanılır; kesim başarısızsa hata yukarı fırlar (worker kredi iade) — **üretken fallback yok**. Şeffaf kaynak zaten olduğu gibi korunur.
+- **`HybridCompositionService.compose`**: ürün oranı bozulmaz; uzaktan çekilmiş küçük ürün kutuyu doldurmak için aşırı büyütülmez (en fazla 1.3×) → kaynak ölçek/kadraj algısı korunur. Temas gölgesi ürün z-sırasının altında (ürünün üzerine taşmaz).
+- Yapı gereği ürün pikselleri hiçbir üretken çağrıya girmez: `identityLockScene` yalnız prompt'lu `images/generations` (görsel eklenmez); prompt "EMPTY ... no product ... no occluders" ile ikinci ürün/merkez nesne üretimini yasaklar.
+- Testler: `tests/identity-preserved-composite.test.ts` (4 — negatif üretken-çağrı, piksel/oran koruması, kesim 402 → hata + sıfır sahne çağrısı, plaka promptu). 189 API testi yeşil, tsc+build temiz.
+
 ### 2026-09-08 — Q02: Ortak giriş kalite kapısı + mod bazlı hedef-bölge sözleşmesi (Claude)
 
-- **commit `<pending>`** (API + mobil). AI modeli/prompt/fiyat değişmedi; migration YOK; Railway/EAS yok.
+- **commit `2105fad`** (API + mobil). AI modeli/prompt/fiyat değişmedi; migration YOK; Railway/EAS yok.
 - **`domain.ts`**: `PlacementTarget` (`region` normalize 0–1, `surface`, `anchor`, `bodyPart`), `placementSurfaces`, `bodyParts`, `EXPECTED_BODY_PART` (alttür→organ).
 - **`InputGateService`** (yeni): `assertVisualizationReady(itemPhoto, mode, subtype, target, language)` — ücretli çağrıdan ÖNCE: (1) foto kalite kapısı (bulanık/karanlık/aşırı parlak/çok düşük çözünürlük → `INPUT_QUALITY_*`), (2) hedef bölge sınır + alan (`TARGET_TOO_SMALL`/`TARGET_TOO_LARGE`/`TARGET_REGION_OUT_OF_BOUNDS`), (3) mod sözleşmesi: `JEWELRY_ANCHOR_MISSING`/`JEWELRY_ANCHOR_OUT_OF_BOUNDS`, `ROOM_SURFACE_MISSING`/`WRONG_ROOM_SURFACE`, `VEHICLE_SURFACE_MISSING`/`WRONG_VEHICLE_SURFACE` (yolsuz araç sahnesi), `CLOTHING_REGION_MISMATCH`, (4) `TARGET_WRONG_BODY_PART` (yanlış organ), (5) `GARMENT_NOT_FULLY_VISIBLE`. Her hata TR/EN düzeltilebilir `guidance` taşır. Hedef gönderilmezse güvenli varsayılan (eski istemci crash olmaz).
 - **`ImageService.assertVisualizationInputReady`**: stored objeyi yükleyip kapıyı uygular.

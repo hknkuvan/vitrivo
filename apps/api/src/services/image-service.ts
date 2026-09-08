@@ -618,7 +618,12 @@ export class ImageService {
     // does not prove the background has been removed.
     const hasTransparency = metadata.hasAlpha && (await sharp(source).stats()).channels.at(-1)!.min < 250;
     if (!hasTransparency) {
-      const removed = await this.removeBackground(sourceObjectKey, userId);
+      // Q03: doğrulanmış alfa kesimi. Segmentasyon sağlayıcısı varsa yalnız onun
+      // (assertCutoutQuality'den geçen) çıktısını kullan; kesim başarısızsa hata
+      // yukarı fırlar (worker kredi iade eder) — ASLA üretken fallback yok.
+      const removed = this.backgroundRemoval.supportsAlphaCutout()
+        ? await this.createTransparentCutout(sourceObjectKey, userId)
+        : await this.removeBackground(sourceObjectKey, userId);
       cutoutObjectKey = removed.objectKey;
       cutout = await this.storage.get(removed.objectKey);
     }

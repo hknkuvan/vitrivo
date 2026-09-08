@@ -17,17 +17,23 @@ const placementByScene: Record<SceneId, { maxWidth: number; maxHeight: number; f
 export class HybridCompositionService {
   async compose(productInput: Buffer, backgroundInput: Buffer, sceneId: SceneId) {
     const placement = placementByScene[sceneId];
-    const product = await sharp(productInput)
+    // Q03: kaynak ölçek/oran korunur. Ürün oranı bozulmaz ve uzaktan çekilmiş küçük
+    // bir ürün kutuyu doldurmak için aşırı büyütülmez (en fazla 1.3×) — böylece
+    // kullanıcının kadrajındaki göreli ölçek algısı korunur.
+    const trimmed = await sharp(productInput)
       .rotate()
       .ensureAlpha()
       .trim({ background: { r: 0, g: 0, b: 0, alpha: 0 }, threshold: 6 })
-      .resize(placement.maxWidth, placement.maxHeight, { fit: "inside", withoutEnlargement: false })
       .png()
       .toBuffer();
+    const trimmedMeta = await sharp(trimmed).metadata();
+    const nativeWidth = trimmedMeta.width ?? placement.maxWidth;
+    const nativeHeight = trimmedMeta.height ?? placement.maxHeight;
+    const scale = Math.min(placement.maxWidth / nativeWidth, placement.maxHeight / nativeHeight, 1.3);
+    const width = Math.max(1, Math.round(nativeWidth * scale));
+    const height = Math.max(1, Math.round(nativeHeight * scale));
+    const product = await sharp(trimmed).resize(width, height, { fit: "fill" }).png().toBuffer();
 
-    const metadata = await sharp(product).metadata();
-    const width = metadata.width ?? placement.maxWidth;
-    const height = metadata.height ?? placement.maxHeight;
     const left = Math.max(0, Math.round((CANVAS_SIZE - width) / 2));
     const top = Math.max(50, Math.round(placement.floorY - height));
     const contactWidth = Math.max(120, Math.round(width * 0.76));
