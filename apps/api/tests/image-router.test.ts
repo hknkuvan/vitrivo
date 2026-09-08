@@ -9,6 +9,7 @@ import {
 } from "../src/services/image-router.js";
 
 const GENERATIVE_KEYS = [
+  "background_remove",
   "identity_lock",
   "professional_reshoot",
   "clothing_try_on",
@@ -20,8 +21,9 @@ const GENERATIVE_KEYS = [
 ] as const;
 
 describe("image-router (V26/V31)", () => {
-  it("V31: arka plan kaldırma dışındaki her mod gpt-image-2'ye sabittir", () => {
-    expect(resolveRoute("background_remove")).toMatchObject({ provider: "removebg" });
+  it("V31: üretken modlar GPT-Image-2, dahili alfa kesimi remove.bg rotasındadır", () => {
+    expect(resolveRoute("background_remove")).toMatchObject({ provider: "openai", model: "gpt-image-2" });
+    expect(resolveRoute("background_cutout")).toMatchObject({ provider: "removebg" });
     for (const key of GENERATIVE_KEYS) {
       expect(resolveRoute(key)).toMatchObject({ provider: "openai", model: "gpt-image-2" });
     }
@@ -38,8 +40,8 @@ describe("image-router (V26/V31)", () => {
     }
   });
 
-  it("negatif: arka plan kesimi üretken modele gitmez", () => {
-    const r = resolveRoute("background_remove");
+  it("negatif: dahili şeffaf arka plan kesimi üretken modele gitmez", () => {
+    const r = resolveRoute("background_cutout");
     expect(r.provider).toBe("removebg");
     expect(["openai", "bfl"]).not.toContain(r.provider);
   });
@@ -56,17 +58,20 @@ describe("image-router (V26/V31)", () => {
     expect(routeProviderConfigured(resolveRoute("clothing_try_on"), noKeys)).toBe(false);
     expect(routeProviderConfigured(resolveRoute("placement_jewelry"), noKeys)).toBe(false);
     expect(routeProviderConfigured(resolveRoute("background_remove"), noKeys)).toBe(false);
+    expect(routeProviderConfigured(resolveRoute("background_cutout"), noKeys)).toBe(false);
 
     const withKeys = readConfig({ NODE_ENV: "test", OPENAI_API_KEY: "o", REMOVE_BG_API_KEY: "r" });
     expect(routeProviderConfigured(resolveRoute("clothing_try_on"), withKeys)).toBe(true);
     expect(routeProviderConfigured(resolveRoute("placement_home"), withKeys)).toBe(true);
     expect(routeProviderConfigured(resolveRoute("background_remove"), withKeys)).toBe(true);
+    expect(routeProviderConfigured(resolveRoute("background_cutout"), withKeys)).toBe(true);
   });
 
   it("V05: rezervasyon tutarı gpt-image-2 sabit tahminine dayanır", () => {
     expect(estimateRouteCostUsd(resolveRoute("placement_home"), 2)).toBeCloseTo(0.06, 5);
     expect(estimateRouteCostUsd(resolveRoute("standard_scene"), 1)).toBeCloseTo(0.06, 5);
     expect(estimateRouteCostUsd(resolveRoute("clothing_try_on"), 2)).toBeGreaterThan(0);
-    expect(estimateRouteCostUsd(resolveRoute("background_remove"), 1)).toBe(0);
+    expect(estimateRouteCostUsd(resolveRoute("background_remove"), 1)).toBeCloseTo(0.02, 5);
+    expect(estimateRouteCostUsd(resolveRoute("background_cutout"), 1)).toBe(0);
   });
 });

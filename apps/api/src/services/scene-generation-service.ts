@@ -21,6 +21,13 @@ const OPENAI_IMAGE_MODEL = "gpt-image-2";
 export const FIXED_IMAGE_QUALITY = "medium" as const;
 export type OpenAiQuality = typeof FIXED_IMAGE_QUALITY;
 
+/**
+ * Hakan'ın gerçek ürün fotoğrafıyla onayladığı düşük maliyetli beyaz-fon talimatı.
+ * Bu bir alfa-maskesi üretmez; kaynak ürünü aynı kadrajda tutarak nihai beyaz fonlu
+ * e-ticaret görseli üretir.
+ */
+export const WHITE_BACKGROUND_EDIT_PROMPT = `STRICT BACKGROUND-ONLY EDIT. Preserve the photographed product and everything belonging to it exactly as in the input: identical pixel appearance, geometry, dimensions, camera angle, perspective, position, scale, crop, contents, transparent or reflective materials, stitching, logos, readable text, colors and textures. DO NOT redraw, regenerate, retouch, enhance, enlarge, shrink, rotate, recenter, reshape, relight or alter the product. DO NOT change or invent any logo letters or text. Change ONLY the surrounding background, surface and unrelated props into a perfectly uniform solid pure white (#FFFFFF) background, edge to edge. Keep the product at exactly the same relative size and coordinates. Preserve the exact original product silhouette and natural semi-transparent edge pixels. No border, no props, no added text, no watermark and no new shadow.`;
+
 export class SceneGenerationError extends Error {
   constructor(
     message: string,
@@ -129,7 +136,7 @@ export function visualizationOutputSize(width: number, height: number): string {
   return `${Math.min(w, h * 3)}x${Math.min(h, w * 3)}`;
 }
 
-type Operation = "generate" | "generateBackground" | "generateAngleVariant" | "visualize" | "identityLockGenerate" | "professionalReshootGenerate";
+type Operation = "generate" | "generateBackground" | "generateAngleVariant" | "visualize" | "identityLockGenerate" | "professionalReshootGenerate" | "whiteBackgroundEdit";
 
 export class SceneGenerationService {
   constructor(
@@ -156,6 +163,28 @@ export class SceneGenerationService {
       .flatten({ background: "#ffffff" })
       .png({ compressionLevel: 9 })
       .toBuffer();
+  }
+
+  /** GPT-Image-2 low ile yalnız çevreyi saf beyaza çeviren nihai katalog çıktısı. */
+  async whiteBackgroundEdit(input: Buffer) {
+    this.assertConfigured();
+    const normalized = await this.prepareReference(input);
+    const form = new FormData();
+    form.append("model", OPENAI_IMAGE_MODEL);
+    form.append("image", new Blob([new Uint8Array(normalized)], { type: "image/png" }), "product.png");
+    form.append("prompt", WHITE_BACKGROUND_EDIT_PROMPT);
+    form.append("quality", "low");
+    form.append("size", "1024x1024");
+    form.append("output_format", "png");
+    form.append("background", "opaque");
+
+    const response = await this.request("https://api.openai.com/v1/images/edits", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${this.config.OPENAI_API_KEY}` },
+      body: form,
+      signal: AbortSignal.timeout(180_000)
+    });
+    return this.readImage(response, "whiteBackgroundEdit", "low");
   }
 
   async generateBackground(sceneId: SceneId) {
@@ -484,7 +513,7 @@ export class SceneGenerationService {
     }
   }
 
-  private async readImage(response: Response, operation: Operation) {
+  private async readImage(response: Response, operation: Operation, quality: "low" | OpenAiQuality = FIXED_IMAGE_QUALITY) {
     if (!response.ok) {
       const providerMessage = await extractProviderMessage(response);
       const authFailure = response.status === 401 || response.status === 403;
@@ -506,7 +535,7 @@ export class SceneGenerationService {
     const output = Buffer.from(encoded, "base64");
     const metadata = await sharp(output).metadata().catch(() => undefined);
     if (!metadata?.width || !metadata.height) throw new SceneGenerationError("Üretilen görsel okunamadı.", 502, "INVALID_IMAGE_PROVIDER_OUTPUT");
-    this.logUsage(operation, payload.usage);
+    this.logUsage(operation, payload.usage, quality);
     return output;
   }
 
@@ -515,13 +544,13 @@ export class SceneGenerationService {
    * Lets us ground future quality/cost tradeoffs in real billing data instead of
    * scraped public pricing, which is inconsistent across sources.
    */
-  private logUsage(operation: Operation, usage: Record<string, unknown> | undefined) {
+  private logUsage(operation: Operation, usage: Record<string, unknown> | undefined, quality: "low" | OpenAiQuality = FIXED_IMAGE_QUALITY) {
     console.log(JSON.stringify({
       event: "image_ai_usage",
       provider: "openai",
       operation,
       model: OPENAI_IMAGE_MODEL,
-      quality: FIXED_IMAGE_QUALITY,
+      quality,
       usage: usage ?? null,
       timestamp: new Date().toISOString()
     }));

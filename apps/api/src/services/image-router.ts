@@ -1,19 +1,20 @@
 import type { AppConfig } from "../config.js";
 import type { VisualizationMode } from "../domain.js";
-import { GPT_IMAGE_2_ESTIMATED_USD } from "./pricing.js";
+import { GPT_IMAGE_2_ESTIMATED_USD, GPT_IMAGE_2_LOW_BACKGROUND_ESTIMATED_USD } from "./pricing.js";
 
 /**
  * V26/V31: mod bazlı, sunucu tarafında sabit sağlayıcı/model tablosu. İstek gövdesi model
  * seçimini değiştiremez; her iş bu tablonun sürümünü metadata'da saklar.
  *
- * V31 kararı: arka plan kaldırma dışındaki BÜTÜN üretken modlar tek motorda birleşti —
- * OpenAI `gpt-image-2`, production'da sabit `quality=medium`. FLUX/BFL ve Azure MAI
- * rotaları kaldırıldı; premium rotalar sağlayıcı yoksa açık 503 döner, sessiz fallback yok.
+ * V31 kararı: üretken modlar OpenAI `gpt-image-2` motorunda birleşti. Sahne modları
+ * production'da `quality=medium`; kullanıcının onayladığı nihai beyaz-fon temizliği
+ * `quality=low`. Dahili alfa kesimi ise üretken olmayan sağlayıcı rotasında kalır.
  */
-export const ROUTE_TABLE_VERSION = "2026-09-08-r4";
+export const ROUTE_TABLE_VERSION = "2026-09-08-r5";
 
 export type RouteKey =
   | "background_remove"
+  | "background_cutout"
   | "identity_lock"
   | "professional_reshoot"
   | "clothing_try_on"
@@ -36,7 +37,10 @@ export type ResolvedRoute = {
 const GENERATIVE = { provider: "openai", model: "gpt-image-2" } as const;
 
 const TABLE: Record<RouteKey, Omit<ResolvedRoute, "key">> = {
-  background_remove: { provider: "removebg", model: "removebg-product", beta: false },
+  // Kullanıcıya sunulan arka plan temizleme artık nihai beyaz-fon GPT edit'idir.
+  // Dahili sahne kompoziti için gereken alfa kesimi ayrı ve üretken olmayan rotada kalır.
+  background_remove: { provider: "openai", model: "gpt-image-2", beta: false },
+  background_cutout: { provider: "removebg", model: "removebg-product", beta: false },
   identity_lock: { ...GENERATIVE, beta: false },
   professional_reshoot: { ...GENERATIVE, beta: false },
   clothing_try_on: { ...GENERATIVE, beta: true },
@@ -78,6 +82,7 @@ export function routeProviderConfigured(route: ResolvedRoute, config: AppConfig)
 
 /** V05: seçilen gerçek modele ve referans sayısına göre atomik rezervasyon tutarı. */
 export function estimateRouteCostUsd(route: ResolvedRoute, _referenceCount: number): number {
+  if (route.key === "background_remove") return GPT_IMAGE_2_LOW_BACKGROUND_ESTIMATED_USD;
   if (route.provider === "openai") return GPT_IMAGE_2_ESTIMATED_USD;
   return 0;
 }

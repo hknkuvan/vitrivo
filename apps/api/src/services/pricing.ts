@@ -16,6 +16,13 @@ export const PRICING_VERSION = "2026-09-07";
  */
 export const GPT_IMAGE_2_ESTIMATED_USD = 0.06;
 
+/**
+ * GPT-Image-2 low, 1024x1024 beyaz-fon edit'i. 2026-09-08 gerçek QA çağrısı
+ * 1,196 input + 196 output token ile yaklaşık $0.015 tuttu; bütçe rezervasyonu
+ * kur/yuvarlama değil sağlayıcı sapmalarını karşılamak için $0.02 üst sınır kullanır.
+ */
+export const GPT_IMAGE_2_LOW_BACKGROUND_ESTIMATED_USD = 0.02;
+
 /** gpt-4.1-mini: 1M input $0.40 / output $1.60 (OpenAI liste fiyatı). */
 export function estimateOpenAiCostUsd(estimatedInputTokens: number, estimatedOutputTokens: number): number {
   return round5((estimatedInputTokens / 1_000_000) * 0.40 + (estimatedOutputTokens / 1_000_000) * 1.60);

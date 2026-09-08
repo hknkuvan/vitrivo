@@ -58,7 +58,7 @@ const visualizationSchema = z.discriminatedUnion("mode", [
 ]);
 const removeBgSchema = z.object({
   object_key: z.string().min(1),
-  mode_hint: z.enum(["auto", "known-white"]).default("auto")
+  mode_hint: z.enum(["auto", "known-white", "ai-white"]).default("auto")
 });
 const angleVariantSchema = z.object({
   object_key: z.string().min(1),
@@ -146,6 +146,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     ok: true,
     service: "vitrivo-api",
     background_removal: imageService.backgroundRemovalProviderLabel(),
+    background_white: config.OPENAI_API_KEY ? "gpt-image-2:low" : "unavailable",
     scene_generation: imageService.compositionMode(),
     scene_provider: config.OPENAI_API_KEY ? "openai" : "unavailable",
     scene_quality: imageService.compositionMode() === "local" ? "local" : "gpt-image-2:medium",
@@ -410,18 +411,28 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     const userId = (request as AuthenticatedRequest).userId;
     if (await dailyLimitReached(store, userId, config.AI_JOB_LIMIT_PER_DAY)) return response.status(429).json({ error: "Günlük yapay zekâ işlem sınırına ulaştınız.", code: "DAILY_AI_LIMIT" });
     if (await globalDailyLimitReached(store, config.AI_GLOBAL_JOB_LIMIT_PER_DAY)) return response.status(503).json({ error: "Sistem geneli günlük AI kapasitesine ulaşıldı, lütfen daha sonra tekrar deneyin.", code: "AI_CAPACITY_REACHED" });
+    const aiWhite = input.mode_hint === "ai-white";
+    const creditCost = aiWhite ? 1 : 0;
+    if (aiWhite && !config.OPENAI_API_KEY) return response.status(503).json({ error: "AI beyaz fon servisi şu anda yapılandırılmamış.", code: "IMAGE_PROVIDER_NOT_CONFIGURED" });
+    if (creditCost > 0 && (await store.creditBalance(userId)) < creditCost) return response.status(402).json({ error: "Bu işlem için en az 1 kredi gerekiyor.", code: "INSUFFICIENT_CREDITS" });
     if (!(await store.ownsObject(input.object_key, userId))) return response.status(404).json({ error: "Görsel bulunamadı." });
     const jobId = randomUUID();
     const now = new Date().toISOString();
     const job: ImageJob = {
       id: jobId, userId, objectKey: input.object_key, kind: "remove_background", status: "pending",
-      attempts: 0, maxAttempts: 3, cancellationRequested: false, creditCost: 0, creditRefunded: false,
+      attempts: 0, maxAttempts: 3, cancellationRequested: false, creditCost, creditRefunded: false,
       processingMode: input.mode_hint,
       createdAt: now, updatedAt: now
     };
-    await store.saveJob(job);
+    if (creditCost > 0) {
+      if (!(await store.consumeCreditsAndSaveJob(userId, creditCost, job))) {
+        return response.status(402).json({ error: "Bu işlem için en az 1 kredi gerekiyor.", code: "INSUFFICIENT_CREDITS" });
+      }
+    } else {
+      await store.saveJob(job);
+    }
     if (workerEnabled) jobWorker.wake();
-    response.status(202).json({ job_id: jobId, status: "pending" });
+    response.status(202).json({ job_id: jobId, status: "pending", balance: await store.creditBalance(userId) });
   });
 
   app.post("/api/images/fix-perspective", requireAuth, async (request, response) => {

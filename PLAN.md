@@ -227,6 +227,14 @@ Kaynaklar: [BFL fiyatlandırma](https://bfl.ai/pricing?category=flux.2), [BFL AP
 
 ## Done
 
+### 2026-09-08 — Arka Planı Kaldır → GPT-Image-2 Low saf beyaz fon (Codex; Hakan doğrudan Codex'in uygulamasını istedi)
+
+- Kullanıcıya sunulan **Arka Planı Kaldır** akışı, gerçek bardak QA sonucunda onaylanan sıkı ürün-koruma promptuyla `gpt-image-2`, `quality=low`, `1024x1024`, opak PNG ve saf `#FFFFFF` fona geçirildi. Ürünün ölçek/konum/açı/logo/yazı/doku özelliklerini değiştirmeme talimatı sabitlendi.
+- Nihai beyaz-fon edit'i, diğer modların ihtiyaç duyduğu şeffaf alfa kesiminden ayrıldı: dahili kompozitlerdeki `remove.bg`/PhotoRoom cutout hattı bozulmadı. Router'da `background_remove→openai/gpt-image-2`, `background_cutout→removebg` ayrımı ve `2026-09-08-r5` sürümü eklendi.
+- İşlem 1 kredi; kredi düşümü + iş kaydı atomik. OpenAI yetki/kota/yapılandırma veya bütçe hatasında genel retry'a girilmeden kredi iade edilir. Günlük USD bütçesinde gerçek QA kullanımı (~$0.015) için temkinli `$0.02` rezervasyon yapılır; sağlayıcı üretim yaptıktan sonraki depolama hatası gerçek harcamayı bütçeden yanlışlıkla silmez.
+- Mobilde eski “ücretsiz/şeffaf PNG” vaatleri kaldırıldı; TR/EN metinleri saf beyaz sonuç ve 1 krediyle eşleştirildi. Aynı işi yapan ayrı “Beyaz Fon” kartı kaldırıldı. TestFlight build alınmadı.
+- Doğrulama: API `168/168` test, API typecheck+build, mobil typecheck, Expo Doctor `18/18`. Gerçek onay örneği: `apps/api/qa-output/gpt-image-2-low-white-background-strict/` (git dışı QA çıktısı).
+
 ### 2026-09-08 — Sonuç/üretim ekranı sadeleştirme + tam çözünürlük kaydetme + araç kaldırma (Claude; Hakan'ın 8 maddelik doğrudan talimatı, Codex backlog'u dışında)
 
 **Yapılan — commit `34c9a39` (mobil, push'landı). AI modeli/prompt/kredi/fiyat/backend değişmedi; EAS/TestFlight yok.**

@@ -32,6 +32,68 @@ const failed: ProductIdentityComparison = {
 function sleep(ms: number) { return new Promise((resolve) => setTimeout(resolve, ms)); }
 
 describe("Kimliği Koru + Profesyonel Yeniden Çekim — zorunlu gpt-image-2", () => {
+  it("Arka Planı Kaldır: onaylı sıkı promptla gpt-image-2 low ve opak beyaz PNG ister", async () => {
+    const source = await sharp({ create: { width: 500, height: 500, channels: 3, background: "#ccaa88" } }).jpeg().toBuffer();
+    const generated = await sharp({ create: { width: 1024, height: 1024, channels: 3, background: "#ffffff" } }).png().toBuffer();
+    const storage = new MemoryStorage(); storage.objects.set("product.jpg", source);
+    let sentForm: FormData | undefined;
+    const fakeFetch = (async (url: string, init: RequestInit) => {
+      expect(String(url)).toBe("https://api.openai.com/v1/images/edits");
+      sentForm = init.body as FormData;
+      return new Response(JSON.stringify({ data: [{ b64_json: generated.toString("base64") }], usage: { input_tokens: 10, output_tokens: 5 } }), { status: 200 });
+    }) as typeof fetch;
+    const config = readConfig({ NODE_ENV: "test", OPENAI_API_KEY: "test-key" });
+    const service = new ImageService(config, undefined, new SceneGenerationService(config, fakeFetch), storage);
+
+    const result = await service.createAiWhiteBackground("product.jpg", "user");
+
+    expect(sentForm?.get("model")).toBe("gpt-image-2");
+    expect(sentForm?.get("quality")).toBe("low");
+    expect(sentForm?.get("size")).toBe("1024x1024");
+    expect(sentForm?.get("output_format")).toBe("png");
+    expect(sentForm?.get("background")).toBe("opaque");
+    expect(String(sentForm?.get("prompt"))).toContain("DO NOT redraw, regenerate");
+    expect(String(sentForm?.get("prompt"))).toContain("same relative size and coordinates");
+    expect(result).toMatchObject({ mode: "openai:white-background", provider: "openai", model: "gpt-image-2", quality: "low" });
+    expect(storage.objects.get(result.objectKey)).toEqual(generated);
+  });
+
+  it("Arka Planı Kaldır: kalıcı OpenAI yetki hatasında işi tekrar etmez ve 1 krediyi iade eder", async () => {
+    const source = await sharp({ create: { width: 500, height: 500, channels: 3, background: "#ccaa88" } }).jpeg().toBuffer();
+    const storage = new MemoryStorage(); storage.objects.set("product.jpg", source);
+    let providerCalls = 0;
+    const fakeFetch = (async () => {
+      providerCalls += 1;
+      return new Response(JSON.stringify({ error: { message: "invalid key" } }), { status: 401 });
+    }) as typeof fetch;
+    const config = readConfig({ NODE_ENV: "test", OPENAI_API_KEY: "bad-key" });
+    const imageService = new ImageService(config, undefined, new SceneGenerationService(config, fakeFetch), storage);
+    const store = new MemoryStore();
+    await store.createUser({ id: "u-white", email: "white-test@example.com", createdAt: new Date().toISOString() });
+    await store.addCredits("u-white", 1);
+    const now = new Date().toISOString();
+    const job: ImageJob = {
+      id: randomUUID(), userId: "u-white", objectKey: "product.jpg", kind: "remove_background",
+      status: "pending", attempts: 0, maxAttempts: 3, cancellationRequested: false,
+      creditCost: 1, creditRefunded: false, processingMode: "ai-white", createdAt: now, updatedAt: now
+    };
+    expect(await store.consumeCreditsAndSaveJob("u-white", 1, job)).toBe(true);
+    const worker = new ImageJobWorker(store, imageService);
+    worker.wake();
+
+    let finalJob: ImageJob | undefined;
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      finalJob = await store.getJob(job.id);
+      if (finalJob?.status === "failed") break;
+      await sleep(20);
+    }
+
+    expect(finalJob?.status).toBe("failed");
+    expect(finalJob?.creditRefunded).toBe(true);
+    expect(await store.creditBalance("u-white")).toBe(1);
+    expect(providerCalls).toBe(1);
+  });
+
   it("opaque RGBA is segmented instead of pasting the entire original background", async () => {
     const source = await sharp({create:{width:500,height:500,channels:4,background:'white'}}).png().toBuffer();
     const cutout = await sharp({create:{width:500,height:500,channels:4,background:{r:0,g:0,b:0,alpha:0}}})

@@ -8,7 +8,7 @@ import { HybridCompositionService } from "./hybrid-composition-service.js";
 import { ImageQualityService } from "./image-quality-service.js";
 import { PerspectiveCorrectionService, type PerspectivePoint } from "./perspective-correction-service.js";
 import { SceneGenerationService, type OpenAiQuality } from "./scene-generation-service.js";
-import { GPT_IMAGE_2_ESTIMATED_USD } from "./pricing.js";
+import { GPT_IMAGE_2_ESTIMATED_USD, GPT_IMAGE_2_LOW_BACKGROUND_ESTIMATED_USD } from "./pricing.js";
 import { ShapeAnalysisService } from "./shape-analysis-service.js";
 import { ProductIdentityService, type ProductIdentityAnalyzer, type ProductIdentityRoute } from "./product-identity-service.js";
 import { createObjectStorage, type ObjectStorage } from "./object-storage.js";
@@ -175,6 +175,36 @@ export class ImageService {
     await this.storage.put(outputKey, result.buffer, "image/png");
     const shape = await this.shapeAnalysis.analyze(result.buffer);
     return { objectKey: outputKey, mode: result.mode, qualityNotice: result.qualityNotice, freeCorrectionSuggested: shape.isPlanar };
+  }
+
+  /** Kullanıcıya gösterilen nihai saf-beyaz sonuç; dahili şeffaf kesim hattından ayrıdır. */
+  async createAiWhiteBackground(objectKey: string, userId = "anonymous") {
+    const input = await this.storage.get(objectKey);
+    const reservation = await this.budget.reserve("openai", "background_white_low", GPT_IMAGE_2_LOW_BACKGROUND_ESTIMATED_USD);
+    if (!reservation.reserved) {
+      throw new BudgetExceededError(`Günlük yapay zekâ bütçesi doldu (openai/gpt-image-2 low için ~$${GPT_IMAGE_2_LOW_BACKGROUND_ESTIMATED_USD} rezerve edilemedi).`);
+    }
+    let providerCharged = false;
+    try {
+      const output = await this.sceneGeneration.whiteBackgroundEdit(input);
+      providerCharged = true;
+      if (reservation.reservationId) await this.budget.settle(reservation.reservationId, GPT_IMAGE_2_LOW_BACKGROUND_ESTIMATED_USD);
+      const outputKey = this.objectKey(userId, `${randomUUID()}-white-background.png`);
+      await this.putGeneratedOutput(outputKey, output, "image/png");
+      return {
+        objectKey: outputKey,
+        mode: "openai:white-background" as const,
+        provider: "openai" as const,
+        model: "gpt-image-2" as const,
+        quality: "low" as const,
+        qualityNotice: "GPT Image 2 · Düşük maliyetli saf beyaz fon"
+      };
+    } catch (error) {
+      // Sağlayıcı çıktı ürettiyse gerçek maliyet oluşmuştur; sonraki R2 hatasında
+      // rezervasyonu geri salıp günlük harcamayı olduğundan az göstermeyiz.
+      if (!providerCharged && reservation.reservationId) await this.budget.release(reservation.reservationId);
+      throw error;
+    }
   }
 
   async fixPerspective(objectKey: string, corners: PerspectivePoint[], userId = "anonymous") {

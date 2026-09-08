@@ -3,6 +3,7 @@ import { parseVisualizationProcessingMode, type CompositionStrategy, type ImageJ
 import { BudgetExceededError, IdentityValidationError, type ImageService } from "./services/image-service.js";
 import { BackgroundRemovalError } from "./services/background-removal-service.js";
 import { SceneGenerationError } from "./services/scene-generation-service.js";
+import { ROUTE_TABLE_VERSION } from "./services/image-router.js";
 
 /**
  * V28: yeniden denemenin çözemeyeceği arka plan hataları — yanlış/eksik anahtar,
@@ -26,7 +27,9 @@ const PERMANENT_SCENE_CODES = new Set([
   "PLACEMENT_PROVIDER_NOT_CONFIGURED",
   "IDENTITY_LOCK_PROVIDER_NOT_CONFIGURED",
   "PROFESSIONAL_RESHOOT_PROVIDER_NOT_CONFIGURED",
-  "IMAGE_PROVIDER_AUTH_FAILED"
+  "IMAGE_PROVIDER_AUTH_FAILED",
+  "IMAGE_PROVIDER_QUOTA_EXCEEDED",
+  "IMAGE_PROVIDER_NOT_CONFIGURED"
 ]);
 import type { OpenAiQuality } from "./services/scene-generation-service.js";
 import type { PushNotificationService } from "./services/push-notification-service.js";
@@ -126,6 +129,27 @@ export class ImageJobWorker {
       if (!fresh || fresh.cancellationRequested) return void await this.cancel(job);
 
       if (job.kind === "remove_background") {
+        if (job.processingMode === "ai-white") {
+          const result = await this.images.createAiWhiteBackground(job.objectKey, job.userId);
+          if ((await this.store.getJob(job.id))?.cancellationRequested) {
+            await this.images.delete(result.objectKey);
+            return void await this.cancel(job);
+          }
+          await this.store.registerObject(result.objectKey, job.userId);
+          await this.store.saveJob({
+            ...job,
+            bgRemovedObjectKey: result.objectKey,
+            resultObjectKey: result.objectKey,
+            processingMode: result.mode,
+            route: "background_remove",
+            routeVersion: ROUTE_TABLE_VERSION,
+            qualityNotice: result.qualityNotice,
+            status: "completed",
+            error: undefined,
+            updatedAt: new Date().toISOString()
+          });
+          return;
+        }
         const preferredMode = job.processingMode === "known-white" ? "local-basic" : undefined;
         const result = await this.images.removeBackground(job.objectKey, job.userId, preferredMode);
         if ((await this.store.getJob(job.id))?.cancellationRequested) {

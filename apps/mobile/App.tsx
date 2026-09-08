@@ -107,9 +107,7 @@ function VitrivoApp() {
   const [resultJobId, setResultJobId] = useState<string>();
   const [resultKind, setResultKind] = useState<'studio' | 'visualization' | 'removal'>('studio');
   const [toolSearch, setToolSearch] = useState('');
-  const requiredCredits = photoToolIntent === 'remove_background'
-    ? 0
-    : packageKind === 'complete_listing' ? 5 : renderMode === 'perspective' ? 3 : 1;
+  const requiredCredits = packageKind === 'complete_listing' ? 5 : renderMode === 'perspective' ? 3 : 1;
   const canProcess = useMemo(() => Boolean(image && !busy && (!token || credits >= requiredCredits)), [image, token, credits, requiredCredits, busy]);
 
   useEffect(() => {
@@ -539,8 +537,8 @@ function VitrivoApp() {
         setScreen('scene'); return;
       }
       if (photoToolIntent === 'remove_background') {
-        setStep(1); setBusy(l('Arka plan temizleniyor', 'Removing background'));
-        const removal = await requestJSON<{ job_id: string }>('/api/images/remove-bg', { method: 'POST', body: JSON.stringify({ object_key: objectKey }) }, token);
+        setStep(1); setBusy(l('Saf beyaz fon hazırlanıyor', 'Creating pure white background'));
+        const removal = await requestJSON<{ job_id: string }>('/api/images/remove-bg', { method: 'POST', body: JSON.stringify({ object_key: objectKey, mode_hint: 'ai-white' }) }, token);
         await saveActiveJob({ stage: 'remove-only', jobId: removal.job_id });
         await showRemovedJob(await waitForJob(removal.job_id, token), token);
         return;
@@ -667,14 +665,14 @@ function VitrivoApp() {
   }
 
   async function showRemovedJob(job: JobStatus, authToken: string) {
-    if (!job.bg_removed_url || !job.bg_removed_object_key) throw new Error(l('Şeffaf PNG sonucu alınamadı.', 'Could not retrieve the transparent PNG.'));
+    if (!job.bg_removed_url || !job.bg_removed_object_key) throw new Error(l('Beyaz fon sonucu alınamadı.', 'Could not retrieve the white-background result.'));
     const url = job.bg_removed_url.replace('localhost', API_HOST);
-    setResultURL(url); setResultURLs([url]); setResultLabels([l('Şeffaf PNG', 'Transparent PNG')]);
+    setResultURL(url); setResultURLs([url]); setResultLabels([l('Saf Beyaz Fon', 'Pure White Background')]);
     setResultObjectKey(job.bg_removed_object_key); setResultKeysByUrl({ [url]: job.bg_removed_object_key });
     setResultJobId(job.id);
-    setResultCaption(l('Arka plan kaldırıldı · ücretsiz', 'Background removed · free'));
+    setResultCaption(l('Arka plan temizlendi · GPT Image 2 Low', 'Background cleaned · GPT Image 2 Low'));
     setResultKind('removal');
-    setCompositionMode('local'); setBasicMode(job.processing_mode === 'local-basic');
+    setCompositionMode(job.processing_mode?.startsWith('openai') ? 'openai' : 'local'); setBasicMode(job.processing_mode === 'local-basic');
     setCredits((await requestJSON<{ balance: number }>('/api/credits', {}, authToken)).balance);
     setScreen('result'); setActiveJobId(undefined);
     await SecureStore.deleteItemAsync(ACTIVE_JOB_KEY);
@@ -838,8 +836,7 @@ function VitrivoApp() {
         <View style={{ height: 46, borderRadius: radius.pill, backgroundColor: palette.fill, paddingHorizontal: space.md, flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.md }}><Feather name="search" size={17} color={palette.inkMuted} /><TextInput value={toolSearch} onChangeText={setToolSearch} placeholder={l('Araç veya mod ara…', 'Search tools or modes…')} placeholderTextColor={palette.inkFaint} style={{ flex: 1, color: palette.ink, fontFamily: fonts.sansRegular, fontSize: 14 }} />{toolSearch ? <Pressable onPress={() => setToolSearch('')}><Feather name="x-circle" size={17} color={palette.inkMuted} /></Pressable> : null}</View>
         <T variant="headline" style={{ marginBottom: space.sm }}>{l('Satış Fotoğrafı & Fon', 'Sales Photo & Background')}</T>
         <View style={{ borderRadius: radius.lg, overflow: 'hidden', marginBottom: space.xl, ...shadow.card }}>
-          {toolRow('scissors', l('Arka Planı Kaldır', 'Remove Background'), l('Şeffaf PNG çıktısı', 'Transparent PNG output'), l('Ücretsiz', 'Free'), () => openPhotoTool('remove_background'))}
-          {toolRow('sun', l('Saf Beyaz Stüdyo Fonu', 'Pure White Studio'), l('Pazar yeri standartlarına hazır', 'Marketplace-ready white background'), l('1 Kredi', '1 Credit'), () => openPhotoTool('white_background'))}
+          {toolRow('scissors', l('Arka Planı Kaldır', 'Remove Background'), l('GPT Image 2 ile saf beyaz ürün görseli', 'Pure white product image with GPT Image 2'), l('1 Kredi', '1 Credit'), () => openPhotoTool('remove_background'))}
           {toolRow('layers', l('3’lü Satış Görseli', '3-Image Sales Pack'), l('Beyaz fon, lifestyle ve sıcak sahne', 'White, lifestyle and warm scenes'), l('5 Kredi', '5 Credits'), () => withAiConsent(() => { setScanImages([]); setUploadedScanImages([]); setScanReport(undefined); setScreen('scan'); }), l('ÖNERİLEN', 'PICK'))}
           {toolRow('shield', l('Kimliği Koru', 'Preserve Identity'), l('Orijinal ürün piksellerini korur', 'Keeps the original product pixels'), l('1 Kredi', '1 Credit'), () => openPhotoTool('preserve_identity'))}
         </View>
@@ -1012,8 +1009,7 @@ function VitrivoApp() {
   }
   if (screen === 'upload') {
     const quickTools = [
-      { icon: 'scissors' as const, title: l('Arka Planı Kaldır', 'Remove Background'), price: l('Ücretsiz', 'Free'), action: () => openPhotoTool('remove_background') },
-      { icon: 'sun' as const, title: l('Beyaz Fon Oluştur', 'Create White Background'), price: l('1 Kredi', '1 Credit'), action: () => openPhotoTool('white_background') },
+      { icon: 'scissors' as const, title: l('Arka Planı Kaldır', 'Remove Background'), price: l('1 Kredi', '1 Credit'), action: () => openPhotoTool('remove_background') },
       { icon: 'layers' as const, title: l("3’lü Satış Paketi", '3-Image Sales Pack'), price: l('5 Kredi', '5 Credits'), featured: true, action: () => withAiConsent(() => { setScanImages([]); setUploadedScanImages([]); setScanReport(undefined); setScreen('scan'); }) },
       { icon: 'shield' as const, title: l('Kimliği Koru', 'Preserve Identity'), price: l('1 Kredi', '1 Credit'), action: () => openPhotoTool('preserve_identity') },
       { icon: 'aperture' as const, title: l('Yeniden Çekim', 'Professional Reshoot'), price: l('3 Kredi', '3 Credits'), action: () => openPhotoTool('professional_reshoot') },
@@ -1068,7 +1064,7 @@ function VitrivoApp() {
       <ScrollView contentContainerStyle={{ paddingHorizontal: layout.screenPadding, paddingBottom: space.xxl }}>
         <ScreenHeader
           title={photoToolIntent === 'remove_background' ? l('Arka Planı Kaldır', 'Remove Background') : packageKind === 'complete_listing' ? l('Tam Satış Paketi', 'Complete Sales Pack') : l('Canlı Çekim', 'Live Creation')}
-          subtitle={photoToolIntent === 'remove_background' ? l('Ürün ayrıştırılıp şeffaf PNG olarak hazırlanacak. Bu işlem ücretsizdir.', 'The product will be isolated as a transparent PNG. This action is free.') : packageKind === 'complete_listing' ? l('Beyaz stüdyo, lifestyle ve sıcak ürün sahnesi birlikte üretilecek.', 'A white studio, lifestyle, and warm product scene will be created together.') : l('Ürününüzün hikâyesini anlatan ışığı, sahneyi ve kadrajı seçin.', 'Choose the light, scene and framing that tell your product story.')}
+          subtitle={photoToolIntent === 'remove_background' ? l('Yalnızca çevre temizlenip ürün aynı ölçü ve konumda saf beyaz fona alınacak.', 'Only the surroundings will be cleaned while the product stays at the same size and position on pure white.') : packageKind === 'complete_listing' ? l('Beyaz stüdyo, lifestyle ve sıcak ürün sahnesi birlikte üretilecek.', 'A white studio, lifestyle, and warm product scene will be created together.') : l('Ürününüzün hikâyesini anlatan ışığı, sahneyi ve kadrajı seçin.', 'Choose the light, scene and framing that tell your product story.')}
           onBack={() => setScreen(scanReport ? 'package' : 'upload')}
           right={<View style={{ backgroundColor: palette.fill, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 6 }}><T variant="caption" color={palette.accent}>{credits} {l('KREDİ', 'CREDITS')}</T></View>}
         />
@@ -1093,7 +1089,7 @@ function VitrivoApp() {
           </Card>
         )}
         {photoToolIntent === 'remove_background' ? (
-          <Card style={{ marginBottom: space.md, backgroundColor: palette.accentSoft, borderColor: palette.accent }}><T variant="headline">{l('Şeffaf PNG', 'Transparent PNG')}</T><T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.xs }}>{l('Arka plan kaldırılır; beyaz fon veya yeni sahne eklenmez.', 'The background is removed without adding white or a new scene.')}</T></Card>
+          <Card style={{ marginBottom: space.md, backgroundColor: palette.accentSoft, borderColor: palette.accent }}><T variant="headline">{l('Saf Beyaz Fon', 'Pure White Background')}</T><T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.xs }}>{l('GPT Image 2 ürünü aynı kadrajda tutarak yalnızca çevreyi beyaza dönüştürür.', 'GPT Image 2 keeps the product in the same framing and changes only its surroundings to white.')}</T></Card>
         ) : packageKind === 'complete_listing' ? (
           <Card style={{ marginBottom: space.md }}>
             <T variant="headline">{l('3 satış görseli', '3 sales images')}</T>
@@ -1149,12 +1145,12 @@ function VitrivoApp() {
       </ScrollView>
       <View style={{ paddingHorizontal: layout.screenPadding, paddingTop: space.md, paddingBottom: space.lg }}>
         <Button
-          title={!token ? l('Giriş Yap ve Üret', 'Sign In & Create') : photoToolIntent === 'remove_background' ? l('Ücretsiz Arka Planı Kaldır', 'Remove Background Free') : packageKind === 'complete_listing' ? l('3 Görsellik Paketi Üret', 'Create 3-Image Pack') : l('Devam Et', 'Continue')}
+          title={!token ? l('Giriş Yap ve Üret', 'Sign In & Create') : photoToolIntent === 'remove_background' ? l('Arka Planı Kaldır · 1 Kredi', 'Remove Background · 1 Credit') : packageKind === 'complete_listing' ? l('3 Görsellik Paketi Üret', 'Create 3-Image Pack') : l('Devam Et', 'Continue')}
           icon="arrow-right"
           onPress={token ? processImage : () => openAuthentication('scene')}
           disabled={!canProcess}
         />
-        <T variant="footnote" color={palette.inkMuted} center style={{ marginTop: space.sm }}>{token ? requiredCredits === 0 ? l(`Ücretsiz işlem · ${credits} krediniz korunur`, `Free action · your ${credits} credits stay untouched`) : l(`${requiredCredits} kredi kullanılacak · ${credits} krediniz var`, `${requiredCredits} credits will be used · You have ${credits}`) : l('Kredileriniz, işlemleriniz ve görselleriniz hesabınıza güvenle bağlanır', 'Your credits, jobs, and images are securely linked to your account')}</T>
+        <T variant="footnote" color={palette.inkMuted} center style={{ marginTop: space.sm }}>{token ? l(`${requiredCredits} kredi kullanılacak · ${credits} krediniz var`, `${requiredCredits} credits will be used · You have ${credits}`) : l('Kredileriniz, işlemleriniz ve görselleriniz hesabınıza güvenle bağlanır', 'Your credits, jobs, and images are securely linked to your account')}</T>
       </View>
     </View></Shell></ScreenTransition>
   );
