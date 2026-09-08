@@ -263,6 +263,9 @@ export class ImageJobWorker {
       const qualityNotice = "qualityNotice" in result && typeof result.qualityNotice === "string"
         ? result.qualityNotice
         : undefined;
+      // Q04: iş metadata'sında route + tablo sürümü (attempt/reason yapılandırılmış logda).
+      const resultRoute = "route" in result && typeof result.route === "string" ? result.route : job.route;
+      const resultRouteVersion = "routeVersion" in result && typeof result.routeVersion === "string" ? result.routeVersion : job.routeVersion;
       if (intermediateObjectKey) await this.store.registerObject(intermediateObjectKey, job.userId);
       await this.store.registerObject(result.objectKey, job.userId);
       await this.store.saveJob({
@@ -270,6 +273,8 @@ export class ImageJobWorker {
         bgRemovedObjectKey: intermediateObjectKey ?? (compositionObjectKey === job.objectKey ? job.bgRemovedObjectKey : compositionObjectKey),
         resultObjectKey: result.objectKey,
         processingMode: result.mode,
+        route: resultRoute,
+        routeVersion: resultRouteVersion,
         qualityNotice,
         status: "completed",
         error: undefined,

@@ -68,8 +68,10 @@ describe("kimlik kontrolü gözlemlenebilirliği ve maliyet sınırı", () => {
     const generated = await sharp({ create: { width: 1024, height: 1024, channels: 3, background: "#dddddd" } }).png().toBuffer();
     const storage = new MemoryStorage();
     storage.objects.set("hero.png", hero);
+    // Q04: referanslar birbirinden yeterince farklı olmalı (yakın-kopya kontrolü).
     storage.objects.set("ref1.png", hero);
-    storage.objects.set("ref2.png", hero);
+    storage.objects.set("ref2.png", await sharp({ create: { width: 400, height: 400, channels: 4, background: "#cc8833" } })
+      .composite([{ input: Buffer.from('<svg width="400" height="400"><rect x="40" y="200" width="320" height="160" fill="#112233"/></svg>') }]).png().toBuffer());
     let generationCalls = 0;
     const fakeFetch = (async () => {
       generationCalls += 1;

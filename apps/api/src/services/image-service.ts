@@ -11,6 +11,7 @@ import { SceneGenerationService, type OpenAiQuality } from "./scene-generation-s
 import { GPT_IMAGE_2_ESTIMATED_USD, GPT_IMAGE_2_LOW_BACKGROUND_ESTIMATED_USD } from "./pricing.js";
 import { ShapeAnalysisService } from "./shape-analysis-service.js";
 import { InputGateService } from "./input-gate-service.js";
+import { distinctReferenceCount } from "./reference-set-service.js";
 import type { PlacementTarget } from "../domain.js";
 import { ProductIdentityService, type ProductIdentityAnalyzer, type ProductIdentityRoute } from "./product-identity-service.js";
 import { createObjectStorage, type ObjectStorage } from "./object-storage.js";
@@ -353,7 +354,9 @@ export class ImageService {
     // this paid mode into the pixel-composite "Kimliği Koru" route.
     const guarded = await this.generateWithIdentityGuard(sourceKeys, sceneId, category, jobId, quality, true);
     if (guarded.kind === "identity_preserved") {
-      return this.composeIdentityPreserved(guarded.sourceKey, sceneId, userId, guarded.reasons, quality);
+      // Q04: cam/yazı/logo kritik ürün Kimliği Koru'ya yönlendirildi.
+      const preserved = await this.composeIdentityPreserved(guarded.sourceKey, sceneId, userId, guarded.reasons, quality);
+      return { ...preserved, route: "identity_preserved", routeVersion: ROUTE_TABLE_VERSION, attempts: 0 as const };
     }
     const outputKey = this.objectKey(userId, `${randomUUID()}-${sceneId}-identity-checked.png`);
     await this.putGeneratedOutput(outputKey, guarded.buffer, "image/png");
@@ -363,6 +366,9 @@ export class ImageService {
       provider: "openai" as const,
       model: "gpt-image-2",
       quality,
+      route: "professional_reshoot",
+      routeVersion: ROUTE_TABLE_VERSION,
+      attempts: guarded.generationAttempts,
       qualityNotice: `GPT Image 2 · Orta kalite · Kimlik eşleşmesi %${Math.round(guarded.identityScore)}`,
       identityScore: guarded.identityScore
     };
@@ -381,12 +387,19 @@ export class ImageService {
     for (const key of sourceKeys) references.push(await this.storage.get(key));
 
     const assessment = await this.productIdentity.assess(references, category);
-    if ((!forceGenerative && assessment.route === "identity_preserved") || !this.productIdentity.available()) {
-      logIdentityCheck({ jobId, route: assessment.route, attempts: 0, outcome: "identity_preserved_route" });
+    // Q04: Profesyonel Yeniden Çekim'de bile cam/şeffaf ambalaj/kritik yazı-logo ürünü
+    // Q03 (Kimliği Koru) rotasına gider — ama yalnız risk analizi GERÇEKTEN çalıştıysa
+    // (confident). Vision flaky ise professional degrade olmasın.
+    const criticalForcesPreserve = assessment.confident !== false && (assessment.transparentOrGlass || assessment.criticalTextOrLogo);
+    if ((!forceGenerative && assessment.route === "identity_preserved") || (forceGenerative && criticalForcesPreserve) || !this.productIdentity.available()) {
+      logIdentityCheck({ jobId, route: "identity_preserved", attempts: 0, reasons: assessment.reasons, outcome: "identity_preserved_route" });
       return { kind: "identity_preserved", sourceKey: sourceKeys[0]!, reasons: assessment.reasons, generationAttempts: 0 };
     }
 
-    const anglePolicy = references.length >= 2 ? "reference_supported" as const : "locked" as const;
+    // Q04: yakın-kopya referanslar açı kilidini AÇMAZ — gerçek açı değişimi ancak
+    // birbirinden yeterince farklı 2+ referansla desteklenir.
+    const distinctReferences = await distinctReferenceCount(references);
+    const anglePolicy = distinctReferences >= 2 ? "reference_supported" as const : "locked" as const;
     let attempts: 1 | 2 = 1;
     let generated = await this.generateProfessionalWithBudget(references, sceneId, { anglePolicy, quality });
     let comparison = await this.productIdentity.compare(references, generated, assessment.criticalTextOrLogo);
@@ -498,6 +511,10 @@ export class ImageService {
     const hero = await this.storage.get(heroObjectKey);
     const references: Buffer[] = [];
     for (const key of referenceObjectKeys.slice(0, 3)) references.push(await this.storage.get(key));
+    // Q04: aynı/yakın kopya iki foto gerçek açı değişimini kanıtlamaz.
+    if (angleVariant !== "close_up" && (await distinctReferenceCount(references)) < 2) {
+      throw new Error("Gönderilen referanslar birbirinin yakın kopyası; gerçek açı değişimi için ürünün farklı açılardan 2–3 fotoğrafını yükleyin.");
+    }
     const identityReferences = references.length > 0 ? references : [hero];
     const assessment = await this.productIdentity.assess(identityReferences);
     let attempts: 1 | 2 = 1;

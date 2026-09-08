@@ -66,7 +66,33 @@ describe("profesyonel çekim güvenli yönlendirmesi", () => {
     expect(result.qualityNotice).toContain("%91");
   });
 
-  it("Profesyonel Yeniden Çekim riskli üründe de GPT düzenlemesi yapar ve kimlik doğrular", async () => {
+  it("Q04: Profesyonel Yeniden Çekim, güvenilir analizde cam/yazı-logo kritik ürünü Kimliği Koru'ya yönlendirir (üretken çağrı yok)", async () => {
+    const source = await sharp({ create: { width: 500, height: 500, channels: 3, background: "#ffffff" } })
+      .composite([{ input: Buffer.from('<svg width="200" height="300"><rect width="200" height="300" rx="20" fill="#1565c0"/></svg>'), left: 150, top: 100 }])
+      .png().toBuffer();
+    const storage = new MemoryStorage(); storage.objects.set("branded-glass.png", source);
+    let generationCalls = 0;
+    const fakeFetch = (async () => {
+      generationCalls += 1;
+      return new Response(JSON.stringify({ data: [{ b64_json: source.toString("base64") }] }), { status: 200 });
+    }) as typeof fetch;
+    const analyzer: ProductIdentityAnalyzer = {
+      available: () => true,
+      assess: async () => ({ route: "identity_preserved", productKind: "other", transparentOrGlass: true, criticalTextOrLogo: true, reasons: ["glass", "logo"], confident: true }),
+      compare: async () => passed
+    };
+    const config = readConfig({ NODE_ENV: "test", OPENAI_API_KEY: "test-key" });
+    const service = new ImageService(config, undefined, new SceneGenerationService(config, fakeFetch), storage, analyzer);
+
+    const result = await service.composeProfessional("branded-glass.png", "white_studio", "user");
+
+    // white_studio Kimliği Koru sahnesi lokal (saf beyaz) → hiç OpenAI çağrısı yok.
+    expect(generationCalls).toBe(0);
+    expect(result.mode).toBe("hybrid");
+    expect(result.route).toBe("identity_preserved");
+  });
+
+  it("Q04: risk analizi güvenilir değilse (confident:false) profesyonel üretken hatta kalır — vision flaky diye degrade olmaz", async () => {
     const source = await sharp({ create: { width: 500, height: 500, channels: 4, background: "#cc5533" } }).png().toBuffer();
     const generated = await sharp({ create: { width: 1024, height: 1024, channels: 3, background: "#eeeeee" } }).png().toBuffer();
     const storage = new MemoryStorage(); storage.objects.set("branded-glass.png", source);
@@ -77,16 +103,16 @@ describe("profesyonel çekim güvenli yönlendirmesi", () => {
     }) as typeof fetch;
     const analyzer: ProductIdentityAnalyzer = {
       available: () => true,
-      assess: async () => ({ route: "identity_preserved", productKind: "other", transparentOrGlass: true, criticalTextOrLogo: true, reasons: ["glass", "logo"] }),
+      assess: async () => ({ route: "identity_preserved", productKind: "other", transparentOrGlass: true, criticalTextOrLogo: true, reasons: ["fallback"], confident: false }),
       compare: async () => passed
     };
-    const config = readConfig({ NODE_ENV: "test", IMAGE_AI_PROVIDER: "bfl", BFL_API_KEY: "unused", OPENAI_API_KEY: "test-key" });
+    const config = readConfig({ NODE_ENV: "test", OPENAI_API_KEY: "test-key" });
     const service = new ImageService(config, undefined, new SceneGenerationService(config, fakeFetch), storage, analyzer);
 
     const result = await service.composeProfessional("branded-glass.png", "white_studio", "user");
 
     expect(generationCalls).toBe(1);
     expect(result.mode).toBe("openai");
-    expect(result.qualityNotice).toContain("GPT Image 2");
+    expect(result.route).toBe("professional_reshoot");
   });
 });

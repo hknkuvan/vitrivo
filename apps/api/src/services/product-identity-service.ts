@@ -13,6 +13,8 @@ export type ProductRiskAssessment = {
   transparentOrGlass: boolean;
   criticalTextOrLogo: boolean;
   reasons: string[];
+  /** Q04: risk analizi gerçekten çalıştı mı. false → temkinli varsayım; Profesyonel Yeniden Çekim'i bloke etmez. */
+  confident?: boolean;
 };
 
 export type ProductIdentityComparison = {
@@ -124,7 +126,8 @@ export class ProductIdentityService implements ProductIdentityAnalyzer {
         productKind: output.product_kind,
         transparentOrGlass: output.transparent_or_glass,
         criticalTextOrLogo: output.critical_text_or_logo,
-        reasons: output.reasons
+        reasons: output.reasons,
+        confident: true
       };
     } catch (error) {
       console.warn("Ürün kimlik risk analizi başarısız; güvenli rota seçildi:", error instanceof Error ? error.message : error);
@@ -259,7 +262,7 @@ export function identityScoresPass(
 }
 
 function conservativeAssessment(reason: string): ProductRiskAssessment {
-  return { route: "identity_preserved", productKind: "other", transparentOrGlass: false, criticalTextOrLogo: true, reasons: [reason] };
+  return { route: "identity_preserved", productKind: "other", transparentOrGlass: false, criticalTextOrLogo: true, reasons: [reason], confident: false };
 }
 
 function failedComparison(reason: string): ProductIdentityComparison {

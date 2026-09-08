@@ -271,9 +271,19 @@ Kaynaklar: [BFL fiyatlandırma](https://bfl.ai/pricing?category=flux.2), [BFL AP
 
 ## Done
 
+### 2026-09-08 — Q04: Profesyonel Yeniden Çekim referans + kimlik kontrollü premium hat (Claude)
+
+- **commit `<pending>`** (API). Üretken rota `gpt-image-2 medium` korundu (otomatik high yok); migration YOK; Railway/EAS yok.
+- **`reference-set-service.ts`** (yeni): algısal aHash + Hamming ile `dedupeReferences` / `distinctReferenceCount`. Aynı/yakın-kopya referanslar tek sayılır.
+- **`generateWithIdentityGuard`**: açı politikası artık `distinctReferenceCount ≥ 2` ise `reference_supported`, değilse `locked` (yakın-kopya iki foto açı kilidini AÇMAZ). `professionalReshootGenerate` tek referansta zaten "VIEWPOINT GUARD" promptu; retry promptu somut `identityFeedback` nedenlerini ekler, aynı promptu tekrarlamaz.
+- **Cam/yazı-logo kritik ürün → Kimliği Koru (Q03)**: risk analizi GÜVENİLİR (`confident`) biçimde glass/critical dediğinde profesyonel rota bile `identity_preserved`'e gider; vision flaky (`confident:false` / conservative) ise profesyonel üretken hatta kalır (degrade yok). `ProductRiskAssessment.confident` eklendi.
+- **`composeAngleVariant`**: iki yakın-kopya referans gerçek açı değişimi için reddedilir.
+- **İş metadata**: profesyonel sonuç `route` (`professional_reshoot` / `identity_preserved`) + `routeVersion` + `attempts` taşır; worker `image_jobs.route`/`routeVersion`'a yazar. attempt/reason yapılandırılmış `product_identity_check` logunda. İkinci ağır sapma → `IdentityValidationError` → tek ledger iade (mevcut).
+- Testler: `tests/professional-reference.test.ts` (5). `professional-routing` Q04 sözleşmesine güncellendi (V31-dönemi "riskli üründe de GPT" testi Q04 ile çelişiyordu); `identity-observability`/`ai-budget-cap` angle-variant fixture'ları benzersiz referansa çevrildi. 195 API testi yeşil, tsc+build temiz.
+
 ### 2026-09-08 — Q03: Kimliği Koru kaynak-piksel kilitli kompozit hattı (Claude)
 
-- **commit `<pending>`** (API). AI prompt/fiyat değişmedi; migration YOK; Railway/EAS yok.
+- **commit `553266a`** (API). AI prompt/fiyat değişmedi; migration YOK; Railway/EAS yok.
 - **`composeIdentityPreserved`**: opak kaynakta artık doğrulanmış segmentasyon sağlayıcısının kesimi (`createTransparentCutout` → `assertCutoutQuality`) kullanılır; kesim başarısızsa hata yukarı fırlar (worker kredi iade) — **üretken fallback yok**. Şeffaf kaynak zaten olduğu gibi korunur.
 - **`HybridCompositionService.compose`**: ürün oranı bozulmaz; uzaktan çekilmiş küçük ürün kutuyu doldurmak için aşırı büyütülmez (en fazla 1.3×) → kaynak ölçek/kadraj algısı korunur. Temas gölgesi ürün z-sırasının altında (ürünün üzerine taşmaz).
 - Yapı gereği ürün pikselleri hiçbir üretken çağrıya girmez: `identityLockScene` yalnız prompt'lu `images/generations` (görsel eklenmez); prompt "EMPTY ... no product ... no occluders" ile ikinci ürün/merkez nesne üretimini yasaklar.

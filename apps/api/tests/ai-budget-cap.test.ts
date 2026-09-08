@@ -91,8 +91,10 @@ describe("V05 — günlük USD bütçe kapağı, iş sayısı kapağından bağ�
     const hero = await sharp({ create: { width: 400, height: 400, channels: 4, background: "#3355cc" } }).png().toBuffer();
     const storage = new MemoryStorage();
     storage.objects.set("hero.png", hero);
+    // Q04: yakın-kopya kontrolü — referanslar birbirinden yeterince farklı olmalı.
     storage.objects.set("ref1.png", hero);
-    storage.objects.set("ref2.png", hero);
+    storage.objects.set("ref2.png", await sharp({ create: { width: 400, height: 400, channels: 4, background: "#cc8833" } })
+      .composite([{ input: Buffer.from('<svg width="400" height="400"><rect x="40" y="200" width="320" height="160" fill="#112233"/></svg>') }]).png().toBuffer());
     let generationCalls = 0;
     const fakeFetch = (async () => { generationCalls += 1; throw new Error("must not generate"); }) as typeof fetch;
     const analyzer: ProductIdentityAnalyzer = {
