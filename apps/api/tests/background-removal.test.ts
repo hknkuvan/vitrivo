@@ -23,16 +23,42 @@ describe("BackgroundRemovalService", () => {
     expect(centerAlpha).toBeGreaterThan(245);
   });
 
-  it("PhotoRoom çıktısının gerçekten alfa kanalı taşımasını doğrular", async () => {
-    const transparentPng = await sharp({ create: { width: 20, height: 20, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).png().toBuffer();
-    const fakeFetch = (async () => new Response(transparentPng, { status: 200, headers: { "content-type": "image/png" } })) as typeof fetch;
+  it("PhotoRoom tam çözünürlüklü, gerçek alfa kanallı kesim döndürür", async () => {
+    const input = await sharp({ create: { width: 420, height: 420, channels: 4, background: "white" } })
+      .composite([{ input: Buffer.from('<svg width="200" height="260"><rect width="200" height="260" rx="20" fill="#1565c0"/></svg>'), left: 110, top: 80 }])
+      .jpeg()
+      .toBuffer();
+    // Sağlayıcı çıktısı: kaynakla en az aynı boyutta, opak özne + şeffaf fon.
+    const cutout = await sharp({ create: { width: 420, height: 420, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+      .composite([{ input: Buffer.from('<svg width="200" height="260"><rect width="200" height="260" rx="20" fill="#1565c0"/></svg>'), left: 110, top: 80 }])
+      .png()
+      .toBuffer();
+    const fakeFetch = (async () => new Response(cutout, { status: 200, headers: { "content-type": "image/png" } })) as typeof fetch;
     const service = new BackgroundRemovalService(
       readConfig({ NODE_ENV: "test", BACKGROUND_REMOVAL_MODE: "photoroom", PHOTOROOM_API_KEY: "test-key" }),
       fakeFetch
     );
-    const result = await service.remove(Buffer.from("input"), "product.jpg");
+    const result = await service.remove(input, "product.jpg");
     expect(result.mode).toBe("photoroom");
     expect((await sharp(result.buffer).metadata()).hasAlpha).toBe(true);
+  });
+
+  it("PhotoRoom kota/ödeme hatasında (402) sessizce düşmez — açık QUOTA_EXCEEDED döner", async () => {
+    const input = await sharp({ create: { width: 200, height: 200, channels: 3, background: "white" } }).jpeg().toBuffer();
+    const fakeFetch = (async () => new Response("payment required", { status: 402 })) as typeof fetch;
+    const service = new BackgroundRemovalService(
+      readConfig({ NODE_ENV: "test", BACKGROUND_REMOVAL_MODE: "photoroom", PHOTOROOM_API_KEY: "test-key" }),
+      fakeFetch
+    );
+    await expect(service.remove(input, "product.jpg")).rejects.toMatchObject({ code: "BACKGROUND_PROVIDER_QUOTA_EXCEEDED", statusCode: 503 });
+  });
+
+  it("açık PHOTOROOM modu production'da da geçerlidir (activeMode)", () => {
+    const service = new BackgroundRemovalService(
+      readConfig({ NODE_ENV: "production", JWT_SECRET: "test-secret-with-at-least-32-characters", BACKGROUND_REMOVAL_MODE: "photoroom", PHOTOROOM_API_KEY: "pr-test-key" })
+    );
+    expect(service.activeMode()).toBe("photoroom");
+    expect(service.providerLabel()).toBe("photoroom:segment-full-v1");
   });
 
   it("auto modunda düz fon da güvenilir segmentasyondan geçer", async () => {

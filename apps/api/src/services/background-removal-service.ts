@@ -31,33 +31,35 @@ export class BackgroundRemovalService {
   ) {}
 
   activeMode(): BackgroundRemovalMode {
-    if (this.config.NODE_ENV === "production" || this.config.BACKGROUND_REMOVAL_MODE === "auto") return "removebg";
+    // Madde 5 (Hakan, 2026-09-08): açıkça seçilen sağlayıcı production'da da geçerlidir
+    // (eskiden production her zaman remove.bg'ye kilitliydi).
     if (this.config.BACKGROUND_REMOVAL_MODE === "local-basic") return "local-basic";
     if (this.config.BACKGROUND_REMOVAL_MODE === "removebg") return "removebg";
     if (this.config.BACKGROUND_REMOVAL_MODE === "photoroom") return "photoroom";
     if (this.config.BACKGROUND_REMOVAL_MODE === "local-ai") return "local-ai";
-    // V28/V30: yüksek çözünürlüklü segmentasyon için tek production rotası remove.bg'dir.
+    // "auto" / production varsayılanı: anahtarı olan gerçek segmentasyon sağlayıcısı;
+    // hiçbiri yoksa production'da fail-fast (removeWith* açık 503 döner).
     if (this.config.REMOVE_BG_API_KEY) return "removebg";
+    if (this.config.PHOTOROOM_API_KEY) return "photoroom";
+    if (this.config.NODE_ENV === "production") return "removebg";
     return existsSync(this.config.LOCAL_BG_MODEL_PATH) ? "local-ai" : "local-basic";
   }
 
-  /** V28: /health'in sağlayıcı adını anahtarı sızdırmadan bildirmesi için. */
+  /** V28: /health'in gerçek aktif sağlayıcıyı anahtarı sızdırmadan bildirmesi için. */
   providerLabel(): string {
     const mode = this.activeMode();
     if (mode === "removebg") return `removebg:${SEGMENTATION_VERSION}`;
+    if (mode === "photoroom") return "photoroom:segment-full-v1";
     return mode;
   }
 
   async remove(input: Buffer, filename: string, preferredMode?: "local-basic"): Promise<BackgroundRemovalResult> {
-    // White objects/glass can have a plain white background too. Neither a client
-    // hint nor uniform border pixels proves that color-keying is safe.
-    if (this.config.NODE_ENV === "production" || this.config.BACKGROUND_REMOVAL_MODE === "auto") {
-      return this.removeWithRemoveBg(input, filename);
-    }
-    // AI ile ürettiğimiz tek renk beyaz stüdyo çıktısında pahalı/kararsız
-    // segmentasyon yerine deterministik renk tabanlı kesim kullanılır.
-    if (preferredMode === "local-basic") return this.removeLocally(input);
     const mode = this.activeMode();
+    // Production / "auto": "known-white" ipucu color-key'e düşürmez — beyaz ürün
+    // beyaz fonda yok olabilir; ne kenar pikselleri ne istemci ipucu bunun
+    // güvenli olduğunu kanıtlar. Bu durumlarda gerçek sağlayıcı (mode) kullanılır.
+    const forceProvider = this.config.NODE_ENV === "production" || this.config.BACKGROUND_REMOVAL_MODE === "auto";
+    if (preferredMode === "local-basic" && !forceProvider) return this.removeLocally(input);
     if (mode === "removebg") return this.removeWithRemoveBg(input, filename);
     if (mode === "photoroom") return this.removeWithPhotoRoom(input, filename);
     if (mode === "local-ai") return this.removeWithLocalAi(input);
@@ -288,11 +290,20 @@ export class BackgroundRemovalService {
       );
     }
 
+    // Madde 5: remove.bg ile aynı normalizasyon — EXIF döndür, PNG'nin 10 MP
+    // sınırına sığdır, tam çözünürlüğü koru.
+    const normalized = await sharp(input)
+      .rotate()
+      .resize({ width: 3162, height: 3162, fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: 95, chromaSubsampling: "4:4:4" })
+      .toBuffer();
+
     const form = new FormData();
-    form.append("image_file", new Blob([new Uint8Array(input)]), filename);
+    form.append("image_file", new Blob([new Uint8Array(normalized)]), filename || "product.jpg");
     form.append("format", "png");
     form.append("channels", "rgba");
-    form.append("size", "hd");
+    form.append("size", "full");
+    form.append("crop", "false");
 
     let response: Response;
     try {
@@ -303,34 +314,23 @@ export class BackgroundRemovalService {
         signal: AbortSignal.timeout(45_000)
       });
     } catch (error) {
-      throw new BackgroundRemovalError(
-        error instanceof Error && error.name === "TimeoutError"
-          ? "Arka plan servisi zaman aşımına uğradı. Tekrar deneyin."
-          : "Arka plan servisine ulaşılamadı. Tekrar deneyin.",
-        502,
-        "BACKGROUND_PROVIDER_UNAVAILABLE"
-      );
+      throw providerConnectionError(error, "PhotoRoom");
     }
 
-    if (!response.ok) {
-      const statusCode = response.status === 401 || response.status === 403 ? 503 : 502;
-      const code = response.status === 401 || response.status === 403
-        ? "BACKGROUND_PROVIDER_AUTH_FAILED"
-        : "BACKGROUND_PROVIDER_FAILED";
-      throw new BackgroundRemovalError(
-        response.status === 401 || response.status === 403
-          ? "Arka plan servisi anahtarı geçersiz veya yetkisiz."
-          : `Arka plan servisi isteği tamamlayamadı (${response.status}).`,
-        statusCode,
-        code
-      );
-    }
+    // Madde 5: kota/ödeme (402/429) ve yetki (401/403) remove.bg ile aynı kodlara
+    // eşlenir; sessiz fallback yok.
+    if (!response.ok) throw await providerResponseError(response, "PhotoRoom");
 
     const result = Buffer.from(await response.arrayBuffer());
     const metadata = await sharp(result).metadata().catch(() => undefined);
-    if (!metadata?.hasAlpha) {
+    if (!metadata?.width || !metadata.height || !metadata.hasAlpha) {
       throw new BackgroundRemovalError("Arka plan servisi şeffaf bir görsel döndürmedi.", 502, "INVALID_PROVIDER_OUTPUT");
     }
+    const sourceMetadata = await sharp(normalized).metadata();
+    if (metadata.width < sourceMetadata.width! || metadata.height < sourceMetadata.height!) {
+      throw new BackgroundRemovalError("Arka plan servisi tam çözünürlük yerine düşük çözünürlüklü önizleme döndürdü. Yüksek çözünürlük kredisi kontrol edilmeli.", 503, "BACKGROUND_PROVIDER_LOW_RESOLUTION");
+    }
+    await assertCutoutQuality(result);
     return { buffer: result, mode: "photoroom" };
   }
 
