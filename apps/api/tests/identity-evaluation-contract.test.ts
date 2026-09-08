@@ -36,18 +36,33 @@ describe("real-provider identity evaluation contract", () => {
     expect(await service().compare([image],image,false)).toMatchObject({passed:false,overallScore:1,evaluationAvailable:true});
   });
 
-  it("supplies person context separately and allows wearing-induced folds in clothing", async () => {
+  it("evaluates product and person canvas independently while allowing wearing-induced folds", async () => {
     mocks.create.mockResolvedValue({output_text:JSON.stringify({...scores,context_score:100,placement_score:100})});
     const image = await source();
     await service().compare([image],image,false,{mode:"clothing",subtype:"top",contextImage:image});
-    const content = mocks.create.mock.calls[0]![0].input[0].content;
-    expect(content.filter((part:{type:string})=>part.type==="input_image")).toHaveLength(3);
-    expect(content[0].text).toContain("NOT another product");
+    const productRequest=mocks.create.mock.calls.map(call=>call[0]).find(request=>request.text.format.name==="vitrivo_identity_comparison")!;
+    const content = productRequest.input[0].content;
+    expect(content.filter((part:{type:string})=>part.type==="input_image")).toHaveLength(2);
+    expect(content[0].text).toContain("product-only check");
     expect(content[0].text).toContain("NOT redesigned geometry");
-    const canvasRequest=mocks.create.mock.calls[1]![0];
+    const canvasRequest=mocks.create.mock.calls.map(call=>call[0]).find(request=>request.text.format.name==="vitrivo_canvas_comparison")!;
     expect(canvasRequest.text.format.name).toBe("vitrivo_canvas_comparison");
     expect(canvasRequest.input[0].content.filter((part:{type:string})=>part.type==="input_image")).toHaveLength(2);
     expect(canvasRequest.input[0].content[0].text).toContain("different setting is NEVER acceptable");
+  });
+
+  it("runs independent product and canvas checks concurrently", async () => {
+    let inFlight=0;let maxInFlight=0;
+    mocks.create.mockImplementation(async(request)=>{
+      inFlight++;maxInFlight=Math.max(maxInFlight,inFlight);
+      await new Promise(resolve=>setTimeout(resolve,40));inFlight--;
+      return {output_text:JSON.stringify(request.text.format.name==="vitrivo_canvas_comparison"
+        ? {score_scale:"0_to_100",context_score:100,placement_score:100,severe_mismatch:false,reasons:[]}
+        : scores)};
+    });
+    const image=await source();
+    expect(await service().compare([image],image,true,{mode:"vehicle",subtype:"car",contextImage:image})).toMatchObject({passed:true});
+    expect(maxInFlight).toBe(2);
   });
 
   it.each([{context_score:40,placement_score:100},{context_score:100,placement_score:40}])("rejects perfect product scores when context or placement fails: %j", async (extra) => {

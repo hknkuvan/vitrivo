@@ -227,6 +227,10 @@ Kaynaklar: [BFL fiyatlandırma](https://bfl.ai/pricing?category=flux.2), [BFL AP
 
 ## Done
 
+### 2026-09-08 — Görselleştirme gecikmesini kalite düşürmeden azalt (Codex; Hakan doğrudan istedi)
+
+- Ürün ve kişi/ortam kontrolleri paralelleştirildi; ürün kontrolünden gereksiz canvas girdisi çıkarıldı. Her iki sonuç gelmeden kabul yok, eşikler ve GPT Image 2 Medium değişmedi. Aynı kıyafet QA girdisinde tek-deneme uçtan uca süre 72.81 sn'den 57.15 sn'ye indi (sağlayıcı dalgalanması içerir), puanlar 95/90/90 ve kabul. 150 test yeşil. Ayrıntı: `VISUALIZATION_QUALITY_2026-09-07.md`. Canlı işaret `2026-09-08-r4`; TestFlight build'i yok.
+
 ### 2026-09-07 — Diğer dört modun kalite düzeltmesi (Codex; Hakan doğrudan istedi)
 
 - Kaynak kişi/oda kadrajını zorunlu kareye çevirmeme; 18 alt kategori için yerleştirme/giysi kuralları; bağımsız iki-görselli kişi/ortam doğrulaması ve yerleşim puanı. Birleşik kontrolün doğru araç + yanlış oda testini kabul etmesi gerçek çağrıyla yakalandı; bağımsız kontrol aynı hatayı 0 puanla reddetti. GPT Image 2 Medium korundu.

@@ -135,25 +135,29 @@ export class ProductIdentityService implements ProductIdentityAnalyzer {
   async compare(references: Buffer[], candidate: Buffer, criticalTextOrLogo: boolean, context?: IdentityComparisonContext): Promise<ProductIdentityComparison> {
     if (!this.available()) return failedComparison("Kimlik karşılaştırma servisi yapılandırılmamış.");
     try {
-      const output = comparisonSchema.parse(await this.structuredVision(
+      const productPromise = this.structuredVision(
         "vitrivo_identity_comparison",
         comparisonJsonSchema,
         [
           "Compare one generated ecommerce photograph against reference photos of the exact same physical product.",
           "SCORING CONTRACT: every score is an INTEGER PERCENTAGE from 0 to 100. 100 = exact match, 90 = close match with minor acceptable differences, 50 = substantial drift, 0 = unrelated. Identical source and candidate images must score 100, NEVER 1. Do not use normalized 0-1 scores or probabilities. Set score_scale to 0_to_100.",
-          context ? `The FIRST ${Math.min(references.length, 3)} image(s) are PRODUCT REFERENCES. The PENULTIMATE image is the original destination/person context, NOT another product. The LAST image is the generated candidate.` : "All images except the last are SOURCE REFERENCES; the LAST image is the GENERATED CANDIDATE.",
-          context ? "Allow only the mode-specific target-region edits described below. The original context's framing and unrelated regions must be preserved." : "Allow only changes caused by lighting, background, crop, lens correction, and a viewpoint supported by the source references.",
+          `The FIRST ${Math.min(references.length, 3)} image(s) are PRODUCT REFERENCES; the LAST image is the GENERATED CANDIDATE. No person/room canvas reference is included in this product-only check.`,
+          context ? "Allow only the mode-specific wearing or placement transformations described below." : "Allow only changes caused by lighting, background, crop, lens correction, and a viewpoint supported by the source references.",
           context ? visualizationComparisonInstructions(context) : "Compare the product itself, not the background or its position in the frame. For glass/metal, physically appropriate changes to environmental reflections and refraction are allowed; preserve shape, material and contents.",
           "Score identity fidelity for geometry/silhouette, proportions and part count; base color/pattern; material/texture/transparency/contents; and exact visible logo, label, typography and markings.",
           "If no branding or readable text exists in the source and none was invented in the candidate, branding_score is 100. Do not penalize absent branding or unreadable microscopic text without visible evidence of alteration.",
           "Set severe_mismatch true for redesigned geometry, missing or added parts, changed contents/liquid level, invented or corrupted text/logo, materially wrong color/material, or an unsupported new side.",
           "Do not reward photographic beauty. Judge whether a buyer would receive the exact same product."
         ].join(" "),
-        [...references.slice(0, 3), ...(context ? [context.contextImage] : []), candidate]
-      ));
+        [...references.slice(0, 3), candidate]
+      );
       // Product and canvas judgments must be independent. A real negative control
       // (correct car, beach instead of source room) fooled the combined evaluator.
-      const canvas = context ? await this.compareCanvas(context, candidate) : undefined;
+      // They are independent network calls, so execute them concurrently instead
+      // of adding both evaluator latencies to every generation.
+      const canvasPromise = context ? this.compareCanvas(context, candidate) : Promise.resolve(undefined);
+      const [rawOutput, canvas] = await Promise.all([productPromise, canvasPromise]);
+      const output = comparisonSchema.parse(rawOutput);
       const contextScore = canvas?.context_score;
       const placementScore = canvas?.placement_score;
       const contextPassed = !context || (canvas !== undefined && !canvas.severe_mismatch && canvas.context_score >= 85 && canvas.placement_score >= 80);
@@ -263,12 +267,12 @@ function failedComparison(reason: string): ProductIdentityComparison {
 }
 
 function visualizationComparisonInstructions(context: IdentityComparisonContext): string {
-  const common = `Evaluate ${context.mode}/${context.subtype}. Locate the referenced product INSIDE the candidate, allowing placement scale, translation, natural occlusion and scene lighting. Also compare the original context to the candidate: unrelated people, anatomy and room/scene structure must remain intact. Context destruction or missing product is a severe mismatch.`;
+  const common = `Evaluate ${context.mode}/${context.subtype}. Locate the referenced product INSIDE the candidate, allowing placement scale, translation, natural occlusion and scene lighting. Judge the referenced product only; person/room preservation is checked independently. A missing product is a severe mismatch.`;
   const rules: Record<VisualizationMode, string> = {
-    clothing: "Flat or hanging fabric becomes naturally draped on the person: folds, silhouette from wearing and garment pose are expected changes, NOT redesigned geometry. Check cut, neckline, sleeve/hem length, seams, pattern and logo. Check the person's face, body, hands and clothing outside the selected region against the context.",
-    jewelry: "Check piece count, stones/settings, metal, engraving, fastening and relative proportions; check anatomically plausible placement and scale at the selected body region. Natural partial occlusion by skin/hair is allowed; malformed anatomy is not.",
-    home: "Check furniture/accessory geometry, legs, hardware, material and proportions. Allow perspective matching to the room. Check floor contact, plausible scale and that walls, openings and existing furnishings are preserved.",
-    vehicle: "Check body model, wheels, lights, paint and trim; allow reflections matching the destination. Check tire contact and road perspective; unsupported redesigned bodywork or floating wheels is a severe mismatch."
+    clothing: "Flat or hanging fabric becomes naturally draped on the person: folds, silhouette from wearing and garment pose are expected changes, NOT redesigned geometry. Check cut, neckline, sleeve/hem length, seams, pattern and logo.",
+    jewelry: "Check piece count, stones/settings, metal, engraving, fastening and relative proportions; check plausible placement and scale at the selected body region. Natural partial occlusion by skin/hair is allowed.",
+    home: "Check furniture/accessory geometry, legs, hardware, material and proportions. Allow perspective matching to the room and natural contact shadow.",
+    vehicle: "Check body model, wheels, lights, paint and trim; allow reflections matching the destination. Unsupported redesigned bodywork is a severe mismatch."
   };
   return `${common} ${rules[context.mode]}`;
 }

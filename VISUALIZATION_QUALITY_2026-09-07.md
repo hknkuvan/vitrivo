@@ -39,4 +39,12 @@ Yerel (gitignored, buluta veya depoya eklenmeyen) kanıtlar:
 
 Canlı sürüm işareti: `/health` → `route_table: 2026-09-07-r3`.
 
+## 2026-09-08 gecikme düzeltmesi
+
+- Ürün kimliği ve kişi/oda yerleşim değerlendirmeleri birbirinden bağımsız oldukları halde art arda bekleniyordu. İki gerçek vision kontrolü artık `Promise.all` ile paralel çalışır; iki kalite kapısı da sonuç vermeden görsel kabul edilmez.
+- Ürün kontrolünden gereksiz kişi/oda girdisi çıkarıldı. Ürün kontrolü yalnız ürün referansları + sonucu, canvas kontrolü yalnız kişi/oda kaynağı + sonucu görür. Bu hem görev ayrımını netleştirir hem bir yüksek-sadakatli görsel girdisini azaltır.
+- Aynı kıyafet/dış-giyim referanslarında yeni uçtan uca gerçek backend testi tek denemede **57.15 sn** sürdü ve ürün 95 / ortam 90 / yerleşim 90 ile kabul edildi. Önceki gerçek tur 72.81 sn idi; ölçülen fark %21.5. Teker teker sağlayıcı çağrıları değişken olduğu için bu garanti edilen her-istek hızlanması değildir.
+- Bu koşulda yaklaşık 51 sn GPT Image 2 Medium üretimi, 5.7 sn paralel iki kontrol ve yerel/R2 dışı hazırlık tamamlandı. Asıl alt sınır görsel sağlayıcısının üretimidir. Kalite `medium`, çıktı PNG, eşikler ve tek kontrollü retry korunmuştur.
+- 150 test geçti. Yeni concurrency testi iki kontrolün gerçekten aynı anda çalıştığını doğrular. Canlı sürüm işareti: `/health` → `route_table: 2026-09-08-r4`.
+
 Resmî API boyut/çoklu görsel kuralları: https://developers.openai.com/api/docs/guides/image-generation
