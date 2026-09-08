@@ -271,9 +271,19 @@ Kaynaklar: [BFL fiyatlandırma](https://bfl.ai/pricing?category=flux.2), [BFL AP
 
 ## Done
 
+### 2026-09-08 — Q02: Ortak giriş kalite kapısı + mod bazlı hedef-bölge sözleşmesi (Claude)
+
+- **commit `<pending>`** (API + mobil). AI modeli/prompt/fiyat değişmedi; migration YOK; Railway/EAS yok.
+- **`domain.ts`**: `PlacementTarget` (`region` normalize 0–1, `surface`, `anchor`, `bodyPart`), `placementSurfaces`, `bodyParts`, `EXPECTED_BODY_PART` (alttür→organ).
+- **`InputGateService`** (yeni): `assertVisualizationReady(itemPhoto, mode, subtype, target, language)` — ücretli çağrıdan ÖNCE: (1) foto kalite kapısı (bulanık/karanlık/aşırı parlak/çok düşük çözünürlük → `INPUT_QUALITY_*`), (2) hedef bölge sınır + alan (`TARGET_TOO_SMALL`/`TARGET_TOO_LARGE`/`TARGET_REGION_OUT_OF_BOUNDS`), (3) mod sözleşmesi: `JEWELRY_ANCHOR_MISSING`/`JEWELRY_ANCHOR_OUT_OF_BOUNDS`, `ROOM_SURFACE_MISSING`/`WRONG_ROOM_SURFACE`, `VEHICLE_SURFACE_MISSING`/`WRONG_VEHICLE_SURFACE` (yolsuz araç sahnesi), `CLOTHING_REGION_MISMATCH`, (4) `TARGET_WRONG_BODY_PART` (yanlış organ), (5) `GARMENT_NOT_FULLY_VISIBLE`. Her hata TR/EN düzeltilebilir `guidance` taşır. Hedef gönderilmezse güvenli varsayılan (eski istemci crash olmaz).
+- **`ImageService.assertVisualizationInputReady`**: stored objeyi yükleyip kapıyı uygular.
+- **`/api/images/visualize`**: `target` (opsiyonel, tip güvenli) + `language` şemaya eklendi; `ownsObject` sonrası, `consumeCreditsAndSaveJob` ÖNCESİ kapı çalışır → reddedilirse iş oluşmaz, kredi hareket etmez, sağlayıcı çağrılmaz.
+- **Mobil**: `visualize` isteğine `language` eklendi (görsel hedef-bölge seçici Q06'ya bırakıldı; backend güvenli varsayılanı uygular).
+- Testler: `tests/input-gate.test.ts` (11 — birim + HTTP). `tests/app.test.ts` görselleştirme fixture'ı gerçekçi fotoğrafa çevrildi (80×80 düz görsel yeni kaliteyi geçmiyor). 185 API testi yeşil, tsc+build temiz, mobil tsc + expo-doctor 18/18.
+
 ### 2026-09-08 — Q01: Beyaz fon ↔ gerçek şeffaf arka plan iki ayrı sözleşme (Claude)
 
-- **commit: bu kaydı ekleyen `feat(background): separate white-background and true-transparent contracts (Q01)` commit'i** (API + mobil). AI modeli/prompt/fiyat değişmedi; Railway/EAS yok.
+- **commit `298e060`** (API + mobil). AI modeli/prompt/fiyat değişmedi; Railway/EAS yok.
 - **`BackgroundRemovalService`**: `supportsAlphaCutout()` (yalnız `removebg`/`photoroom` true) + `removeToTransparent()` — gerçek alfa kesimi yalnız doğrulanmış sağlayıcıdan; sağlayıcı yoksa `BACKGROUND_PROVIDER_NOT_CONFIGURED` (503), `local-basic`/`local-ai`/üretken modele sessiz düşüş yok.
 - **`ImageService`**: `supportsAlphaCutout()` + `createTransparentCutout()` — segmentasyon sürümüyle cache'li, GPT çağrısı yok.
 - **`/api/images/remove-bg`**: `mode_hint: "transparent"` eklendi (1 kredi). Sağlayıcı yoksa kredi düşmeden 503. `ai-white` (Beyaz Fon: GPT Image 2 low, saf `#FFFFFF`, opak PNG) davranışı korundu.

@@ -197,10 +197,14 @@ describe("MVP API", () => {
     const user = await signupAndVerify(isolated.app, "visual-user@example.com");
     const auth = { Authorization: `Bearer ${user.accessToken}` };
     await request(isolated.app).post("/api/dev/credits").set(auth).send({ amount: 3 }).expect(200);
-    const image = await sharp({ create: { width: 80, height: 80, channels: 3, background: "#9a72df" } }).png().toBuffer();
-    const item = await request(isolated.app).post("/api/images/upload").set(auth).attach("image", image, "item.png");
-    const context = await request(isolated.app).post("/api/images/upload").set(auth).attach("image", image, "room.png");
-    const foreign = await request(isolated.app).post("/api/images/upload").set("Authorization", `Bearer ${owner.accessToken}`).attach("image", image, "foreign.png");
+    // Q02 giriş kalite kapısını geçen gerçekçi foto: yeterli çözünürlük + bol kenar.
+    const image = await sharp({ create: { width: 900, height: 900, channels: 3, background: "#9aa3af" } })
+      .composite([{ input: Buffer.from(`<svg width="900" height="900">${Array.from({ length: 60 }, (_v, i) => `<rect x="${(i * 137) % 840}" y="${(i * 97) % 840}" width="44" height="60" fill="${i % 2 ? "#1f2937" : "#e5e7eb"}"/>`).join("")}</svg>`) }])
+      .jpeg({ quality: 92 })
+      .toBuffer();
+    const item = await request(isolated.app).post("/api/images/upload").set(auth).attach("image", image, "item.jpg");
+    const context = await request(isolated.app).post("/api/images/upload").set(auth).attach("image", image, "room.jpg");
+    const foreign = await request(isolated.app).post("/api/images/upload").set("Authorization", `Bearer ${owner.accessToken}`).attach("image", image, "foreign.jpg");
 
     await request(isolated.app).post("/api/images/visualize").set(auth).send({ mode: "home", subtype: "seating", item_object_key: item.body.object_key, context_object_key: foreign.body.object_key }).expect(404);
     expect((await request(isolated.app).get("/api/credits").set(auth)).body.balance).toBe(3);

@@ -9,7 +9,8 @@ import { z } from "zod";
 import { authMiddleware, signAccessToken, type AuthenticatedRequest } from "./auth.js";
 import type { AppConfig } from "./config.js";
 import { readConfig } from "./config.js";
-import { angleVariants, sceneIds, type ImageJob } from "./domain.js";
+import { angleVariants, bodyParts, placementSurfaces, sceneIds, type ImageJob, type PlacementTarget } from "./domain.js";
+import { InputGateError } from "./services/input-gate-service.js";
 import { ImageJobWorker } from "./job-worker.js";
 import { rateLimit } from "./rate-limit.js";
 import { CopyService } from "./services/copy-service.js";
@@ -50,11 +51,22 @@ const composeSchema = z.object({
   // V31: kabul ediliyor ama artık yok sayılıyor — tüm üretken modlar sabit quality=medium.
   premium_quality: z.boolean().default(false)
 });
+// Q02: her modun düzenleyeceği alan farklı — istemci tip güvenli hedef metadata'sı gönderir.
+const placementTargetSchema = z.object({
+  region: z.object({
+    x: z.number().min(0).max(1), y: z.number().min(0).max(1),
+    width: z.number().min(0).max(1), height: z.number().min(0).max(1)
+  }),
+  surface: z.enum(placementSurfaces).optional(),
+  anchor: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).optional(),
+  body_part: z.enum(bodyParts).optional()
+}).optional();
+const visualizationBase = { item_object_key: z.string().min(1), context_object_key: z.string().min(1), target: placementTargetSchema, language: z.enum(["tr", "en"]).default("tr") };
 const visualizationSchema = z.discriminatedUnion("mode", [
-  z.object({ mode: z.literal("clothing"), subtype: z.enum(["top", "bottom", "dress", "outerwear"]), item_object_key: z.string().min(1), context_object_key: z.string().min(1) }),
-  z.object({ mode: z.literal("jewelry"), subtype: z.enum(["earring", "necklace", "bracelet", "ring"]), item_object_key: z.string().min(1), context_object_key: z.string().min(1) }),
-  z.object({ mode: z.literal("home"), subtype: z.enum(["seating", "table", "lighting", "rug", "wall_art", "decor"]), item_object_key: z.string().min(1), context_object_key: z.string().min(1) }),
-  z.object({ mode: z.literal("vehicle"), subtype: z.enum(["car", "motorcycle", "bicycle", "other"]), item_object_key: z.string().min(1), context_object_key: z.string().min(1) })
+  z.object({ mode: z.literal("clothing"), subtype: z.enum(["top", "bottom", "dress", "outerwear"]), ...visualizationBase }),
+  z.object({ mode: z.literal("jewelry"), subtype: z.enum(["earring", "necklace", "bracelet", "ring"]), ...visualizationBase }),
+  z.object({ mode: z.literal("home"), subtype: z.enum(["seating", "table", "lighting", "rug", "wall_art", "decor"]), ...visualizationBase }),
+  z.object({ mode: z.literal("vehicle"), subtype: z.enum(["car", "motorcycle", "bicycle", "other"]), ...visualizationBase })
 ]);
 const removeBgSchema = z.object({
   object_key: z.string().min(1),
@@ -557,6 +569,19 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     if (input.item_object_key === input.context_object_key) return response.status(400).json({ error: "Ürün ve yerleştirme için iki farklı fotoğraf gönderin." });
     if (!(await store.ownsObject(input.item_object_key, userId))) return response.status(404).json({ error: "Ürün fotoğrafı bulunamadı." });
     if (!(await store.ownsObject(input.context_object_key, userId))) return response.status(404).json({ error: "Yerleştirme fotoğrafı bulunamadı." });
+    // Q02: ücretli çağrıdan ÖNCE moda göre giriş kalite kapısı + hedef-bölge sözleşmesi.
+    // Reddedilirse iş oluşturulmaz, kredi hareket etmez.
+    const target: PlacementTarget | undefined = input.target
+      ? { region: input.target.region, surface: input.target.surface, anchor: input.target.anchor, bodyPart: input.target.body_part }
+      : undefined;
+    try {
+      await imageService.assertVisualizationInputReady(input.item_object_key, input.mode, input.subtype, target, input.language);
+    } catch (error) {
+      if (error instanceof InputGateError) {
+        return response.status(error.statusCode).json({ error: error.message, code: error.code, guidance: error.guidance });
+      }
+      throw error;
+    }
     const jobId = randomUUID();
     const now = new Date().toISOString();
     // V04: kredi düşümü + iş kaydı tek transaction'da.

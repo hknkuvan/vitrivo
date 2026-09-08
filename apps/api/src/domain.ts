@@ -26,6 +26,39 @@ export function parseVisualizationProcessingMode(value?: string) {
 export const angleVariants = ["three_quarter_left", "high_angle", "close_up"] as const;
 export type AngleVariant = (typeof angleVariants)[number];
 
+/**
+ * Q02: her modun düzenleyeceği alan farklı. İstemci ücretli çağrıdan önce tip güvenli
+ * hedef metadata'sı gönderir; backend doğrulamadan üretime başlamaz.
+ * - clothing/jewelry → `bodyPart` (yanlış organ reddi)
+ * - home → `surface` = floor|wall|table (yanlış oda yüzeyi reddi)
+ * - vehicle → `surface` = road|ground (yolsuz araç sahnesi reddi)
+ * - jewelry → `anchor` (yerleştirme noktası)
+ */
+export const placementSurfaces = ["floor", "wall", "table", "ground", "road", "body"] as const;
+export type PlacementSurface = (typeof placementSurfaces)[number];
+
+export const bodyParts = ["ear", "neck", "wrist", "finger", "torso", "legs", "full"] as const;
+export type BodyPart = (typeof bodyParts)[number];
+
+export type PlacementTarget = {
+  region: { x: number; y: number; width: number; height: number };
+  surface?: PlacementSurface;
+  anchor?: { x: number; y: number };
+  bodyPart?: BodyPart;
+};
+
+/** Q02: modun alttürüne göre beklenen organ; istemci göndermezse güvenli varsayılan, yanlış gönderirse ret. */
+export const EXPECTED_BODY_PART: Partial<Record<`${VisualizationMode}:${string}`, BodyPart>> = {
+  "jewelry:earring": "ear",
+  "jewelry:necklace": "neck",
+  "jewelry:bracelet": "wrist",
+  "jewelry:ring": "finger",
+  "clothing:top": "torso",
+  "clothing:bottom": "legs",
+  "clothing:dress": "full",
+  "clothing:outerwear": "torso"
+};
+
 export type User = {
   id: string;
   email: string;

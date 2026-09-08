@@ -412,7 +412,8 @@ function VitrivoApp() {
       setImage(visualizationContext);
       const request = await requestJSON<{ job_id: string; balance: number }>('/api/images/visualize', {
         method: 'POST',
-        body: JSON.stringify({ mode: visualizationMode, subtype: visualizationSubtype, item_object_key: itemKey, context_object_key: contextKey }),
+        // Q02: hedef-bölge seçici ayrı iş (Q06); şimdilik dil gönderilir, backend güvenli varsayılan hedefi uygular.
+        body: JSON.stringify({ mode: visualizationMode, subtype: visualizationSubtype, item_object_key: itemKey, context_object_key: contextKey, language: appLanguage }),
       }, token);
       setCredits(request.balance);
       await saveActiveJob({ stage: 'visualize', jobId: request.job_id, visualizationMode, visualizationSubtype });

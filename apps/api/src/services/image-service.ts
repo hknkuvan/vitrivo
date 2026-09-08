@@ -10,6 +10,8 @@ import { PerspectiveCorrectionService, type PerspectivePoint } from "./perspecti
 import { SceneGenerationService, type OpenAiQuality } from "./scene-generation-service.js";
 import { GPT_IMAGE_2_ESTIMATED_USD, GPT_IMAGE_2_LOW_BACKGROUND_ESTIMATED_USD } from "./pricing.js";
 import { ShapeAnalysisService } from "./shape-analysis-service.js";
+import { InputGateService } from "./input-gate-service.js";
+import type { PlacementTarget } from "../domain.js";
 import { ProductIdentityService, type ProductIdentityAnalyzer, type ProductIdentityRoute } from "./product-identity-service.js";
 import { createObjectStorage, type ObjectStorage } from "./object-storage.js";
 
@@ -87,6 +89,7 @@ export class ImageService {
   private readonly imageQuality = new ImageQualityService();
   private readonly perspectiveCorrection = new PerspectiveCorrectionService();
   private readonly shapeAnalysis = new ShapeAnalysisService();
+  private readonly inputGate = new InputGateService();
   private readonly productIdentity: ProductIdentityAnalyzer;
   private readonly storage: ObjectStorage;
   private readonly backgroundRequests = new Map<SceneId, Promise<Buffer>>();
@@ -245,6 +248,22 @@ export class ImageService {
 
   async analyzeStoredObject(objectKey: string) {
     return this.imageQuality.analyze(await this.storage.get(objectKey));
+  }
+
+  /**
+   * Q02: "Gerçek hayatta gör" modlarında ücretli çağrıdan ÖNCE giriş kalite kapısı ve
+   * hedef-bölge sözleşmesini uygular. Reddedilirse `InputGateError` fırlatır (route
+   * bunu kredi düşmeden döndürür); geçerse doğrulanmış hedef döner.
+   */
+  async assertVisualizationInputReady(
+    itemObjectKey: string,
+    mode: VisualizationMode,
+    subtype: VisualizationSubtype,
+    target: PlacementTarget | undefined,
+    language: "tr" | "en" = "tr"
+  ) {
+    const itemPhoto = await this.storage.get(itemObjectKey);
+    return this.inputGate.assertVisualizationReady(itemPhoto, mode, subtype, target, language);
   }
 
   async adjust(objectKey: string, userId: string, options: { brightness: number; saturation: number; warmth: number; sharpness: number }) {
