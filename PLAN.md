@@ -237,10 +237,32 @@ Kaynaklar: [BFL fiyatlandırma](https://bfl.ai/pricing?category=flux.2), [BFL AP
 - **Madde 8 — Üretim ekranı metni:** Sahte 4 aşamalı ilerleme + "bulut motoru" metni yerine onaylanan TR/EN mesajı + belirlenemez spinner (gerçek `busy` durumu varsa gösterilir). Sahte yüzde yok. **Not:** metin "tamamlandığında size bildireceğiz" diyor — bu push bildirimini (Madde 7) vaat ediyor; Madde 7 gelene kadar iş sunucuda tamamlanıp Galeri'de görünüyor ama aktif bildirim yok.
 - Doğrulama: mobil `tsc` + `expo-doctor` 18/18 temiz; API `tsc` + `build` + 152 test yeşil.
 
-**YAPILMADI (ayrı, odaklı geçiş gerektirir — bkz. Hakan'a rapor):**
-- **Madde 5 — Arka plan kaldırma sağlayıcısı:** İNCELENDİ, KOD YAZILMADI. Mevcut: production'da tek kesim sağlayıcısı remove.bg; kotası dolu; sessiz fallback YOK (`BACKGROUND_PROVIDER_QUOTA_EXCEEDED` 503 dönüyor — doğru). PhotoRoom kod yolu var ama production'da otomatik seçilmiyor. **BFL FLUX.2 Pro sözleşmeyi sağlamıyor:** BFL API dokümanında (docs.bfl.ml/llms.txt) hiçbir endpoint gerçek alfa kanallı/şeffaf PNG veya segmentasyon üretmiyor; FLUX.2 Pro RGB PNG/JPEG döndürüyor, üretken model ürün piksellerini/yazı/logo/cam/ince kenarı değiştirir. Talimat gereği sahte entegrasyon yapılmadı. **Karar Hakan'da:** (a) remove.bg ücretli HD planına geç (en basit, zaten entegre), (b) PhotoRoom'u production auto sağlayıcı yap + `size=full` (şu an "hd") + tam çözünürlük doğrulaması + kota hata haritası, (c) başka adanmış matting API (Clipdrop/Slazzer/PixCut) veya GPU'da BiRefNet/RMBG-2.0 self-host (PLAN düşük hacimde GPU'yu reddetti).
-- **Madde 6 — Galeri performansı:** İNCELENDİ, KOD YAZILMADI. Index `image_jobs_user_created_idx (user_id, created_at desc)` ZATEN VAR (migration gerekmez). Asıl darboğaz: `/api/images` her çağrıda 100 iş için `Promise.all` içinde iş başına `ownsObject()` DB sorgusu (N+1) + mobil `GalleryScreen` koşulsuz 5 sn polling. Gerekli: (1) backend `ownsObject` N+1'ini kaldır/batch'le (sözleşme değişmez — güvenli), (2) cursor pagination (`?limit=&cursor=`) + ilk ~20 kayıt (yanıt zarfı değişir), (3) mobil infinite scroll + skeleton + yalnız aktif iş varken polling + thumbnail. Başarısız iş kartı zaten var (`GalleryScreen` `failedJobs`).
-- **Madde 7 — Arka plan işlem + push bildirimi:** İNCELENDİ, KOD YAZILMADI. Worker zaten sunucu tarafında bağımsız (heartbeat + stale-job reclaim, V06); uygulama kapalıyken iş devam ediyor. `ACTIVE_JOB_KEY` + `resumeActiveJob` uygulama açılışında aktif işi geri yüklüyor. **Eksik olan tüm push altyapısı:** `expo-notifications` istemci kurulumu + izin akışı, `push_tokens` tablosu (migration) + kayıt endpoint'i + token yenileme/logout/hesap-silme yaşam döngüsü, worker'da iş tamamlanınca/başarısız olunca Expo Push API çağrısı (`expo-server-sdk`), idempotent `job_notifications` tablosu (migration), bildirime dokununca sonuç ekranını açan deep-link. **Manuel adımlar (Claude yapamaz):** Expo/EAS'e APNs auth key yükleme, `app.json`'a `expo-notifications` plugin, yeni EAS build. Bildirim başarısızlığı işi `completed` olmaktan / kredi iadesinden ASLA alıkoymamalı (tasarım notu).
+**Madde 7 — Arka plan işlem + push bildirimi — commit `70852cf` (push'landı):**
+- Migration `202609080009`: `push_tokens` (token PK, user_id FK→app_users cascade, platform, language) + `job_notifications` (job_id PK, status) — iş başına tek bildirim.
+- `Store`: `savePushToken`/`deletePushToken`/`listPushTokensForUser`/`markJobNotified` (idempotent) — MemoryStore + PostgresStore. Hesap silme: Postgres FK cascade, Memory elle.
+- `PushNotificationService`: Expo public push API'sine doğrudan `fetch` (SDK yok). Geçersiz token'ları eler, 100'lük chunk, 15 sn timeout, opsiyonel `EXPO_ACCESS_TOKEN` bearer. **Asla fırlatmaz** — hata yalnız loglanır.
+- `job-worker`: her iş kesinleştikten sonra best-effort `notify()`. Yalnız `completed`/`failed`'de (iptal DEĞİL), iş başına 1 kez, yalnız kayıtlı cihaz varsa. Push hatası completion'ı veya kredi iadesini bloke etmez. `process()` → `process()`/`processJob()` ayrıldı.
+- `app.ts`: `POST`/`DELETE /api/push/register` (auth); `/api/auth/logout` istemci `push_token` gönderirse cihaz token'ını siler.
+- `config`: `EXPO_ACCESS_TOKEN` (opsiyonel, yalnız env).
+- Mobil: `expo-notifications ~0.32.17` + `app.json` plugin. `lib.registerForPushNotifications` (izin iste, token al, dille kaydet — fırlatmaz). App.tsx: login sonrası + oturum geri yüklemede kayıt; logout / hesap silmede (şifre + sosyal) kayıt kaldırma; bildirime dokununca ilgili sonuç ekranı (ön plan + soğuk açılış); ön plan banner handler.
+- Testler: token doğrulama, TR/EN metin, `send()` (filtre / tek istek / fırlatmama / auth başlığı), `markJobNotified` idempotency, token yaşam döngüsü.
+- **HAKAN'IN YAPACAKLARI:** Expo projesine APNs auth key yükle (EAS credentials) · yeni EAS build (native modül + plugin için) · opsiyonel Railway'e `EXPO_ACCESS_TOKEN`.
+
+**Madde 6 — Galeri performansı — commit `ed209e6` (push'landı). Migration YOK (index zaten var):**
+- `store.listJobsPage(userId, limit, beforeCreatedAt?)` — `image_jobs_user_created_idx` ile karşılanan keyset sayfa. MemoryStore + PostgresStore.
+- `GET /api/images` artık sayfalı: `?limit` (≤60, vars. 24) & `?cursor` (ISO created_at) → `{ jobs, next_cursor }`. Parametresiz istek (eski istemci) ilk 24'ü alır, çalışmaya devam eder.
+- İş başına `ownsObject()` (N+1, galeri açılışı başına ~100 DB round-trip) → tek `listObjectsForUser()` sorgusu + bellekte filtre.
+- Mobil `GalleryScreen`: 24'erli çekim + "Daha Fazla Yükle" butonu (cursor). Polling artık yalnız pending/processing iş varken (6 sn, sadece ilk sayfa + merge). Skeleton kutucuklar + "Tekrar Dene" kartı.
+- **Yapılmadı (sunucu thumbnail pipeline'ı gerektirir):** gerçek thumbnail — ızgara hâlâ tam çözünürlüklü sonuç URL'lerini yüklüyor. Ayrı iş.
+- Testler: `listJobsPage` sıralama / cursor / kullanıcı ayrımı.
+
+**Madde 5 — Arka plan kaldırma sağlayıcısı — commit `41c0991` (push'landı):**
+- **BULGU (raporlandı, sahte entegrasyon YAPILMADI):** BFL FLUX.2 Pro arka plan kaldıramaz. BFL API'sinde (docs.bfl.ml) segmentasyon/matting/alfa endpoint'i YOK; her FLUX endpoint'i RGB PNG/JPEG döndürür, üretken model ürün pikselini/yazı/logo/cam/kenarı değiştirir. Talimat gereği FLUX kesim yazılmadı.
+- `activeMode()` artık production'da da açık `BACKGROUND_REMOVAL_MODE=photoroom` (veya `removebg`) modunu onurluyor (eskiden production remove.bg'ye kilitliydi → kota bitince tüm kesim akışı çaresiz bloke). Varsayılan değişmedi.
+- `removeWithPhotoRoom()` remove.bg seviyesine çıkarıldı: `size=full` (hd değil), EXIF döndürme + ≤10MP normalizasyon, gerçek-alfa + boyut kontrolü, düşük çözünürlük guard'ı, `assertCutoutQuality()`, 402/429→`QUOTA_EXCEEDED` / 401/403→`AUTH_FAILED`. Sessiz fallback yok.
+- `/health` aktifken `photoroom:segment-full-v1` bildiriyor (anahtar sızmadan).
+- Testler: full-res alfa çıktı, 402→QUOTA_EXCEEDED, production'da açık photoroom modu. 166 test yeşil.
+- **HAKAN'IN KARARI:** PhotoRoom `size=full` de tıpkı remove.bg `size=full` gibi ücretli plan istiyor — bu değişiklik yalnız hangisine ödeyeceğini seçtiriyor. Adanmış bir segmentasyon sağlayıcısı (remove.bg HD / PhotoRoom / benzeri) şart; FLUX seçenek değil.
 
 ### 2026-09-08 — Görselleştirme gecikmesini kalite düşürmeden azalt (Codex; Hakan doğrudan istedi)
 
