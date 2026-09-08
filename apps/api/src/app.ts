@@ -9,7 +9,7 @@ import { z } from "zod";
 import { authMiddleware, signAccessToken, type AuthenticatedRequest } from "./auth.js";
 import type { AppConfig } from "./config.js";
 import { readConfig } from "./config.js";
-import { angleVariants, bodyParts, placementSurfaces, sceneIds, type ImageJob, type PlacementTarget } from "./domain.js";
+import { angleVariants, bodyParts, packStageKeys, placementSurfaces, sceneIds, type ImageJob, type PlacementTarget } from "./domain.js";
 import { InputGateError } from "./services/input-gate-service.js";
 import { ImageJobWorker } from "./job-worker.js";
 import { rateLimit } from "./rate-limit.js";
@@ -119,6 +119,12 @@ const watermarkSchema = z.object({
 const batchComposeSchema = z.object({
   object_keys: z.array(z.string().min(1)).min(1).max(6),
   scene_id: z.enum(sceneIds)
+});
+// Q07: sunucu-yönetimli üçlü satış paketi.
+const salesPackSchema = z.object({
+  object_key: z.string().min(1),
+  reference_object_keys: z.array(z.string().min(1)).max(3).default([]),
+  product_category: z.enum(["auto", "fashion", "cosmetics", "food", "jewelry", "home", "vehicle", "other"]).default("auto")
 });
 
 export function createApp(options: { config?: AppConfig; store?: Store; startWorker?: boolean; socialVerifier?: SocialIdentityVerifier } = {}) {
@@ -651,6 +657,35 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     response.status(202).json({ job_id: jobId, status: "pending", balance: await store.creditBalance(userId) });
   });
 
+  app.post("/api/images/sales-pack", requireAuth, async (request, response) => {
+    const input = salesPackSchema.parse(request.body);
+    const userId = (request as AuthenticatedRequest).userId;
+    const creditCost = 5;
+    if (imageService.compositionMode() === "local") {
+      return response.status(503).json({ error: "Satış paketi için görsel sağlayıcısı yapılandırılmamış.", code: "IMAGE_PROVIDER_NOT_CONFIGURED" });
+    }
+    if (await dailyLimitReached(store, userId, config.AI_JOB_LIMIT_PER_DAY)) return response.status(429).json({ error: "Günlük yapay zekâ işlem sınırına ulaştınız.", code: "DAILY_AI_LIMIT" });
+    if (await globalDailyLimitReached(store, config.AI_GLOBAL_JOB_LIMIT_PER_DAY)) return response.status(503).json({ error: "Sistem geneli günlük AI kapasitesine ulaşıldı, lütfen daha sonra tekrar deneyin.", code: "AI_CAPACITY_REACHED" });
+    if ((await store.creditBalance(userId)) < creditCost) return response.status(402).json({ error: "Satış paketi için 5 kredi gerekiyor.", code: "INSUFFICIENT_CREDITS" });
+    const referenceObjectKeys = [...new Set(input.reference_object_keys)];
+    if (!(await store.ownsObject(input.object_key, userId))) return response.status(404).json({ error: "Ürün fotoğrafı bulunamadı." });
+    for (const key of referenceObjectKeys) {
+      if (!(await store.ownsObject(key, userId))) return response.status(404).json({ error: "Referans görsellerden biri bulunamadı." });
+    }
+    const jobId = randomUUID();
+    const now = new Date().toISOString();
+    if (!(await store.consumeCreditsAndSaveJob(userId, creditCost, {
+      id: jobId, userId, objectKey: input.object_key, referenceObjectKeys, sceneId: "white_studio",
+      kind: "sales_pack", status: "pending", attempts: 0, maxAttempts: 3,
+      cancellationRequested: false, creditCost, creditRefunded: false,
+      processingMode: `sales_pack:${input.product_category}`,
+      stages: packStageKeys.map((key) => ({ key, status: "pending" as const, attempts: 0 })),
+      createdAt: now, updatedAt: now
+    }))) return response.status(402).json({ error: "Satış paketi için 5 kredi gerekiyor.", code: "INSUFFICIENT_CREDITS" });
+    if (workerEnabled) jobWorker.wake();
+    response.status(202).json({ job_id: jobId, status: "pending", balance: await store.creditBalance(userId) });
+  });
+
   app.get("/api/images/:jobId", requireAuth, async (request, response) => {
     const jobId = z.string().uuid().parse(request.params.jobId);
     const job = await store.getJob(jobId);
@@ -667,6 +702,15 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
       final_url: finalUrl, result_object_key: job.resultObjectKey, processing_mode: job.processingMode, quality_notice: job.qualityNotice,
       reference_count: job.referenceObjectKeys?.length ?? 0,
       context_url: contextUrl,
+      // Q07: sunucu-yönetimli satış paketi aşama ilerlemesi + tamamlanan aşama URL'leri.
+      stages: job.stages
+        ? await Promise.all(job.stages.map(async (stage) => ({
+            key: stage.key,
+            status: stage.status,
+            attempts: stage.attempts,
+            url: stage.status === "completed" && stage.resultObjectKey ? await imageService.publicUrl(stage.resultObjectKey) : undefined
+          })))
+        : undefined,
       free_correction_suggested: job.freeCorrectionSuggested,
       cancellation_requested: job.cancellationRequested, credit_refunded: job.creditRefunded,
       error: job.error, created_at: job.createdAt, updated_at: job.updatedAt

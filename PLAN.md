@@ -271,9 +271,20 @@ Kaynaklar: [BFL fiyatlandırma](https://bfl.ai/pricing?category=flux.2), [BFL AP
 
 ## Done
 
+### 2026-09-08 — Q07: Dayanıklı, devam edebilir sunucu-yönetimli üçlü satış paketi (Claude)
+
+- **commit `<pending>`** (API + DB + mobil). **MIGRATION: `202609080011_sales_pack_jobs.sql`** — `image_jobs.stages jsonb` + `kind` CHECK'e `sales_pack`. AI prompt/fiyat değişmedi; Railway/EAS yok.
+- **`domain.ts`**: `PackStage` (`key`/`status`/`attempts`/`resultObjectKey`/`providerTaskId`/`error`), `PackStageKey` (hero/isolate/scene_lifestyle/scene_warm), `PACK_STAGE_MAX_ATTEMPTS=2`, `PACK_DELIVERABLE_STAGES`. `ImageJob.kind += "sales_pack"`, `ImageJob.stages?`.
+- **`store.ts`**: `stages` jsonb persistence (saveJob + tüm SELECT + `mapJob`); **`refundJobCreditAmount(jobId, amount)`** — kısmi iade, tek ledger olayı (`credit_refunded` bir kez), `least(amount, credit_cost)`.
+- **`POST /api/images/sales-pack`** (yeni): 5 kredi atomik (V04), `sales_pack` iş + 4 pending aşama. `GET /api/images/:id` yanıtına `stages` (aşama durumu + tamamlanan aşama signed URL'leri) eklendi.
+- **`job-worker.processSalesPack`**: hero (`composeProfessional`, moda özel kontrol) → isolate (`removeBackground` known-white) → scene_lifestyle + scene_warm (kabul edilmiş hero kesiminden hibrit kompozit). Her aşama `stages`'e kalıcı; `completed` aşama restart/timeout sonrası **yeniden üretilmez** (çift provider çağrısı / çift kredi yok). `in_progress`'te kalan aşama restart'ta `pending`'e çevrilir, deneme kapağı içinde tekrar denenir. Hero kalıcı başarısız → tam iade (0 teslim). Kısmi teslim → teslim edilen + eksik görsel başına 2 kredi tek iade. İptal → `cancelPack` (tam iade, sağlayıcı çağrısı yok).
+- **Mobil**: `complete_listing` artık istemci-tarafı 4 ayrı çağrı değil; tek `POST /api/images/sales-pack` + `waitForSalesPack` (aşama ilerlemesi 1/3–3/3) + `showSalesPack` (kısmi teslim uyarısı). `resumeActiveJob` `sales-pack` aşamasını sunucudan devam ettirir (ACTIVE_JOB_KEY).
+- Testler: `tests/sales-pack.test.ts` (5 — tam koşu, restart→hero yeniden üretilmez, hero kalıcı başarısız→tam iade+yetim yok, kısmi teslim→2 görsel + tek kısmi iade, iptal→sağlayıcı çağrısı yok+tam iade). 219 API testi yeşil, tsc+build temiz, mobil tsc + expo-doctor 18/18.
+- **HAKAN'IN YAPACAĞI:** Railway Postgres'te migration çalıştır (0010 + 0011).
+
 ### 2026-09-08 — Q06: Takı / Ev & Yaşam / Araç ankraj-ölçek-zemin kontrolü (Claude)
 
-- **commit `<pending>`** (API + DB + mobil). **MIGRATION: `202609080010_placement_and_route_metadata.sql`** — `image_jobs`'a `route`, `route_version`, `placement_target jsonb` (hepsi nullable). Üç alt mod aynı commit, testler ayrı gruplar. Railway/EAS yok.
+- **commit `db04500`** (API + DB + mobil). **MIGRATION: `202609080010_placement_and_route_metadata.sql`** — `image_jobs`'a `route`, `route_version`, `placement_target jsonb` (hepsi nullable). Üç alt mod aynı commit, testler ayrı gruplar. Railway/EAS yok.
 - **`domain.ts`**: `PlacementTarget.realMeasureMm?` (isteğe bağlı gerçek ölçü). `ImageJob.placementTarget?`.
 - **`store.ts`**: PostgresStore `saveJob` insert+update + tüm SELECT/returning listeleri + `JobRow`/`mapJob` artık `route`/`route_version`/`placement_target`'ı okuyup yazıyor (V26'dan beri `route` yalnız MemoryStore'da kalıyordu — düzeltildi).
 - **`/api/images/visualize`**: `target` şemasına `real_measure_mm` eklendi; Q02 kapısından dönen **doğrulanmış** hedef işe (`placementTarget`) yazılır.

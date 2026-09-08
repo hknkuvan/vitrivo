@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { parseVisualizationProcessingMode, type CompositionStrategy, type ImageJob } from "./domain.js";
+import {
+  parseVisualizationProcessingMode, packStageKeys, PACK_DELIVERABLE_STAGES, PACK_STAGE_MAX_ATTEMPTS,
+  type CompositionStrategy, type ImageJob, type PackStage, type PackStageKey
+} from "./domain.js";
 import { BudgetExceededError, IdentityValidationError, type ImageService } from "./services/image-service.js";
 import { BackgroundRemovalError } from "./services/background-removal-service.js";
 import { SceneGenerationError } from "./services/scene-generation-service.js";
@@ -127,6 +130,11 @@ export class ImageJobWorker {
     try {
       const fresh = await this.store.getJob(job.id);
       if (!fresh || fresh.cancellationRequested) return void await this.cancel(job);
+
+      if (job.kind === "sales_pack") {
+        await this.processSalesPack(job);
+        return;
+      }
 
       if (job.kind === "remove_background") {
         if (job.processingMode === "ai-white") {
@@ -316,4 +324,101 @@ export class ImageJobWorker {
     await this.store.saveJob({ ...job, status: "cancelled", cancellationRequested: true, updatedAt: new Date().toISOString() });
     await this.store.refundJobCredit(job.id);
   }
+
+  /**
+   * Q07: sunucu-yönetimli üçlü satış paketi. Her alt aşama `stages`'te kalıcı; tamamlanan
+   * aşama restart/timeout sonrası YENİDEN üretilmez (çift provider çağrısı / çift kredi yok).
+   * Kredi işin oluşturulmasında bir kez düşer; kısmi teslimde tek ledger olayıyla eksik
+   * görsel başına 2 kredi iade edilir.
+   */
+  private async processSalesPack(job: ImageJob) {
+    const category = job.processingMode?.split(":")[1] ?? "auto";
+    const refs = job.referenceObjectKeys ?? [];
+    const stages = normalizePackStages(job.stages);
+
+    const persist = async (patch: Partial<ImageJob> = {}) => {
+      await this.store.saveJob({ ...job, stages, ...patch, updatedAt: new Date().toISOString() });
+    };
+    const cancelled = async () => (await this.store.getJob(job.id))?.cancellationRequested === true;
+
+    const runStage = async (key: PackStageKey, fn: () => Promise<{ objectKey: string }>): Promise<string | undefined> => {
+      const stage = stages.find((entry) => entry.key === key)!;
+      if (stage.status === "completed" && stage.resultObjectKey) return stage.resultObjectKey;
+      // Deneme kapağı içinde tekrar dener. in_progress işareti + attempt artışı çağrıdan
+      // ÖNCE kalıcı olur: bir crash bu aşamayı "denendi" sayar (nadir çift-çağrı riski PLAN'da kabul).
+      while (stage.attempts < PACK_STAGE_MAX_ATTEMPTS) {
+        stage.status = "in_progress";
+        stage.attempts += 1;
+        await persist();
+        try {
+          const result = await fn();
+          stage.status = "completed";
+          stage.resultObjectKey = result.objectKey;
+          stage.error = undefined;
+          await this.store.registerObject(result.objectKey, job.userId);
+          await persist();
+          return result.objectKey;
+        } catch (error) {
+          stage.error = error instanceof Error ? error.message.slice(0, 240) : "aşama başarısız";
+          stage.status = stage.attempts >= PACK_STAGE_MAX_ATTEMPTS ? "failed" : "pending";
+          await persist();
+        }
+      }
+      return undefined;
+    };
+
+    try {
+      if (await cancelled()) return void await this.cancelPack(job, stages);
+
+      const hero = await runStage("hero", () => this.images.composeProfessional(job.objectKey, "white_studio", job.userId, refs, category, job.id));
+      if (!hero) {
+        // Hiç görsel teslim edilemedi → tam iade, tek ledger olayı.
+        await persist({ status: "failed", error: "Profesyonel ana görsel üretilemedi; kredi tam iade edildi." });
+        await this.store.refundJobCredit(job.id);
+        return;
+      }
+      if (await cancelled()) return void await this.cancelPack(job, stages);
+
+      const cutout = await runStage("isolate", async () => ({ objectKey: (await this.images.removeBackground(hero, job.userId, "local-basic")).objectKey }));
+
+      let lifestyle: string | undefined;
+      let warm: string | undefined;
+      if (cutout && !(await cancelled())) {
+        lifestyle = await runStage("scene_lifestyle", async () => ({ objectKey: (await this.images.compose(cutout, "lifestyle_indoor", job.userId, "hybrid", [], job.id)).objectKey }));
+      }
+      if (cutout && !(await cancelled())) {
+        warm = await runStage("scene_warm", async () => ({ objectKey: (await this.images.compose(cutout, "wood_table", job.userId, "hybrid", [], job.id)).objectKey }));
+      }
+
+      const delivered = [hero, lifestyle, warm].filter((value): value is string => Boolean(value));
+      const missing = PACK_DELIVERABLE_STAGES.length - delivered.length;
+
+      await persist({
+        status: "completed",
+        resultObjectKey: hero,
+        qualityNotice: missing > 0
+          ? `Satış paketinin ${delivered.length}/3 görseli hazır. Eksik ${missing} görsel için ${missing * 2} kredi iade edildi.`
+          : undefined,
+        error: undefined
+      });
+      if (missing > 0) await this.store.refundJobCreditAmount(job.id, missing * 2);
+    } catch (error) {
+      await persist({ status: "failed", error: error instanceof Error ? error.message : "Satış paketi başarısız oldu." });
+      await this.store.refundJobCredit(job.id);
+    }
+  }
+
+  private async cancelPack(job: ImageJob, stages: PackStage[]) {
+    await this.store.saveJob({ ...job, stages, status: "cancelled", cancellationRequested: true, updatedAt: new Date().toISOString() });
+    await this.store.refundJobCredit(job.id);
+  }
+}
+
+/** Q07: eksik aşamaları tamamlar; `in_progress` (crash'te kalmış) aşamayı `pending`'e çevirir. */
+function normalizePackStages(stages?: PackStage[]): PackStage[] {
+  return packStageKeys.map((key) => {
+    const existing = stages?.find((entry) => entry.key === key);
+    if (!existing) return { key, status: "pending", attempts: 0 };
+    return { ...existing, status: existing.status === "in_progress" ? "pending" : existing.status };
+  });
 }

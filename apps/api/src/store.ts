@@ -38,6 +38,11 @@ export interface Store {
   claimNextJob(workerId: string): Promise<ImageJob | undefined>;
   requestJobCancellation(jobId: string, userId: string): Promise<ImageJob | undefined>;
   refundJobCredit(jobId: string): Promise<boolean>;
+  /**
+   * Q07: kısmi iade — sales_pack teslim edilemeyen görsel başına. Tek ledger olayı
+   * (`credit_refunded` bir kez set edilir); `amount` job.creditCost ile sınırlanır.
+   */
+  refundJobCreditAmount(jobId: string, amount: number): Promise<boolean>;
   countJobsSince(userId: string, since: string): Promise<number>;
   /** Tüm kullanıcılar toplamında, belirtilen zamandan beri oluşturulmuş iş sayısı — global bütçe kapağı için. */
   countAllJobsSince(since: string): Promise<number>;
@@ -329,6 +334,15 @@ export class MemoryStore implements Store {
     return true;
   }
 
+  async refundJobCreditAmount(jobId: string, amount: number) {
+    const job = this.jobs.get(jobId);
+    const refund = Math.min(Math.max(0, Math.round(amount)), job?.creditCost ?? 0);
+    if (!job || refund < 1 || job.creditRefunded) return false;
+    this.credits.set(job.userId, (this.credits.get(job.userId) ?? 0) + refund);
+    this.jobs.set(jobId, { ...job, creditRefunded: true, updatedAt: new Date().toISOString() });
+    return true;
+  }
+
   async countJobsSince(userId: string, since: string) {
     const start = new Date(since);
     return [...this.jobs.values()].filter((job) => job.userId === userId && new Date(job.createdAt) >= start).length;
@@ -432,6 +446,7 @@ type JobRow = {
   route: string | null;
   route_version: string | null;
   placement_target: ImageJob["placementTarget"] | null;
+  stages: ImageJob["stages"] | null;
   created_at: Date | string;
   updated_at: Date | string;
 };
@@ -649,13 +664,14 @@ export class PostgresStore implements Store {
       insert into image_jobs (
         id, user_id, object_key, reference_object_keys, bg_removed_object_key, result_object_key, final_url, scene_id, kind, status,
         attempts, max_attempts, next_attempt_at, cancellation_requested, credit_cost, credit_refunded,
-        processing_mode, quality_notice, error, route, route_version, placement_target, created_at, updated_at
+        processing_mode, quality_notice, error, route, route_version, placement_target, stages, created_at, updated_at
       ) values (
         ${job.id}, ${job.userId}, ${job.objectKey}, ${sql.json(job.referenceObjectKeys ?? [])}, ${job.bgRemovedObjectKey ?? null},
         ${job.resultObjectKey ?? null}, ${job.finalUrl ?? null}, ${job.sceneId ?? null}, ${job.kind}, ${job.status},
         ${job.attempts}, ${job.maxAttempts}, ${job.nextAttemptAt ?? null}, ${job.cancellationRequested}, ${job.creditCost}, ${job.creditRefunded},
         ${job.processingMode ?? null}, ${job.qualityNotice ?? null}, ${job.error ?? null},
         ${job.route ?? null}, ${job.routeVersion ?? null}, ${job.placementTarget ? sql.json(job.placementTarget) : null},
+        ${job.stages ? sql.json(job.stages) : null},
         ${job.createdAt}, ${job.updatedAt}
       )
       on conflict (id) do update set
@@ -678,6 +694,7 @@ export class PostgresStore implements Store {
         route = excluded.route,
         route_version = excluded.route_version,
         placement_target = excluded.placement_target,
+        stages = excluded.stages,
         updated_at = excluded.updated_at
     `;
   }
@@ -727,7 +744,7 @@ export class PostgresStore implements Store {
     const rows = await this.sql<JobRow[]>`
       select id, user_id, object_key, reference_object_keys, bg_removed_object_key, result_object_key, final_url, scene_id, kind, status,
         attempts, max_attempts, next_attempt_at, cancellation_requested, credit_cost, credit_refunded,
-        processing_mode, quality_notice, error, route, route_version, placement_target, created_at, updated_at
+        processing_mode, quality_notice, error, route, route_version, placement_target, stages, created_at, updated_at
       from image_jobs where id = ${jobId} limit 1
     `;
     return rows[0] ? mapJob(rows[0]) : undefined;
@@ -737,7 +754,7 @@ export class PostgresStore implements Store {
     const rows = await this.sql<JobRow[]>`
       select id, user_id, object_key, reference_object_keys, bg_removed_object_key, result_object_key, final_url, scene_id, kind, status,
         attempts, max_attempts, next_attempt_at, cancellation_requested, credit_cost, credit_refunded,
-        processing_mode, quality_notice, error, route, route_version, placement_target, created_at, updated_at
+        processing_mode, quality_notice, error, route, route_version, placement_target, stages, created_at, updated_at
       from image_jobs where user_id = ${userId} order by created_at desc limit 100
     `;
     return rows.map(mapJob);
@@ -749,14 +766,14 @@ export class PostgresStore implements Store {
       ? await this.sql<JobRow[]>`
           select id, user_id, object_key, reference_object_keys, bg_removed_object_key, result_object_key, final_url, scene_id, kind, status,
             attempts, max_attempts, next_attempt_at, cancellation_requested, credit_cost, credit_refunded,
-            processing_mode, quality_notice, error, route, route_version, placement_target, created_at, updated_at
+            processing_mode, quality_notice, error, route, route_version, placement_target, stages, created_at, updated_at
           from image_jobs where user_id = ${userId} and created_at < ${beforeCreatedAt}
           order by created_at desc limit ${limit}
         `
       : await this.sql<JobRow[]>`
           select id, user_id, object_key, reference_object_keys, bg_removed_object_key, result_object_key, final_url, scene_id, kind, status,
             attempts, max_attempts, next_attempt_at, cancellation_requested, credit_cost, credit_refunded,
-            processing_mode, quality_notice, error, route, route_version, placement_target, created_at, updated_at
+            processing_mode, quality_notice, error, route, route_version, placement_target, stages, created_at, updated_at
           from image_jobs where user_id = ${userId}
           order by created_at desc limit ${limit}
         `;
@@ -779,7 +796,7 @@ export class PostgresStore implements Store {
       returning j.id, j.user_id, j.object_key, j.reference_object_keys, j.bg_removed_object_key, j.result_object_key, j.final_url,
         j.scene_id, j.kind, j.status, j.attempts, j.max_attempts, j.next_attempt_at,
         j.cancellation_requested, j.credit_cost, j.credit_refunded, j.processing_mode,
-        j.quality_notice, j.error, j.route, j.route_version, j.placement_target, j.created_at, j.updated_at
+        j.quality_notice, j.error, j.route, j.route_version, j.placement_target, j.stages, j.created_at, j.updated_at
     `;
     return rows[0] ? mapJob(rows[0]) : undefined;
   }
@@ -792,7 +809,7 @@ export class PostgresStore implements Store {
       where id = ${jobId} and user_id = ${userId}
       returning id, user_id, object_key, reference_object_keys, bg_removed_object_key, result_object_key, final_url,
         scene_id, kind, status, attempts, max_attempts, next_attempt_at, cancellation_requested,
-        credit_cost, credit_refunded, processing_mode, quality_notice, error, route, route_version, placement_target, created_at, updated_at
+        credit_cost, credit_refunded, processing_mode, quality_notice, error, route, route_version, placement_target, stages, created_at, updated_at
     `;
     return rows[0] ? mapJob(rows[0]) : undefined;
   }
@@ -805,6 +822,22 @@ export class PostgresStore implements Store {
         returning user_id, credit_cost
       ), credited as (
         update app_users u set credit_balance = credit_balance + r.credit_cost
+        from refundable r where u.id = r.user_id returning u.id
+      )
+      select exists(select 1 from credited) as refunded
+    `;
+    return rows[0]?.refunded ?? false;
+  }
+
+  async refundJobCreditAmount(jobId: string, amount: number) {
+    const safeAmount = Math.max(0, Math.round(amount));
+    const rows = await this.sql<Array<{ refunded: boolean }>>`
+      with refundable as (
+        update image_jobs set credit_refunded = true, updated_at = now()
+        where id = ${jobId} and credit_cost > 0 and credit_refunded = false and ${safeAmount} >= 1
+        returning user_id, least(${safeAmount}, credit_cost) as refund_amount
+      ), credited as (
+        update app_users u set credit_balance = credit_balance + r.refund_amount
         from refundable r where u.id = r.user_id returning u.id
       )
       select exists(select 1 from credited) as refunded
@@ -945,6 +978,7 @@ function mapJob(row: JobRow): ImageJob {
     route: row.route ?? undefined,
     routeVersion: row.route_version ?? undefined,
     placementTarget: row.placement_target ?? undefined,
+    stages: row.stages ?? undefined,
     createdAt: new Date(row.created_at).toISOString(),
     updatedAt: new Date(row.updated_at).toISOString()
   };

@@ -88,6 +88,21 @@ export type EmailVerificationToken = {
   createdAt: string;
 };
 
+/** Q07: sunucu-yönetimli üçlü satış paketinin dayanıklı alt aşamaları. */
+export const packStageKeys = ["hero", "isolate", "scene_lifestyle", "scene_warm"] as const;
+export type PackStageKey = (typeof packStageKeys)[number];
+export type PackStage = {
+  key: PackStageKey;
+  status: "pending" | "in_progress" | "completed" | "failed";
+  attempts: number;
+  resultObjectKey?: string;
+  providerTaskId?: string;
+  error?: string;
+};
+export const PACK_STAGE_MAX_ATTEMPTS = 2;
+/** Kullanıcıya teslim edilen görsel sayısı (isolate ara adımdır, sayılmaz). */
+export const PACK_DELIVERABLE_STAGES: PackStageKey[] = ["hero", "scene_lifestyle", "scene_warm"];
+
 export type ImageJob = {
   id: string;
   userId: string;
@@ -98,7 +113,7 @@ export type ImageJob = {
   finalUrl?: string;
   sceneId?: SceneId;
   angleVariant?: AngleVariant;
-  kind: "remove_background" | "compose" | "angle_variant";
+  kind: "remove_background" | "compose" | "angle_variant" | "sales_pack";
   status: "pending" | "processing" | "completed" | "failed" | "cancelled";
   attempts: number;
   maxAttempts: number;
@@ -112,6 +127,8 @@ export type ImageJob = {
   routeVersion?: string;
   /** Q06: ücretli üretimden önce doğrulanmış yerleştirme hedefi (ankraj/ölçek/zemin). */
   placementTarget?: PlacementTarget;
+  /** Q07: sales_pack işinin dayanıklı alt aşama durumu. */
+  stages?: PackStage[];
   qualityNotice?: string;
   freeCorrectionSuggested?: boolean;
   error?: string;
