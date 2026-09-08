@@ -1,6 +1,7 @@
 import { Feather } from '@expo/vector-icons';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import * as Crypto from 'expo-crypto';
+import * as Notifications from 'expo-notifications';
 import { type ComponentProps } from 'react';
 import { Animated, Pressable, type ImageSourcePropType } from 'react-native';
 import { appLanguage, l } from './localization';
@@ -10,6 +11,7 @@ export const TOKEN_KEY = 'vitrivo.access-token';
 export const ACTIVE_JOB_KEY = 'vitrivo.active-job';
 export const AI_CONSENT_KEY = 'vitrivo.ai-consent-v1';
 export const ONBOARDING_KEY = 'vitrivo.onboarding-v1';
+export const PUSH_TOKEN_KEY = 'vitrivo.push-token';
 
 /** Photoroom tarzı ilk açılış anketi — yanıtlar yalnızca cihazda tutulur. */
 export const ONBOARDING_STEPS: { key: string; question: string; options: string[] }[] = [
@@ -123,6 +125,39 @@ export async function requestJSON<T>(path: string, options: RequestInit = {}, to
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error ?? l(`Sunucu hatası (${response.status})`, `Server error (${response.status})`));
   return data as T;
+}
+
+/**
+ * Madde 7: bildirim izni ister, Expo push token'ını alır ve kullanıcı+cihaz
+ * bazında backend'e kaydeder. Hata fırlatmaz — bildirim başarısızlığı akışı
+ * bozmaz. İzin verilmediyse `undefined` döner.
+ */
+export async function registerForPushNotifications(authToken: string): Promise<string | undefined> {
+  try {
+    const current = await Notifications.getPermissionsAsync();
+    let granted = current.granted || current.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL;
+    if (!granted && current.canAskAgain) {
+      const requested = await Notifications.requestPermissionsAsync();
+      granted = requested.granted || requested.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL;
+    }
+    if (!granted) return undefined;
+    const pushToken = (await Notifications.getExpoPushTokenAsync()).data;
+    await requestJSON('/api/push/register', {
+      method: 'POST',
+      body: JSON.stringify({ token: pushToken, platform: 'ios', language: appLanguage }),
+    }, authToken);
+    return pushToken;
+  } catch (error) {
+    console.warn('Push bildirim kaydı yapılamadı:', error);
+    return undefined;
+  }
+}
+
+/** Çıkış / hesap silmede cihazın push token'ını sunucudan kaldırır. Sessiz. */
+export async function unregisterPushNotifications(authToken: string, pushToken: string) {
+  try {
+    await requestJSON('/api/push/register', { method: 'DELETE', body: JSON.stringify({ token: pushToken }) }, authToken);
+  } catch { /* sessiz — oturum zaten kapanıyor */ }
 }
 
 export async function requestSocialCredential(provider: SocialProvider) {

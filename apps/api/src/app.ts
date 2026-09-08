@@ -17,6 +17,7 @@ import { BackgroundRemovalError } from "./services/background-removal-service.js
 import { ROUTE_TABLE_VERSION } from "./services/image-router.js";
 import { exportPresets, ImageService, type BudgetGuard } from "./services/image-service.js";
 import { PasswordResetService } from "./services/password-reset-service.js";
+import { PushNotificationService } from "./services/push-notification-service.js";
 import { SceneGenerationError } from "./services/scene-generation-service.js";
 import { PerspectiveCorrectionError } from "./services/perspective-correction-service.js";
 import { AppleIapError, AppleIapService } from "./services/apple-iap-service.js";
@@ -115,7 +116,8 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     release: (reservationId) => store.releaseBudget(reservationId)
   };
   const imageService = new ImageService(config, undefined, undefined, undefined, undefined, budgetGuard);
-  const jobWorker = new ImageJobWorker(store, imageService);
+  const pushService = new PushNotificationService(config.EXPO_ACCESS_TOKEN);
+  const jobWorker = new ImageJobWorker(store, imageService, pushService);
   const passwordResetService = new PasswordResetService(config);
   const socialVerifier = options.socialVerifier ?? new SocialIdentityService(config);
   const appleIapService = new AppleIapService(config);
@@ -292,6 +294,26 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
   app.post("/api/auth/logout", requireAuth, async (request, response) => {
     const authRequest = request as AuthenticatedRequest;
     await store.revokeSession(authRequest.sessionId, authRequest.userId);
+    // Madde 7: çıkış yapan cihaz artık önceki kullanıcının bildirimlerini almasın.
+    const parsed = z.object({ push_token: z.string().min(1).max(256).optional() }).safeParse(request.body ?? {});
+    if (parsed.success && parsed.data.push_token) await store.deletePushToken(parsed.data.push_token).catch(() => undefined);
+    return response.status(204).send();
+  });
+
+  // Madde 7: cihaz Expo push token'ı kaydı / silme.
+  app.post("/api/push/register", requireAuth, async (request, response) => {
+    const input = z.object({
+      token: z.string().min(1).max(256),
+      platform: z.enum(["ios", "android"]).default("ios"),
+      language: z.enum(["tr", "en"]).default("tr")
+    }).parse(request.body);
+    await store.savePushToken((request as AuthenticatedRequest).userId, input.token, input.platform, input.language);
+    return response.status(204).send();
+  });
+
+  app.delete("/api/push/register", requireAuth, async (request, response) => {
+    const input = z.object({ token: z.string().min(1).max(256) }).parse(request.body);
+    await store.deletePushToken(input.token);
     return response.status(204).send();
   });
 

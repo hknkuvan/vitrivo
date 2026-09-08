@@ -16,10 +16,11 @@ import { fonts, layout, palette, radius, shadow, space } from './theme';
 import { C, s } from './legacyStyles';
 import { Shell, BottomNav, showError } from './legacyUi';
 import { BeforeAfterSlider, Button, Card, IconButton, ScreenHeader, T, ToolTile } from './ui';
+import * as Notifications from 'expo-notifications';
 import {
-  API_URL, API_HOST, TOKEN_KEY, ACTIVE_JOB_KEY, AI_CONSENT_KEY, ONBOARDING_KEY, GOOGLE_SIGN_IN_ENABLED, SCREEN_DEPTH,
+  API_URL, API_HOST, TOKEN_KEY, ACTIVE_JOB_KEY, AI_CONSENT_KEY, ONBOARDING_KEY, PUSH_TOKEN_KEY, GOOGLE_SIGN_IN_ENABLED, SCREEN_DEPTH,
   qualityIssueMessage, angleLabels, scanRoles, categories, visualizationOptions, CREDIT_PRODUCT_IDS, CREDIT_AMOUNTS, scenes,
-  requestJSON, requestSocialCredential,
+  requestJSON, requestSocialCredential, registerForPushNotifications, unregisterPushNotifications,
 } from './lib';
 import {
   LaunchScreen, ScreenTransition, StaggerItem, RevealImage, OnboardingScreen, ErrorBoundary,
@@ -35,6 +36,11 @@ import type {
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 SplashScreen.setOptions({ duration: 300, fade: true });
+
+// Madde 7: uygulama ön plandayken de bildirim banner'ı gösterilsin.
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
+});
 
 export default function App() {
   const [fontsLoaded, fontError] = useFonts({
@@ -116,6 +122,7 @@ function VitrivoApp() {
           requestJSON<{ balance: number }>('/api/credits', {}, savedToken),
         ]);
         setToken(savedToken); setUserEmail(user.email); setAuthProfile(user); setCredits(balance.balance);
+        void syncPushRegistration(savedToken);
         void resumeActiveJob(savedToken);
       } catch {
         await SecureStore.deleteItemAsync(TOKEN_KEY);
@@ -130,6 +137,24 @@ function VitrivoApp() {
   useEffect(() => {
     void SecureStore.getItemAsync(ONBOARDING_KEY).then((value) => setOnboardingDone(value === '1')).catch(() => setOnboardingDone(true));
   }, []);
+
+  // Madde 7: bildirime dokunma → ilgili sonuç ekranı (uygulama açıkken ve soğuk açılışta).
+  useEffect(() => {
+    if (!token) return;
+    const jobIdOf = (response: Notifications.NotificationResponse | null) => {
+      const value = response?.notification.request.content.data?.jobId;
+      return typeof value === 'string' ? value : undefined;
+    };
+    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+      const jobId = jobIdOf(response);
+      if (jobId) void openJobResult(jobId, token);
+    });
+    void Notifications.getLastNotificationResponseAsync().then((response) => {
+      const jobId = jobIdOf(response);
+      if (jobId) void openJobResult(jobId, token);
+    });
+    return () => sub.remove();
+  }, [token]);
 
   async function completeOnboarding(_answers: Record<string, string>, startWithPhoto: boolean) {
     try { await SecureStore.setItemAsync(ONBOARDING_KEY, '1'); } catch { /* yerel olarak yine de devam et */ }
@@ -164,6 +189,37 @@ function VitrivoApp() {
       requestJSON<{ balance: number }>('/api/credits', {}, accessToken),
     ]);
     setToken(accessToken); setUserEmail(user.email || fallbackEmail || ''); setAuthProfile(user); setCredits(balance.balance); setShowAuth(false); setScreen(authReturnScreen);
+    void syncPushRegistration(accessToken);
+  }
+
+  /** Madde 7: bildirim iznini/token'ını backend ile eşitler. Hata fırlatmaz. */
+  async function syncPushRegistration(accessToken: string) {
+    const pushToken = await registerForPushNotifications(accessToken);
+    if (pushToken) { try { await SecureStore.setItemAsync(PUSH_TOKEN_KEY, pushToken); } catch { /* yerel önemsiz */ } }
+  }
+
+  /** Madde 7: çıkış / hesap silmede cihazın push token'ını sunucudan kaldırır. */
+  async function clearPushRegistration(accessToken: string | null) {
+    try {
+      const pushToken = await SecureStore.getItemAsync(PUSH_TOKEN_KEY);
+      if (pushToken && accessToken) await unregisterPushNotifications(accessToken, pushToken);
+      await SecureStore.deleteItemAsync(PUSH_TOKEN_KEY);
+    } catch { /* sessiz */ }
+  }
+
+  /** Bildirime dokununca ilgili sonucu açar. */
+  async function openJobResult(jobId: string, authToken: string) {
+    try {
+      const job = await requestJSON<JobStatus & { kind: string; result_object_key?: string; processing_mode?: string }>(`/api/images/${jobId}`, {}, authToken);
+      if (job.status !== 'completed' || !job.final_url || !job.result_object_key) { setScreen('gallery'); return; }
+      const url = job.final_url.replace('localhost', API_HOST);
+      setImage(undefined);
+      setResultURL(url); setResultURLs([url]); setResultLabels([l('Görsel', 'Image')]);
+      setResultObjectKey(job.result_object_key); setResultKeysByUrl({ [url]: job.result_object_key });
+      setResultCaption(undefined); setResultJobId(job.id);
+      setResultKind(job.kind === 'remove_background' ? 'removal' : job.processing_mode?.startsWith('visualize:') ? 'visualization' : 'studio');
+      setScreen('result');
+    } catch { setScreen('gallery'); }
   }
 
   function openAuthentication(returnScreen: Screen = screen) {
@@ -209,7 +265,9 @@ function VitrivoApp() {
   }
 
   async function logout() {
-    if (token) { try { await requestJSON('/api/auth/logout', { method: 'POST' }, token); } catch { /* Yerel oturumu yine de kapat. */ } }
+    const pushToken = await SecureStore.getItemAsync(PUSH_TOKEN_KEY).catch(() => null);
+    if (token) { try { await requestJSON('/api/auth/logout', { method: 'POST', body: JSON.stringify(pushToken ? { push_token: pushToken } : {}) }, token); } catch { /* Yerel oturumu yine de kapat. */ } }
+    await clearPushRegistration(token);
     await SecureStore.deleteItemAsync(TOKEN_KEY);
     setToken(null); setUserEmail(''); setAuthProfile({ id: '', email: '', has_password: true, providers: [] }); setCredits(0); setScreen('upload');
   }
@@ -219,6 +277,7 @@ function VitrivoApp() {
     setBusy(l('Hesabınız siliniyor…', 'Deleting your account…'));
     try {
       await requestJSON('/api/account', { method: 'DELETE', body: JSON.stringify({ password }) }, token);
+      await clearPushRegistration(token);
       await SecureStore.deleteItemAsync(TOKEN_KEY);
       setToken(null); setUserEmail(''); setAuthProfile({ id: '', email: '', has_password: true, providers: [] }); setCredits(0); setScreen('upload');
       Alert.alert(l('Hesap silindi', 'Account deleted'), l('Hesabınız ve ilişkili veritabanı kayıtlarınız silindi.', 'Your account and related records have been deleted.'));
@@ -232,6 +291,7 @@ function VitrivoApp() {
       const credential = await requestSocialCredential(provider);
       if (!credential) return;
       await requestJSON('/api/account', { method: 'DELETE', body: JSON.stringify({ provider, identity_token: credential.identityToken, nonce: credential.nonce }) }, token);
+      await clearPushRegistration(token);
       await SecureStore.deleteItemAsync(TOKEN_KEY);
       setToken(null); setUserEmail(''); setAuthProfile({ id: '', email: '', has_password: true, providers: [] }); setCredits(0); setScreen('upload');
       Alert.alert(l('Hesap silindi', 'Account deleted'), l('Hesabınız ve ilişkili verileriniz silindi.', 'Your account and related data have been deleted.'));

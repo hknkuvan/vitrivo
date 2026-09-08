@@ -29,6 +29,7 @@ const PERMANENT_SCENE_CODES = new Set([
   "IMAGE_PROVIDER_AUTH_FAILED"
 ]);
 import type { OpenAiQuality } from "./services/scene-generation-service.js";
+import type { PushNotificationService } from "./services/push-notification-service.js";
 import type { Store } from "./store.js";
 
 const PURGE_INTERVAL_MS = 6 * 60 * 60 * 1_000; // 6 saat — retention süresi günler mertebesinde, sık çalışmasına gerek yok.
@@ -40,7 +41,11 @@ export class ImageJobWorker {
   private purgeTimer?: NodeJS.Timeout;
   private running = false;
 
-  constructor(private readonly store: Store, private readonly images: ImageService) {}
+  constructor(
+    private readonly store: Store,
+    private readonly images: ImageService,
+    private readonly push?: PushNotificationService
+  ) {}
 
   start() {
     if (this.timer) return;
@@ -91,6 +96,27 @@ export class ImageJobWorker {
   }
 
   private async process(job: ImageJob) {
+    try {
+      await this.processJob(job);
+    } finally {
+      // Madde 7: iş kaydı kesinleştikten SONRA, best-effort push bildirimi. Hata
+      // fırlatmaz — iş completed olmaktan veya kredi iadesinden asla alıkoymaz.
+      await this.notify(job.id).catch((error) => console.error("Push bildirimi hatası:", error));
+    }
+  }
+
+  /** Madde 7: iş completed/failed olduysa (iptal DEĞİL) kullanıcının cihazlarına tek bir bildirim gönderir. */
+  private async notify(jobId: string) {
+    if (!this.push) return;
+    const job = await this.store.getJob(jobId);
+    if (!job || (job.status !== "completed" && job.status !== "failed")) return;
+    const tokens = await this.store.listPushTokensForUser(job.userId);
+    if (tokens.length === 0) return; // kayıtlı cihaz yok — idempotency kaydını harcama
+    if (!(await this.store.markJobNotified(jobId, job.status))) return; // zaten gönderilmiş
+    await this.push.send(tokens, job);
+  }
+
+  private async processJob(job: ImageJob) {
     // V06: STALE_PROCESSING_MS (store.ts, 8dk) yanlışlıkla bu işi başka bir worker'a devretmesin
     // diye, gerçekten uzun süren üretimler boyunca updated_at'i periyodik tazeler.
     const heartbeat = setInterval(() => void this.store.touchJob(job.id), HEARTBEAT_INTERVAL_MS);

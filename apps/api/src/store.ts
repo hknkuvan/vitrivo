@@ -61,7 +61,16 @@ export interface Store {
    * worker'ın aynı işi çift işlemesine yol açmasın. İş artık 'processing' değilse (iptal/tamamlanma) no-op.
    */
   touchJob(jobId: string): Promise<void>;
+  /** Madde 7: cihaz Expo push token'ını kullanıcıya bağlar (aynı token varsa günceller). */
+  savePushToken(userId: string, token: string, platform: string, language: string): Promise<void>;
+  /** Cihaz çıkış yaptığında / token yenilendiğinde eski kaydı siler. */
+  deletePushToken(token: string): Promise<void>;
+  listPushTokensForUser(userId: string): Promise<PushToken[]>;
+  /** Madde 7: iş başına tek bildirim — ilk çağrıda true (kayıt eklendi), sonrakilerde false. */
+  markJobNotified(jobId: string, status: string): Promise<boolean>;
 }
+
+export type PushToken = { token: string; language: string };
 
 /** Yalnız consumeCreditsAndSaveJob(s) transaction'ını rollback'e sokmak için kullanılan yerel sinyal. */
 class InsufficientCreditsError extends Error {}
@@ -86,6 +95,8 @@ export class MemoryStore implements Store {
   private readonly emailVerificationTokens = new Map<string, EmailVerificationToken & { usedAt?: string }>();
   private readonly authIdentities = new Map<string, AuthIdentity>();
   private readonly creditTransactions = new Map<string, CreditTransaction>();
+  private readonly pushTokens = new Map<string, { userId: string; platform: string; language: string }>();
+  private readonly jobNotifications = new Set<string>();
 
   async createUser(user: User) {
     this.users.set(user.id, user);
@@ -144,6 +155,7 @@ export class MemoryStore implements Store {
     for (const [key, identity] of this.authIdentities) if (identity.userId === userId) this.authIdentities.delete(key);
     for (const [id, job] of this.jobs) if (job.userId === userId) this.jobs.delete(id);
     for (const [key, owner] of this.objectOwners) if (owner === userId) this.objectOwners.delete(key);
+    for (const [token, entry] of this.pushTokens) if (entry.userId === userId) this.pushTokens.delete(token);
   }
 
   async createSession(session: AuthSession) {
@@ -269,6 +281,26 @@ export class MemoryStore implements Store {
   async touchJob(jobId: string) {
     const job = this.jobs.get(jobId);
     if (job && job.status === "processing") this.jobs.set(jobId, { ...job, updatedAt: new Date().toISOString() });
+  }
+
+  async savePushToken(userId: string, token: string, platform: string, language: string) {
+    this.pushTokens.set(token, { userId, platform, language });
+  }
+
+  async deletePushToken(token: string) {
+    this.pushTokens.delete(token);
+  }
+
+  async listPushTokensForUser(userId: string) {
+    return [...this.pushTokens.entries()]
+      .filter(([, entry]) => entry.userId === userId)
+      .map(([token, entry]) => ({ token, language: entry.language }));
+  }
+
+  async markJobNotified(jobId: string, _status: string) {
+    if (this.jobNotifications.has(jobId)) return false;
+    this.jobNotifications.add(jobId);
+    return true;
   }
 
   async requestJobCancellation(jobId: string, userId: string) {
@@ -760,6 +792,39 @@ export class PostgresStore implements Store {
   async touchJob(jobId: string) {
     // Not: STALE_PROCESSING_MS (8 dk) ile senkron kalmalı — burada değiştirilirse orada da değiştirilmeli.
     await this.sql`update image_jobs set updated_at = now() where id = ${jobId} and status = 'processing'`;
+  }
+
+  async savePushToken(userId: string, token: string, platform: string, language: string) {
+    await this.sql`
+      insert into push_tokens (token, user_id, platform, language, updated_at)
+      values (${token}, ${userId}, ${platform}, ${language}, now())
+      on conflict (token) do update set
+        user_id = excluded.user_id, platform = excluded.platform,
+        language = excluded.language, updated_at = now()
+    `;
+  }
+
+  async deletePushToken(token: string) {
+    await this.sql`delete from push_tokens where token = ${token}`;
+  }
+
+  async listPushTokensForUser(userId: string) {
+    const rows = await this.sql<Array<{ token: string; language: string }>>`
+      select token, language from push_tokens where user_id = ${userId}
+    `;
+    return rows.map((row) => ({ token: row.token, language: row.language }));
+  }
+
+  async markJobNotified(jobId: string, status: string) {
+    const rows = await this.sql<Array<{ inserted: boolean }>>`
+      with ins as (
+        insert into job_notifications (job_id, status) values (${jobId}, ${status})
+        on conflict (job_id) do nothing
+        returning job_id
+      )
+      select exists(select 1 from ins) as inserted
+    `;
+    return rows[0]?.inserted ?? false;
   }
 
   async reserveBudget(provider: string, operation: string, estimatedUsd: number, dailyCapUsd: number) {

@@ -27,6 +27,12 @@ const schema = z.object({
   LOCAL_BG_MODEL_PATH: z.string().default("models/u2netp.onnx"),
   LOCAL_BG_TOLERANCE: z.coerce.number().int().min(20).max(120).default(58),
   DATA_RETENTION_DAYS: z.coerce.number().int().positive().default(30),
+  /**
+   * Madde 7 (Hakan, 2026-09-08): Expo push erişim token'ı. Opsiyonel — Expo push
+   * gönderimi token olmadan da çalışır; ayarlıysa güvenlik için Authorization
+   * başlığına eklenir. Git/PLAN/loga yazılmaz; yalnız env'den okunur.
+   */
+  EXPO_ACCESS_TOKEN: z.string().optional(),
   RESEND_API_KEY: z.string().optional(),
   PASSWORD_RESET_FROM_EMAIL: z.string().optional(),
   REQUIRE_EMAIL_VERIFICATION: z.union([z.boolean(), z.enum(["true", "false"])]).default(false).transform((value) => value === true || value === "true"),
