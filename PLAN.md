@@ -15,6 +15,50 @@ Codex ve Claude'un ortak çalışma panosu. **Codex plan yazar, Claude kod yazar
 
 ## Backlog
 
+### 2026-09-08 — GÜNCEL UYGULAMA KUYRUĞU: bütün görsel modlarında kalite ve güvenilirlik
+
+**Claude için sıra ve kapsam:** Aşağıdaki Q01→Q08 maddeleri bu oturumun kesin çalışma kuyruğudur. `Doing` boşsa önce **Q01** alınır; Q01 kapanmadan Q02'ye geçilmez. Eski V01–V28 maddeleri bu kuyruğun önüne geçmez ve daha önce `Done` olmuş işler yeniden yapılmaz. Her Q maddesi ayrı commit olur. Railway deploy, ücretli gerçek sağlayıcı koşusu ve TestFlight/EAS build yalnız Hakan açıkça isterse yapılır.
+
+- **Q01 — Beyaz fon ile gerçek şeffaf arka planı iki ayrı ürün sözleşmesine ayır** (Claude; API + mobil).
+  - **Ne:** Kullanıcıya sunulan `white_background` akışı mevcut onaylı `gpt-image-2`, `quality=low`, saf `#FFFFFF`, opak PNG davranışını korusun ve “Beyaz Fon” olarak adlandırılsın. Gerçek alfa isteyen ayrı `transparent_background` akışı yalnız doğrulanmış PhotoRoom/remove.bg sağlayıcı arayüzünü kullansın; GPT çıktısı şeffaf kesimmiş gibi sunulmasın. İçte Kimliği Koru/yerleştirme için gereken alfa kesimi de aynı sağlayıcı arayüzünden geçsin. `BACKGROUND_REMOVAL_MODE=photoroom|removebg` açık seçimini production'da onurlandır; düşük kaliteli local-basic/U2NetP veya üretken modele sessiz fallback yapma.
+  - **Neden:** GPT beyaz e-ticaret görselinde iyi sonuç verebilir ama piksel-hassas alfa maskesi garantisi değildir. Canlı health son kontrolde iç kesim sağlayıcısını hâlâ remove.bg gösteriyordu; kotası bittiyse Kimliği Koru ve paket akışları bloke olabilir.
+  - **Kabul:** API sözleşme testleri iki işlemi ayırır; beyaz fon çıktısının tüm arka plan pikselleri `#FFFFFF` ve alfa 255, şeffaf çıktıda ürün dışı gerçek alfa vardır. Cam, beyaz ürün, sap/saçak, ince takı ve ayrı ayak fixture'ları geçer; bozuk maske kullanıcıya gösterilmez. Sağlayıcı 401/402/403/429/timeout durumunda kredi düşmeden açık hata; sessiz fallback yok. `/health` etkin sağlayıcıyı anahtar sızdırmadan bildirir. Mobil TR/EN isim ve açıklamalar gerçeği söyler.
+
+- **Q02 — Tüm modların ortak giriş kalite kapısını ve hedef-bölge sözleşmesini kur** (Claude; API + mobil).
+  - **Ne:** Ücretli çağrıdan önce bulanıklık, düşük ışık, aşırı sıkıştırma, kesik ürün, çok küçük hedef, yanlış fotoğraf/çoklu kişi ve uygunsuz kadrajı moda göre doğrula. Kıyafet bölgesi, takı ankrajı, oda zemin/duvarı ve araç yerleşim alanı istemci isteğinde tip güvenli hedef metadata'sı olarak taşınsın; backend bunu doğrulamadan üretime başlamasın. Kullanıcıya düzeltilebilir TR/EN yönlendirme ver.
+  - **Neden:** Kötü veya yanlış girdi daha uzun promptla düzelmez; pahalı üretim ve anlamsız retry oluşturur. Her modun düzenleyeceği alan farklıdır.
+  - **Kabul:** Her mod için iyi/kötü fixture testleri; reddedilen girdide OpenAI/PhotoRoom/remove.bg çağrı sayısı sıfır ve kredi hareketi yok. Yanlış organ, yanlış oda yüzeyi, yolsuz araç sahnesi ve kıyafetin eksik görünmesi ayrı hata kodları üretir. Eski mobil sürüm güvenli varsayılan veya açık upgrade hatası alır; crash olmaz.
+
+- **Q03 — Kimliği Koru'yu kaynak-piksel kilitli, kaliteli kompozit hattına tamamla** (Claude; API).
+  - **Ne:** GPT yalnız ürünsüz arka plan plakası üretsin; ürünün RGB/alpha pikselleri hiçbir üretken çağrıda yeniden çizilmesin. Doğrulanmış alfa kesimi, kaynak perspektifini koruyan ölçek/konum, ışık uyumu ve ayrı temas gölgesiyle Sharp/local kompozit kullan. Cam, şeffaf ambalaj, kritik yazı/logo otomatik bu rotaya girsin. Kesim başarısızsa generative fallback yerine açık hata/iade olsun.
+  - **Neden:** Bu modun vaadi yeni ürün üretmek değil, gerçek ürünü korumaktır. Kötü alfa ve tek tip gölge sonucu “yapıştırılmış” gösterir.
+  - **Kabul:** Ürün içi pikseller toleranslı piksel karşılaştırmasında kaynakla aynıdır; OCR/logo, renk ve geometri değişmez. Cam/sap/ince parça fixture'larında eksik ana bileşen yok; nesne zemine temas eder, gölge ürünün üzerine taşmaz. Üretken çağrıya kullanıcı ürünü eklenmediğini negatif test kanıtlar. İkinci bir ürün veya merkezde istenmeyen nesne oluşmaz.
+
+- **Q04 — Profesyonel Yeniden Çekim'i referans ve kimlik kontrollü premium hatta çevir** (Claude; API + mobil).
+  - **Ne:** Tek fotoğrafta açı kilidi zorunlu; gerçek açı değişimi için birbirinden farklı aynı ürüne ait 2–3 referans zorunlu. Referans benzerliği/aynı ürün kontrolü yap. Cam/yazı/logo kritik ürünü Q03'e yönlendir. Üretken rota `gpt-image-2 medium` kalsın; kalite ihtiyacı ölçülmeden otomatik high kullanma. İlk sonuç moda özel kontrolü geçmezse aynı promptu tekrarlama; somut hata nedenlerini tek düzeltme promptuna ekle. İkinci ağır sapmada sonuç gösterme ve tek ledger olayıyla iade et.
+  - **Neden:** Tek görüntü görünmeyen ürün yüzeyini kanıtlamaz; büyük açı değişimi halüsinasyon üretir. Mevcut bir başarılı gerçek örnek bütün kategoriler için yeterli kanıt değildir.
+  - **Kabul:** Tek referansla büyük açı backend tarafından reddedilir; aynı/yakın kopyalar çoklu referans sayılmaz. Logo/OCR, siluet, parça sayısı, renk, malzeme ve perspektif ayrı skorlanır. En fazla iki ücretli üretim; denetim servisi unavailable ise ikinci üretim yapılmaz. İş metadata'sında attempt/reason/route sürümü vardır; hata halinde kredi tam iade edilir.
+
+- **Q05 — Kıyafet denemeyi bölgesel düzenleme ve dürüst Beta hizmetine getir** (Claude; API + mobil).
+  - **Ne:** Birinci referans kişi, ikinci referans kıyafet olarak sabitlenir. Üst/alt/elbise/dış giyim için ayrı hedef bölge/mask sözleşmesi ve prompt kullan; yüz, saç, ten, vücut şekli, poz, eller, bacaklar, arka plan ve hedef dışı kıyafetler korunur. Kesim, yaka, kol/paça/etek boyu, desen, logo ve dikiş moda özel denetlenir. Kullanıcıya bunun beden garantisi değil görsel stil önizlemesi olduğu TR/EN açıklanır; gerçek set eşiğini geçene kadar Beta etiketi korunur.
+  - **Neden:** Genel görsel model özel fiziksel virtual-try-on veya beden uyumu garantisi vermez. Tam kareyi yeniden üretmek yüz/anatomi ve kıyafet kimliğini bozar.
+  - **Kabul:** Yanlış bölge/eksik beden/çoklu kişi ücretli çağrıdan önce reddedilir. Kontrol, kişi tuvali ile kıyafet ROI'sini ayrı değerlendirir. Yüz/ellerde ağır anatomi, farklı kişi, yanlış giysi tipi veya belirgin desen/logo sapması yayımlanmaz; en fazla tek nedenli retry sonra iade. En az 10 izinli örnek kör insan QA'sında ≥%90 kabul ve sıfır ağır yanlış kabul olmadan feature flag ile genel production'a açılmaz.
+
+- **Q06 — Takı, Ev & Yaşam ve Araç modlarını ankraj/ölçek/zemin kontrollü yap** (Claude; API + mobil; üç alt modu aynı altyapı commit'inde, testleri ayrı gruplar).
+  - **Ne:** Takıda yüzük/bileklik/saat/kolye/küpe için kullanıcı ankrajı ve yaklaşık ölçek; evde ürünün konacağı zemin/duvar bölgesi ile isteğe bağlı gerçek ölçü; araçta sürülebilir/park edilebilir yüzey ve kaynakta görünen yön korunması istenir. Mümkün olan yerlerde kaynak ürün kesimi + yerel perspektif/ışık/gölge kompoziti kullan; üretken düzenleme yalnız fiziksel entegrasyon için ve hedef maskeyle sınırlı olsun. Takıda anatomi/parça/taş/metal, evde geometri/ölçek/düzlem/çakışma, araçta gövde/jant/far/logo/plaka/lastik teması ayrı değerlendirilsin.
+  - **Neden:** Genel kimlik skoru yanlış takı konumunu, havada duran mobilyayı veya yeniden tasarlanmış aracı güvenilir biçimde yakalayamaz.
+  - **Kabul:** Mod/subtype başına fixture ve negatif test; ankraj dışında kişi/oda/sahne değişmez. Takı organı bozulmaz ve parça/taş sayısı korunur; mobilya duvar/zemin tipine uygun ve çakışmasızdır; araçta görünmeyen yeni taraf uydurulmaz, lastikler zemindedir. Gerçek ölçü yoksa kesin sığma/ölçü iddiası gösterilmez. Kritik sapmada tek gerekçeli retry, sonra sonuç gizleme+iade.
+
+- **Q07 — Üçlü satış paketini dayanıklı, devam edebilir ve tekrar kullanımlı iş akışına çevir** (Claude; API + DB + mobil).
+  - **Ne:** Önce tek ana/hero görsel üret ve moda özel kontrolden geçir; iki ek sahneyi yalnız kabul edilmiş hero + kaynak kimlik referansından türet. `image_jobs` altında her alt aşamayı kalıcı state, attempt, provider task/result ve object key ile sakla; idempotency ile aynı aşama çift ücretlenmesin. Uygulama kapanması, Railway restart, timeout ve R2 geçici hatasında son tamamlanan aşamadan devam et. Kısmi paket mobilde profesyonel ilerleme olarak gösterilsin.
+  - **Neden:** Mevcut çok aşamalı işlem uzun ve ağ/uygulama kapanmasında yarım paket veya tekrarlı ücret riski taşıyor.
+  - **Kabul:** Her 1/3–3/3 aşamasında enjekte edilen crash/restart testinden sonra kayıp çıktı, çift provider çağrısı, çift kredi veya yetim nesne yok. Başarılı aşama tekrar üretilmez. İptal/iade politikası deterministik; uygulama yeniden açılınca iş sunucudan devam eder ve tamamlanınca tek bildirim kaydı oluşur.
+
+- **Q08 — Kalite ölçümü, hız/maliyet telemetrisi ve production kapıları** (Claude; test/rapor/feature flags; ücretli koşu Hakan onayından sonra).
+  - **Ne:** Q01–Q07 için sürümlü ama kişisel görselleri Git'e koymayan test manifesti hazırla. Önce mock+fixture, ardından Hakan onayıyla mod başına 5 pilot ve 10 izinli gerçek örnek kör QA. Her işte route/model/quality/prompt version, giriş reddi, attempt, kontrol nedenleri, p50/p95 süre kırılımı, gerçek usage maliyeti, iade ve insan kabulü ölçülsün. Eşiği geçmeyen mod server-side feature flag ile Beta/kapalı kalsın.
+  - **Neden:** 168 otomatik test sözleşmeyi kanıtlar; fotoğrafın güzel ve satılabilir olduğunu kanıtlamaz. Tek bir iyi örnekten başarı yüzdesi çıkarılamaz.
+  - **Kabul:** Mod başına ilk-kabul, nihai-kabul, ağır yanlış kabul, retry/iade, USD/kabul edilen çıktı ve upload/queue/provider/QA/storage süreleri raporu üretilir. Genel açılış eşiği ≥%90 kör insan kabulü ve gösterilen ağır kimlik hatası 0; karşılamayan mod kapalı/Beta. Testler ücretsiz fixture ile varsayılan çalışır; gerçek API koşusu ayrı komut ve açık USD üst limiti olmadan başlamaz. API build/typecheck/test ve mobil typecheck/expo-doctor yeşil; Claude commit hash'leri, migration'lar ve Hakan'ın Railway/APNs/EAS panel adımlarını son raporda listeler. Hakan istemeden deploy/build/submit yok.
+
 ### 2026-09-07 — Giriş ekranı sosyal buton biçimi
 
 - **V29 — Google ile devam et butonunu Apple butonuyla aynı kapsül geometriye getir** (Claude, mobil UI).
