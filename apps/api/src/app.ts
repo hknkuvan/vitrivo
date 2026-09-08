@@ -58,7 +58,9 @@ const visualizationSchema = z.discriminatedUnion("mode", [
 ]);
 const removeBgSchema = z.object({
   object_key: z.string().min(1),
-  mode_hint: z.enum(["auto", "known-white", "ai-white"]).default("auto")
+  // Q01: "ai-white" = GPT Image 2 low, saf #FFFFFF, opak PNG (Beyaz Fon).
+  // "transparent" = gerçek alfa kesimi, YALNIZ remove.bg / PhotoRoom sağlayıcısı.
+  mode_hint: z.enum(["auto", "known-white", "ai-white", "transparent"]).default("auto")
 });
 const angleVariantSchema = z.object({
   object_key: z.string().min(1),
@@ -146,7 +148,9 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     ok: true,
     service: "vitrivo-api",
     background_removal: imageService.backgroundRemovalProviderLabel(),
+    // Q01: iki ayrı sözleşme — beyaz fon (GPT Image 2 low, opak) ve gerçek şeffaf kesim (yalnız remove.bg/PhotoRoom).
     background_white: config.OPENAI_API_KEY ? "gpt-image-2:low" : "unavailable",
+    background_transparent: imageService.supportsAlphaCutout() ? imageService.backgroundRemovalProviderLabel() : "unavailable",
     scene_generation: imageService.compositionMode(),
     scene_provider: config.OPENAI_API_KEY ? "openai" : "unavailable",
     scene_quality: imageService.compositionMode() === "local" ? "local" : "gpt-image-2:medium",
@@ -412,8 +416,12 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     if (await dailyLimitReached(store, userId, config.AI_JOB_LIMIT_PER_DAY)) return response.status(429).json({ error: "Günlük yapay zekâ işlem sınırına ulaştınız.", code: "DAILY_AI_LIMIT" });
     if (await globalDailyLimitReached(store, config.AI_GLOBAL_JOB_LIMIT_PER_DAY)) return response.status(503).json({ error: "Sistem geneli günlük AI kapasitesine ulaşıldı, lütfen daha sonra tekrar deneyin.", code: "AI_CAPACITY_REACHED" });
     const aiWhite = input.mode_hint === "ai-white";
-    const creditCost = aiWhite ? 1 : 0;
+    const transparent = input.mode_hint === "transparent";
+    const creditCost = aiWhite || transparent ? 1 : 0;
     if (aiWhite && !config.OPENAI_API_KEY) return response.status(503).json({ error: "AI beyaz fon servisi şu anda yapılandırılmamış.", code: "IMAGE_PROVIDER_NOT_CONFIGURED" });
+    // Q01: gerçek şeffaf arka plan yalnız doğrulanmış segmentasyon sağlayıcısıyla üretilir;
+    // sağlayıcı yoksa kredi düşmeden açık hata döner (sessiz düşük kaliteli fallback yok).
+    if (transparent && !imageService.supportsAlphaCutout()) return response.status(503).json({ error: "Gerçek şeffaf arka plan servisi şu anda yapılandırılmamış.", code: "BACKGROUND_PROVIDER_NOT_CONFIGURED" });
     if (creditCost > 0 && (await store.creditBalance(userId)) < creditCost) return response.status(402).json({ error: "Bu işlem için en az 1 kredi gerekiyor.", code: "INSUFFICIENT_CREDITS" });
     if (!(await store.ownsObject(input.object_key, userId))) return response.status(404).json({ error: "Görsel bulunamadı." });
     const jobId = randomUUID();

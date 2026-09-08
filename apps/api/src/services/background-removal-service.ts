@@ -53,6 +53,33 @@ export class BackgroundRemovalService {
     return mode;
   }
 
+  /**
+   * Q01: gerçek (piksel-hassas) alfa kesimi yalnızca doğrulanmış bir segmentasyon
+   * sağlayıcısından (remove.bg / PhotoRoom) üretilebilir. `local-ai` (U2NetP) ve
+   * `local-basic` bu sözleşme için düşük kalitelidir; üretken model hiç alfa üretmez.
+   */
+  supportsAlphaCutout(): boolean {
+    const mode = this.activeMode();
+    return mode === "removebg" || mode === "photoroom";
+  }
+
+  /**
+   * Q01: kullanıcıya sunulan "gerçek şeffaf arka plan" sözleşmesi ve Kimliği Koru /
+   * yerleştirme için gereken dahili alfa kesimi bu tek giriş noktasından geçer.
+   * Sağlayıcı yoksa açıkça `BACKGROUND_PROVIDER_NOT_CONFIGURED` (503) fırlatır —
+   * asla `local-basic`/`local-ai` ya da üretken modele sessizce düşmez.
+   */
+  async removeToTransparent(input: Buffer, filename: string): Promise<BackgroundRemovalResult> {
+    const mode = this.activeMode();
+    if (mode === "removebg") return this.removeWithRemoveBg(input, filename);
+    if (mode === "photoroom") return this.removeWithPhotoRoom(input, filename);
+    throw new BackgroundRemovalError(
+      "Gerçek şeffaf arka plan için doğrulanmış bir segmentasyon sağlayıcısı (remove.bg / PhotoRoom) yapılandırılmalı.",
+      503,
+      "BACKGROUND_PROVIDER_NOT_CONFIGURED"
+    );
+  }
+
   async remove(input: Buffer, filename: string, preferredMode?: "local-basic"): Promise<BackgroundRemovalResult> {
     const mode = this.activeMode();
     // Production / "auto": "known-white" ipucu color-key'e düşürmez — beyaz ürün

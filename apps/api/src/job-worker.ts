@@ -150,6 +150,28 @@ export class ImageJobWorker {
           });
           return;
         }
+        if (job.processingMode === "transparent") {
+          // Q01: gerçek şeffaf arka plan — yalnız remove.bg / PhotoRoom, GPT değil.
+          const result = await this.images.createTransparentCutout(job.objectKey, job.userId);
+          if ((await this.store.getJob(job.id))?.cancellationRequested) {
+            await this.images.delete(result.objectKey);
+            return void await this.cancel(job);
+          }
+          await this.store.registerObject(result.objectKey, job.userId);
+          await this.store.saveJob({
+            ...job,
+            bgRemovedObjectKey: result.objectKey,
+            resultObjectKey: result.objectKey,
+            processingMode: result.mode,
+            route: "background_cutout",
+            routeVersion: ROUTE_TABLE_VERSION,
+            qualityNotice: result.qualityNotice,
+            status: "completed",
+            error: undefined,
+            updatedAt: new Date().toISOString()
+          });
+          return;
+        }
         const preferredMode = job.processingMode === "known-white" ? "local-basic" : undefined;
         const result = await this.images.removeBackground(job.objectKey, job.userId, preferredMode);
         if ((await this.store.getJob(job.id))?.cancellationRequested) {

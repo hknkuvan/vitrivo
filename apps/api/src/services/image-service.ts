@@ -114,6 +114,33 @@ export class ImageService {
     return this.backgroundRemoval.providerLabel();
   }
 
+  /** Q01: gerçek şeffaf arka plan (alfa kesimi) için doğrulanmış bir sağlayıcı var mı. */
+  supportsAlphaCutout() {
+    return this.backgroundRemoval.supportsAlphaCutout();
+  }
+
+  /**
+   * Q01: kullanıcıya sunulan "gerçek şeffaf PNG" işlemi. GPT çıktısı DEĞİL — yalnızca
+   * doğrulanmış segmentasyon sağlayıcısı (remove.bg / PhotoRoom); gerçek alfa kanalı.
+   * `createAiWhiteBackground` (saf beyaz, opak PNG) ile ayrı sözleşmedir.
+   */
+  async createTransparentCutout(objectKey: string, userId = "anonymous") {
+    const input = await this.storage.get(objectKey);
+    const outputKey = this.objectKey(userId, `${randomUUID()}-transparent.png`);
+    const cacheKey = `system/cutouts/${SEGMENTATION_VERSION}-${createHash("sha256").update(input).digest("hex")}.png`;
+    try {
+      const cached = await this.storage.get(cacheKey);
+      await this.storage.put(outputKey, cached, "image/png");
+      return { objectKey: outputKey, mode: this.backgroundRemoval.activeMode(), provider: this.backgroundRemoval.providerLabel(), qualityNotice: undefined as string | undefined };
+    } catch {
+      // cache miss — sağlayıcıyı çağır.
+    }
+    const result = await this.backgroundRemoval.removeToTransparent(input, objectKey);
+    await this.storage.put(cacheKey, result.buffer, "image/png").catch(() => undefined);
+    await this.storage.put(outputKey, result.buffer, "image/png");
+    return { objectKey: outputKey, mode: result.mode, provider: this.backgroundRemoval.providerLabel(), qualityNotice: result.qualityNotice };
+  }
+
   compositionMode() {
     return this.sceneGeneration.activeMode();
   }

@@ -271,6 +271,17 @@ Kaynaklar: [BFL fiyatlandırma](https://bfl.ai/pricing?category=flux.2), [BFL AP
 
 ## Done
 
+### 2026-09-08 — Q01: Beyaz fon ↔ gerçek şeffaf arka plan iki ayrı sözleşme (Claude)
+
+- **commit: bu kaydı ekleyen `feat(background): separate white-background and true-transparent contracts (Q01)` commit'i** (API + mobil). AI modeli/prompt/fiyat değişmedi; Railway/EAS yok.
+- **`BackgroundRemovalService`**: `supportsAlphaCutout()` (yalnız `removebg`/`photoroom` true) + `removeToTransparent()` — gerçek alfa kesimi yalnız doğrulanmış sağlayıcıdan; sağlayıcı yoksa `BACKGROUND_PROVIDER_NOT_CONFIGURED` (503), `local-basic`/`local-ai`/üretken modele sessiz düşüş yok.
+- **`ImageService`**: `supportsAlphaCutout()` + `createTransparentCutout()` — segmentasyon sürümüyle cache'li, GPT çağrısı yok.
+- **`/api/images/remove-bg`**: `mode_hint: "transparent"` eklendi (1 kredi). Sağlayıcı yoksa kredi düşmeden 503. `ai-white` (Beyaz Fon: GPT Image 2 low, saf `#FFFFFF`, opak PNG) davranışı korundu.
+- **`job-worker`**: `processingMode === "transparent"` → `createTransparentCutout`, `route: "background_cutout"`. Sağlayıcı 401/402/403/429/timeout kodları zaten `PERMANENT_BACKGROUND_CODES` → retry yok, kredi iadesi.
+- **`/health`**: `background_transparent` alanı (aktif sağlayıcı etiketi veya `unavailable`, anahtar sızmadan).
+- **Mobil**: Kredi rehberindeki yanlış "Şeffaf arka plan kaldırma: ücretsiz" ifadesi kaldırıldı → "Arka Planı Kaldır (saf beyaz fon): 1 kredi".
+- Testler: `tests/background-contract.test.ts`.
+
 ### 2026-09-08 — Arka Planı Kaldır → GPT-Image-2 Low saf beyaz fon (Codex; Hakan doğrudan Codex'in uygulamasını istedi)
 
 - Kullanıcıya sunulan **Arka Planı Kaldır** akışı, gerçek bardak QA sonucunda onaylanan sıkı ürün-koruma promptuyla `gpt-image-2`, `quality=low`, `1024x1024`, opak PNG ve saf `#FFFFFF` fona geçirildi. Ürünün ölçek/konum/açı/logo/yazı/doku özelliklerini değiştirmeme talimatı sabitlendi.
