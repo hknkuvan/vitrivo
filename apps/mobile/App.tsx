@@ -15,7 +15,7 @@ import { appLanguage, l } from './localization';
 import { fonts, layout, palette, radius, shadow, space } from './theme';
 import { C, s } from './legacyStyles';
 import { Shell, BottomNav, showError } from './legacyUi';
-import { BeforeAfterSlider, Button, Card, Field, IconButton, ScreenHeader, T, ToolTile } from './ui';
+import { BeforeAfterSlider, Button, Card, IconButton, ScreenHeader, T, ToolTile } from './ui';
 import {
   API_URL, API_HOST, TOKEN_KEY, ACTIVE_JOB_KEY, AI_CONSENT_KEY, ONBOARDING_KEY, GOOGLE_SIGN_IN_ENABLED, SCREEN_DEPTH,
   qualityIssueMessage, angleLabels, scanRoles, categories, visualizationOptions, CREDIT_PRODUCT_IDS, CREDIT_AMOUNTS, scenes,
@@ -25,11 +25,11 @@ import {
   LaunchScreen, ScreenTransition, StaggerItem, RevealImage, OnboardingScreen, ErrorBoundary,
   AuthScreen, AccountScreen, GalleryScreen, CreditStoreScreen, Processing, AiDisclosureScreen,
 } from './screens';
-import { AdvancedEditorScreen, BatchCatalogScreen, BrandKitScreen, CopyGeneratorScreen, ExportSizesScreen, GuidedCameraScreen } from './featureScreens';
-import { canCompareBeforeAfter, resolveSignupOutcome } from './authFlow';
+import { BatchCatalogScreen, GuidedCameraScreen } from './featureScreens';
+import { canCompareBeforeAfter, isSuccessfulDownload, resolveSignupOutcome } from './authFlow';
 import type {
   Screen, SocialProvider, AuthProfile, PickedImage, QualityReport,
-  PerspectivePoint, ProductRenderMode, AngleVariant, Scene, JobStatus, ActiveJob, ProductCategory,
+  ProductRenderMode, AngleVariant, Scene, JobStatus, ActiveJob, ProductCategory,
   PackageKind, ScanReport, UploadedScanImage, VisualizationMode, VisualizationSubtype, GalleryJob, PhotoToolIntent, SignupResponse,
 } from './lib';
 
@@ -71,8 +71,6 @@ function VitrivoApp() {
   const [checkingCorrection, setCheckingCorrection] = useState(false);
   const [freeCorrectionSuggested, setFreeCorrectionSuggested] = useState(false);
   const [quality, setQuality] = useState<QualityReport>();
-  const [perspectivePoints, setPerspectivePoints] = useState<PerspectivePoint[]>([]);
-  const [perspectiveLayout, setPerspectiveLayout] = useState({ width: 0, height: 0 });
   const [scene, setScene] = useState(scenes[0]);
   const [renderMode, setRenderMode] = useState<ProductRenderMode>('hybrid');
   const [resultURL, setResultURL] = useState<string>();
@@ -86,10 +84,6 @@ function VitrivoApp() {
   const [busy, setBusy] = useState<string>();
   const [step, setStep] = useState(0);
   const [activeJobId, setActiveJobId] = useState<string>();
-  const [copyOpen, setCopyOpen] = useState(false);
-  const [productName, setProductName] = useState('');
-  const [features, setFeatures] = useState('');
-  const [copy, setCopy] = useState('');
   const [scanImages, setScanImages] = useState<PickedImage[]>([]);
   const [uploadedScanImages, setUploadedScanImages] = useState<UploadedScanImage[]>([]);
   const [professionalReferenceKeys, setProfessionalReferenceKeys] = useState<string[]>([]);
@@ -104,10 +98,10 @@ function VitrivoApp() {
   const [visualizationItemKey, setVisualizationItemKey] = useState<string>();
   const [visualizationContextKey, setVisualizationContextKey] = useState<string>();
   const [resultCaption, setResultCaption] = useState<string>();
-  const [resultQualityNotice, setResultQualityNotice] = useState<string>();
+  const [resultJobId, setResultJobId] = useState<string>();
   const [resultKind, setResultKind] = useState<'studio' | 'visualization' | 'removal'>('studio');
   const [toolSearch, setToolSearch] = useState('');
-  const requiredCredits = photoToolIntent === 'remove_background' || photoToolIntent === 'perspective_correction'
+  const requiredCredits = photoToolIntent === 'remove_background'
     ? 0
     : packageKind === 'complete_listing' ? 5 : renderMode === 'perspective' ? 3 : 1;
   const canProcess = useMemo(() => Boolean(image && !busy && (!token || credits >= requiredCredits)), [image, token, credits, requiredCredits, busy]);
@@ -151,7 +145,7 @@ function VitrivoApp() {
   }, [incomingAppUrl, token]);
 
   useEffect(() => {
-    if (screen === 'scene' && image && token && packageKind === 'quick_listing' && photoToolIntent !== 'remove_background' && photoToolIntent !== 'perspective_correction' && !preparedCutoutKey && !checkingCorrection) void prepareCutout();
+    if (screen === 'scene' && image && token && packageKind === 'quick_listing' && photoToolIntent !== 'remove_background' && !preparedCutoutKey && !checkingCorrection) void prepareCutout();
   }, [screen, image, token, packageKind, photoToolIntent]);
 
   const transitionDirection = SCREEN_DEPTH[screen] >= SCREEN_DEPTH[previousScreen.current] ? 1 : -1;
@@ -292,7 +286,7 @@ function VitrivoApp() {
     setPackageKind(intent === 'professional_reshoot' ? 'pro_reshoot' : 'quick_listing');
     setResultKind(intent === 'remove_background' ? 'removal' : 'studio');
     if (selectedScene) setScene(selectedScene);
-    else if (intent === 'white_background' || intent === 'remove_background' || intent === 'perspective_correction') setScene(scenes[0]);
+    else if (intent === 'white_background' || intent === 'remove_background') setScene(scenes[0]);
     if (intent === 'professional_reshoot') {
       setRenderMode('perspective');
       setScene(scenes[2]);
@@ -438,9 +432,9 @@ function VitrivoApp() {
     setPhotoToolIntent(intent);
     setPackageKind(intent === 'professional_reshoot' ? 'pro_reshoot' : 'quick_listing');
     setProfessionalReferenceKeys([]);
-    setUploadedObjectKey(undefined); setPreparedCutoutKey(undefined); setFreeCorrectionSuggested(false); setQuality(undefined); setPerspectivePoints([]);
-    setResultURL(undefined); setResultURLs([]); setResultLabels([]); setResultObjectKey(undefined); setResultCaption(undefined); setResultQualityNotice(undefined); setCopy('');
-    setScreen(intent === 'perspective_correction' ? 'perspective' : 'scene');
+    setUploadedObjectKey(undefined); setPreparedCutoutKey(undefined); setFreeCorrectionSuggested(false); setQuality(undefined);
+    setResultURL(undefined); setResultURLs([]); setResultLabels([]); setResultObjectKey(undefined); setResultCaption(undefined); setResultJobId(undefined);
+    setScreen('scene');
   }
 
   async function ensureUploaded() {
@@ -604,7 +598,7 @@ function VitrivoApp() {
     setResultLabels([l('Ana Görsel', 'Main Image')]); setResultObjectKey(job.result_object_key);
     if (job.result_object_key) setResultKeysByUrl({ [job.final_url.replace('localhost', API_HOST)]: job.result_object_key });
     setResultCaption(caption);
-    setResultQualityNotice(job.quality_notice);
+    setResultJobId(job.id);
     setResultKind(caption ? 'visualization' : 'studio');
     setCompositionMode(job.processing_mode === 'openai' ? 'openai' : job.processing_mode === 'hybrid' ? 'hybrid' : 'local');
     setCredits((await requestJSON<{ balance: number }>('/api/credits', {}, authToken)).balance);
@@ -617,7 +611,7 @@ function VitrivoApp() {
     const url = job.bg_removed_url.replace('localhost', API_HOST);
     setResultURL(url); setResultURLs([url]); setResultLabels([l('Şeffaf PNG', 'Transparent PNG')]);
     setResultObjectKey(job.bg_removed_object_key); setResultKeysByUrl({ [url]: job.bg_removed_object_key });
-    setResultQualityNotice(job.quality_notice);
+    setResultJobId(job.id);
     setResultCaption(l('Arka plan kaldırıldı · ücretsiz', 'Background removed · free'));
     setResultKind('removal');
     setCompositionMode('local'); setBasicMode(job.processing_mode === 'local-basic');
@@ -678,38 +672,6 @@ function VitrivoApp() {
     ));
   }
 
-  function addPerspectivePoint(x: number, y: number) {
-    if (!perspectiveLayout.width || !perspectiveLayout.height || perspectivePoints.length >= 4) return;
-    setPerspectivePoints((points) => [...points, {
-      x: Math.max(0, Math.min(1, x / perspectiveLayout.width)),
-      y: Math.max(0, Math.min(1, y / perspectiveLayout.height)),
-    }]);
-  }
-
-  async function applyPerspectiveCorrection() {
-    if (!image || !token || perspectivePoints.length !== 4) return;
-    setBusy(l('Perspektif düzeltiliyor…', 'Correcting perspective…'));
-    try {
-      let cutoutKey = preparedCutoutKey;
-      if (!cutoutKey) {
-        const upload = await ensureUploaded();
-        setBusy(l('Önce arka plan temizleniyor…', 'Removing background first…'));
-        const removal = await requestJSON<{ job_id: string }>('/api/images/remove-bg', { method: 'POST', body: JSON.stringify({ object_key: upload.objectKey }) }, token);
-        const removed = await waitForJob(removal.job_id, token);
-        if (!removed.bg_removed_object_key) throw new Error(l('Arka plan sonucu alınamadı.', 'Could not retrieve the background removal result.'));
-        cutoutKey = removed.bg_removed_object_key;
-        setBasicMode(removed.processing_mode === 'local-basic');
-      }
-      setBusy(l('Perspektif düzeltiliyor…', 'Correcting perspective…'));
-      const corrected = await requestJSON<{ object_key: string; preview_url: string; width: number; height: number; quality: QualityReport }>('/api/images/fix-perspective', {
-        method: 'POST', body: JSON.stringify({ object_key: cutoutKey, corners: perspectivePoints }),
-      }, token);
-      setUploadedObjectKey(corrected.object_key); setPreparedCutoutKey(corrected.object_key); setQuality(corrected.quality); setActiveJobId(undefined);
-      setImage({ uri: corrected.preview_url.replace('localhost', API_HOST), fileName: 'perspective-corrected.png', mimeType: 'image/png', width: corrected.width, height: corrected.height });
-      setPerspectivePoints([]); setFreeCorrectionSuggested(false); setPhotoToolIntent('studio'); setScreen('scene');
-    } catch (error) { showError(error); } finally { setActiveJobId(undefined); setBusy(undefined); }
-  }
-
   async function requestAngleVariant(angle: AngleVariant) {
     if (!token || !resultObjectKey || credits < 1) return;
     setBusy(l('Ek açı üretiliyor…', 'Generating another angle…'));
@@ -742,26 +704,46 @@ function VitrivoApp() {
     );
   }
 
-  async function generateCopy() {
-    if (!token || !productName.trim()) return;
-    setBusy(l('Türkçe açıklama yazılıyor…', 'Writing English product copy…'));
+  async function fetchFreshResultURL(): Promise<string | undefined> {
+    if (!resultJobId || !token) return undefined;
     try {
-      const response = await requestJSON<{ text: string }>('/api/copy/generate', { method: 'POST', body: JSON.stringify({ product_name: productName.trim(), features: features.split(',').map((x) => x.trim()).filter(Boolean), language: appLanguage }) }, token);
-      setCopy(response.text);
-    } catch (error) { showError(error); } finally { setBusy(undefined); }
+      const fresh = await requestJSON<{ final_url?: string }>(`/api/images/${resultJobId}`, {}, token);
+      return fresh.final_url ? fresh.final_url.replace('localhost', API_HOST) : undefined;
+    } catch { return undefined; }
   }
-
+  /**
+   * Sunucudaki orijinal sonuç dosyasını signed URL üzerinden indirir. Byte'lar
+   * yeniden kodlanmaz (ImageManipulator/resize yok); indirilen dosya olduğu gibi
+   * kullanılır. Signed URL süresi dolmuşsa taze URL alıp bir kez daha dener.
+   */
   async function cacheResult() {
-    if (!resultURL || !FileSystem.cacheDirectory) throw new Error(l('Görsel indirilemedi.', 'The image could not be downloaded.'));
-    return (await FileSystem.downloadAsync(resultURL, `${FileSystem.cacheDirectory}vitrivo-${Date.now()}.png`)).uri;
+    if (!FileSystem.cacheDirectory) throw new Error(l('Görsel indirilemedi.', 'The image could not be downloaded.'));
+    if (!resultURL) throw new Error(l('Görsel bağlantısı bulunamadı.', 'Image link not found.'));
+    const target = `${FileSystem.cacheDirectory}vitrivo-${Date.now()}.png`;
+    let download = await FileSystem.downloadAsync(resultURL, target);
+    if (!isSuccessfulDownload(download.status)) {
+      const fresh = await fetchFreshResultURL();
+      if (fresh && fresh !== resultURL) {
+        setResultURL(fresh);
+        download = await FileSystem.downloadAsync(fresh, target);
+      }
+    }
+    if (!isSuccessfulDownload(download.status)) throw new Error(l('Görsel sunucudan indirilemedi. Lütfen tekrar deneyin.', 'The image could not be downloaded from the server. Please try again.'));
+    return download.uri;
   }
   async function downloadResult() {
     setBusy(l('Görsel kaydediliyor…', 'Saving image…'));
     try {
       const permission = await MediaLibrary.requestPermissionsAsync(true);
-      if (!permission.granted) throw new Error(l('Fotoğraflara kaydetme izni verilmedi.', 'Photo library permission was not granted.'));
+      if (!permission.granted) {
+        Alert.alert(
+          l('Fotoğraflara erişim gerekiyor', 'Photos access required'),
+          l('Görseli tam çözünürlükte kaydetmek için Ayarlar > Vitrivo > Fotoğraflar bölümünden izin verin.', 'To save the image at full resolution, allow access in Settings > Vitrivo > Photos.'),
+        );
+        return;
+      }
       await MediaLibrary.saveToLibraryAsync(await cacheResult());
-      Alert.alert(l('Kaydedildi', 'Saved'), l('Görsel Fotoğraflar uygulamasına kaydedildi.', 'The image was saved to Photos.'));
+      Alert.alert(l('Kaydedildi', 'Saved'), l('Görsel tam çözünürlükte Fotoğraflar’a kaydedildi.', 'The image was saved to Photos at full resolution.'));
     } catch (error) { showError(error); } finally { setBusy(undefined); }
   }
   async function shareResult() {
@@ -772,47 +754,14 @@ function VitrivoApp() {
     } catch (error) { showError(error); } finally { setBusy(undefined); }
   }
 
-  async function applyEditor(values: { brightness: number; saturation: number; warmth: number; sharpness: number }) {
-    if (!token || !resultObjectKey) return;
-    setBusy(l('Düzenleme uygulanıyor…', 'Applying adjustments…'));
-    try {
-      const response = await requestJSON<{ object_key: string; preview_url: string }>('/api/images/adjust', { method: 'POST', body: JSON.stringify({ object_key: resultObjectKey, ...values }) }, token);
-      setResultObjectKey(response.object_key); setResultURL(response.preview_url); setResultURLs([response.preview_url]); setResultLabels([l('Düzenlendi', 'Edited')]); setScreen('result');
-    } catch (error) { showError(error); } finally { setBusy(undefined); }
-  }
-
-  async function exportSizes(presets: ('square_1080' | 'portrait_4_5' | 'story_9_16' | 'marketplace_2000')[]) {
-    if (!token || !resultObjectKey) return;
-    setBusy(l('Boyutlar hazırlanıyor…', 'Preparing sizes…'));
-    try {
-      const response = await requestJSON<{ outputs: { preset: string; object_key: string; url: string }[] }>('/api/images/export-sizes', { method: 'POST', body: JSON.stringify({ object_key: resultObjectKey, presets }) }, token);
-      setResultURLs(response.outputs.map((output) => output.url)); setResultLabels(response.outputs.map((output) => output.preset));
-      setResultKeysByUrl(Object.fromEntries(response.outputs.map((output) => [output.url, output.object_key])));
-      setResultURL(response.outputs[0]?.url); setResultObjectKey(response.outputs[0]?.object_key); setScreen('result');
-    } catch (error) { showError(error); } finally { setBusy(undefined); }
-  }
-
-  async function applyWatermark(text: string, opacity: number, position: string) {
-    if (!token || !resultObjectKey) return;
-    setBusy(l('Filigran uygulanıyor…', 'Applying watermark…'));
-    try {
-      const response = await requestJSON<{ object_key: string; preview_url: string }>('/api/images/watermark', { method: 'POST', body: JSON.stringify({ object_key: resultObjectKey, text, opacity, position }) }, token);
-      setResultObjectKey(response.object_key); setResultURL(response.preview_url); setResultURLs([response.preview_url]); setResultLabels([l('Filigranlı', 'Watermarked')]); setScreen('result');
-    } catch (error) { showError(error); } finally { setBusy(undefined); }
-  }
-
   if (aiConsentPrompt) return <ScreenTransition key="ai-consent" direction={1}><AiDisclosureScreen onAccept={acceptAiConsent} onDecline={declineAiConsent} /></ScreenTransition>;
   if (!token && showAuth) return <ScreenTransition key="auth" direction={1}><AuthScreen busy={Boolean(busy)} onClose={() => setShowAuth(false)} onAuthenticate={authenticate} onSocialAuthenticate={authenticateSocial} onVerifyEmail={verifyEmail} /></ScreenTransition>;
-  if (screen === 'processing') return <ScreenTransition key="processing" direction={1}><Processing step={step} message={busy} onCancel={activeJobId ? cancelActiveJob : undefined} onHome={() => setScreen('upload')} imageUri={image?.uri} /></ScreenTransition>;
+  if (screen === 'processing') return <ScreenTransition key="processing" direction={1}><Processing message={busy} onCancel={activeJobId ? cancelActiveJob : undefined} onHome={() => setScreen('upload')} imageUri={image?.uri} /></ScreenTransition>;
   if (token && screen === 'credits') return <ScreenTransition key="credits" direction={transitionDirection}><CreditStoreScreen token={token} userId={authProfile.id} credits={credits} onBalance={setCredits} onBack={() => setScreen('account')} /></ScreenTransition>;
-  if (token && screen === 'gallery') return <ScreenTransition key="gallery" direction={transitionDirection}><GalleryScreen token={token} credits={credits} onStudio={() => setScreen('upload')} onTools={() => setScreen('tools')} onAccount={() => setScreen('account')} onBuyCredits={() => setScreen('credits')} onOpen={(job: GalleryJob) => { if (!job.final_url || !job.result_object_key) return; setImage(undefined); setResultURL(job.final_url); setResultURLs([job.final_url]); setResultLabels([l('Galeri', 'Gallery')]); setResultObjectKey(job.result_object_key); setResultKeysByUrl({ [job.final_url]: job.result_object_key }); setResultCaption(undefined); setResultQualityNotice(job.quality_notice); setResultKind(job.kind === 'remove_background' ? 'removal' : job.processing_mode?.startsWith('visualize:') ? 'visualization' : 'studio'); setScreen('result'); }} /></ScreenTransition>;
+  if (token && screen === 'gallery') return <ScreenTransition key="gallery" direction={transitionDirection}><GalleryScreen token={token} credits={credits} onStudio={() => setScreen('upload')} onTools={() => setScreen('tools')} onAccount={() => setScreen('account')} onBuyCredits={() => setScreen('credits')} onOpen={(job: GalleryJob) => { if (!job.final_url || !job.result_object_key) return; setImage(undefined); setResultURL(job.final_url); setResultURLs([job.final_url]); setResultLabels([l('Galeri', 'Gallery')]); setResultObjectKey(job.result_object_key); setResultKeysByUrl({ [job.final_url]: job.result_object_key }); setResultCaption(undefined); setResultJobId(job.id); setResultKind(job.kind === 'remove_background' ? 'removal' : job.processing_mode?.startsWith('visualize:') ? 'visualization' : 'studio'); setScreen('result'); }} /></ScreenTransition>;
   if (token && screen === 'account') return <ScreenTransition key="account" direction={transitionDirection}><AccountScreen token={token} email={userEmail} credits={credits} busy={Boolean(busy)} hasPassword={authProfile.has_password} providers={authProfile.providers} onStudio={() => setScreen('upload')} onTools={() => setScreen('tools')} onGallery={() => setScreen('gallery')} onBuyCredits={() => setScreen('credits')} onLogout={logout} onDelete={deleteAccount} onDeleteSocial={deleteSocialAccount} /></ScreenTransition>;
   if (token && screen === 'batch') return <ScreenTransition key="batch" direction={transitionDirection}><BatchCatalogScreen token={token} credits={credits} scenes={scenes} onBack={() => setScreen('tools')} onBuyCredits={() => setScreen('credits')} onQueued={(jobIds, balance) => { setCredits(balance); Alert.alert(l('Katalog sıraya alındı', 'Catalog queued'), l(`${jobIds.length} ürün işleniyor. Sonuçları Galeri'de takip edebilirsiniz.`, `${jobIds.length} products are processing. Track them in Gallery.`)); setScreen('gallery'); }} /></ScreenTransition>;
-  if (token && screen === 'copy-generator') return <ScreenTransition key="copy-generator" direction={transitionDirection}><CopyGeneratorScreen token={token} onBack={() => setScreen('tools')} /></ScreenTransition>;
   if (screen === 'camera-guide') return <ScreenTransition key="camera-guide" direction={transitionDirection}><GuidedCameraScreen onBack={() => setScreen('tools')} onCaptured={(captured) => { setImage(captured); setUploadedObjectKey(undefined); setPreparedCutoutKey(undefined); setQuality(undefined); setPackageKind('quick_listing'); setScreen('scene'); }} /></ScreenTransition>;
-  if (token && screen === 'editor' && resultURL && resultObjectKey) return <ScreenTransition key="editor" direction={transitionDirection}><AdvancedEditorScreen imageUri={resultURL} busy={Boolean(busy)} onBack={() => setScreen('result')} onApply={applyEditor} /></ScreenTransition>;
-  if (token && screen === 'export' && resultURL && resultObjectKey) return <ScreenTransition key="export" direction={transitionDirection}><ExportSizesScreen imageUri={resultURL} busy={Boolean(busy)} onBack={() => setScreen('result')} onExport={exportSizes} /></ScreenTransition>;
-  if (token && screen === 'brand-kit' && resultURL && resultObjectKey) return <ScreenTransition key="brand-kit" direction={transitionDirection}><BrandKitScreen imageUri={resultURL} busy={Boolean(busy)} onBack={() => setScreen('result')} onApply={applyWatermark} /></ScreenTransition>;
   if (screen === 'tools') {
     const toolRow = (icon: React.ComponentProps<typeof Feather>['name'], title: string, subtitle: string, price: string, onPress: () => void, badge?: string) => !`${title} ${subtitle}`.toLocaleLowerCase().includes(toolSearch.trim().toLocaleLowerCase()) ? null : (
       <Pressable key={title} onPress={onPress} style={({ pressed }) => ({ minHeight: 76, flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.md, backgroundColor: palette.surface, borderBottomWidth: 1, borderBottomColor: palette.hairline, opacity: pressed ? 0.78 : 1 })}>
@@ -839,15 +788,12 @@ function VitrivoApp() {
         <View style={{ borderRadius: radius.lg, overflow: 'hidden', marginBottom: space.xl, ...shadow.card }}>
           {toolRow('aperture', l('Profesyonel Yeniden Çekim', 'Professional Reshoot'), l('Açı, perspektif, ışık ve kadrajı yeniler', 'Rebuild angle, lighting and framing'), l('3 Kredi', '3 Credits'), () => openPhotoTool('professional_reshoot'))}
           {toolRow('camera', l('3 Referanslı Ürün Kontrolü', '3-Reference Product Check'), l('Ön, 45° ve detay fotoğrafıyla', 'Front, 45° and detail references'), l('Ücretsiz analiz', 'Free analysis'), () => withAiConsent(() => { setScanImages([]); setUploadedScanImages([]); setScanReport(undefined); setScreen('scan'); }))}
-          {toolRow('crop', l('Perspektif Düzeltme', 'Perspective Correction'), l('Kutu ve düz yüzeyleri hizalar', 'Align boxes and flat surfaces'), l('Ücretsiz', 'Free'), () => openPhotoTool('perspective_correction'))}
         </View>
 
         <T variant="headline" style={{ marginBottom: space.sm }}>{l('Katalog & Marka', 'Catalog & Brand')}</T>
         <View style={{ borderRadius: radius.lg, overflow: 'hidden', marginBottom: space.xl, ...shadow.card }}>
           {toolRow('copy', l('Toplu Katalog', 'Batch Catalog'), l('6 ürüne kadar aynı sahnede sıraya alın', 'Queue up to 6 products in one scene'), l('Ürün başı 1', '1 per item'), () => token ? withAiConsent(() => setScreen('batch')) : openAuthentication('tools'))}
-          {toolRow('file-text', l('İlan Metni Üret', 'Generate Listing Copy'), l('Başlık ve satış açıklaması hazırlayın', 'Create a title and sales description'), l('Ücretsiz', 'Free'), () => token ? setScreen('copy-generator') : openAuthentication('tools'))}
           {toolRow('camera', l('Çekim Rehberi', 'Camera Guide'), l('Kadraj çizgileriyle daha doğru fotoğraf çekin', 'Capture better photos with framing guides'), l('Ücretsiz', 'Free'), () => setScreen('camera-guide'))}
-          {toolRow('edit-2', l('Editör, Boyut & Filigran', 'Edit, Resize & Watermark'), l('Tamamlanan bir sonucu Galeri’den açın', 'Open a completed result from Gallery'), l('Ücretsiz', 'Free'), () => token ? setScreen('gallery') : openAuthentication('tools'))}
         </View>
 
         <T variant="headline" style={{ marginBottom: space.sm }}>{l('Gerçek Hayatta Gör', 'Visualize in Real Life')}</T>
@@ -959,47 +905,6 @@ function VitrivoApp() {
       </ScrollView>
     </View></Shell></ScreenTransition>
   );
-  if (screen === 'perspective' && image) return (
-    <ScreenTransition key="perspective" direction={transitionDirection}><Shell><View style={{ flex: 1 }}>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: layout.screenPadding, paddingBottom: space.xxl }}>
-        <ScreenHeader
-          title={l('Perspektif Düzeltme', 'Perspective Correction')}
-          subtitle={l('Geometrik Hizalama & 3D Düzlemleme', 'Geometric Alignment & 3D Flattening')}
-          onBack={() => { setPerspectivePoints([]); setScreen('scene'); }}
-          right={<View style={{ backgroundColor: palette.accentSoft, borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 6 }}><T variant="caption" color={palette.accent}>{l('0 KREDİ', '0 CREDITS')}</T></View>}
-        />
-        <View style={{ flexDirection: 'row', gap: space.sm, marginBottom: space.md }}>{[{ icon: 'package' as const, label: l('Kutu / Ambalaj', 'Box / Package') }, { icon: 'book-open' as const, label: l('Kitap / Dergi', 'Book / Magazine') }, { icon: 'tag' as const, label: l('Etiket / Düzlem', 'Label / Plane') }].map((item, index) => <View key={item.label} style={{ flex: 1, minHeight: 38, borderRadius: radius.pill, backgroundColor: index === 0 ? palette.accent : palette.fill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingHorizontal: 5 }}><Feather name={item.icon} size={13} color={index === 0 ? '#FFF' : palette.inkMuted} /><T variant="caption" color={index === 0 ? '#FFF' : palette.inkMuted} center>{item.label}</T></View>)}</View>
-        <Button title={l('Tam Kadraj Köşelerini Kullan', 'Use Full-Frame Corners')} icon="maximize" variant="secondary" onPress={() => setPerspectivePoints([{ x: .08, y: .08 }, { x: .92, y: .08 }, { x: .92, y: .92 }, { x: .08, y: .92 }])} style={{ marginBottom: space.md }} />
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.sm }}><View><T variant="caption" color={palette.accent}>{l('ÖNİZLEME · DÜZLEMSEL', 'PREVIEW · PLANAR')}</T><T variant="footnote" color={palette.inkMuted}>{l('Dörtgenin köşelerini ürün yüzüne hizalayın', 'Align the quadrilateral to the product face')}</T></View><T variant="caption" color={palette.accent}>{perspectivePoints.length}/4</T></View>
-        <Pressable
-          style={{ width: '100%', aspectRatio: image.width / image.height, borderRadius: radius.md, overflow: 'hidden', backgroundColor: palette.fill }}
-          onLayout={(event) => setPerspectiveLayout({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })}
-          onPress={(event) => addPerspectivePoint(event.nativeEvent.locationX, event.nativeEvent.locationY)}
-        >
-          <Image source={{ uri: image.uri }} style={{ width: '100%', height: '100%' }} resizeMode="stretch" />
-          {perspectivePoints.map((point, index) => (
-            <View key={`${point.x}-${point.y}`} pointerEvents="none" style={{ position: 'absolute', left: `${point.x * 100}%`, top: `${point.y * 100}%`, width: 26, height: 26, marginLeft: -13, marginTop: -13, borderRadius: radius.pill, backgroundColor: palette.accent, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#FFF' }}>
-              <T variant="caption" color="#FFF">{index + 1}</T>
-            </View>
-          ))}
-        </Pressable>
-        <T variant="footnote" color={palette.inkMuted} center style={{ marginTop: space.sm }}>{perspectivePoints.length}/4 {l('köşe seçildi', 'corners selected')}</T>
-        <Card style={{ marginTop: space.md, flexDirection: 'row', gap: space.md, backgroundColor: palette.accentSoft, borderColor: 'transparent' }}><Feather name="map-pin" size={18} color={palette.accent} /><View style={{ flex: 1 }}><T variant="headline">{l('Neden Önemli?', 'Why It Matters')}</T><T variant="footnote" color={palette.inkMuted} style={{ marginTop: 3 }}>{l('Düşük perspektif, ürünün oranlarını bozar. Dört köşe hizalama, ön yüzü satış platformlarına uygun biçimde düzleştirir.', 'Perspective distortion changes product proportions. Four-corner alignment flattens the front face for marketplace standards.')}</T></View></Card>
-        <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.md }}>
-          <Button title={l('Geri Al', 'Undo')} variant="secondary" onPress={() => setPerspectivePoints((points) => points.slice(0, -1))} disabled={perspectivePoints.length === 0 || Boolean(busy)} style={{ flex: 1 }} />
-          <Button title={l('Temizle', 'Clear')} variant="secondary" onPress={() => setPerspectivePoints([])} disabled={perspectivePoints.length === 0 || Boolean(busy)} style={{ flex: 1 }} />
-        </View>
-        <Button
-          title={busy ?? (!token ? l('Giriş Yap ve Ücretsiz Düzelt', 'Sign In & Fix Free') : l('Ücretsiz Düzelt', 'Fix for Free'))}
-          icon="arrow-right"
-          onPress={token ? applyPerspectiveCorrection : () => openAuthentication('perspective')}
-          disabled={perspectivePoints.length !== 4 || Boolean(busy)}
-          style={{ marginTop: space.md }}
-        />
-        <T variant="footnote" color={palette.inkMuted} center style={{ marginTop: space.sm }}>{token ? l('Kredi kullanılmaz · Görünmeyen ürün yüzleri yeniden oluşturulmaz', 'No credits used · Hidden product faces are not recreated') : l('Düzeltme ücretsizdir; sonucu hesabınıza bağlamak için giriş gerekir', 'Correction is free; sign in to save it to your account')}</T>
-      </ScrollView>
-    </View></Shell></ScreenTransition>
-  );
   if (screen === 'visualize') {
     const option = visualizationOptions.find((item) => item.id === visualizationMode)!;
     const imageSlot = (target: 'item' | 'context', selected: PickedImage | undefined) => {
@@ -1053,7 +958,6 @@ function VitrivoApp() {
       { icon: 'shield' as const, title: l('Kimliği Koru', 'Preserve Identity'), price: l('1 Kredi', '1 Credit'), action: () => openPhotoTool('preserve_identity') },
       { icon: 'aperture' as const, title: l('Yeniden Çekim', 'Professional Reshoot'), price: l('3 Kredi', '3 Credits'), action: () => openPhotoTool('professional_reshoot') },
       { icon: 'camera' as const, title: l('Ürünü Tara', 'Scan Product'), price: l('5 Kredi', '5 Credits'), action: () => withAiConsent(() => { setScanImages([]); setUploadedScanImages([]); setScanReport(undefined); setScreen('scan'); }) },
-      { icon: 'crop' as const, title: l('Perspektif', 'Perspective'), price: l('Ücretsiz', 'Free'), action: () => openPhotoTool('perspective_correction') },
     ];
     return <ScreenTransition key="upload" direction={transitionDirection}><Shell><View style={{ flex: 1 }}>
       <View style={{ height: 64, paddingHorizontal: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderBottomColor: 'rgba(46,16,101,.05)' }}>
@@ -1111,29 +1015,12 @@ function VitrivoApp() {
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: -space.sm, marginBottom: space.md }}><View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: '#5654A8' }} /><T variant="caption" color="#5654A8">{l('ADIM 1 / 2 — STÜDYO HAZIRLIĞI', 'STEP 1 / 2 — STUDIO SETUP')}</T></View>
         {image && (
           <View style={{ marginBottom: space.md, backgroundColor: palette.surface, borderRadius: radius.lg, padding: space.sm, borderWidth: 1, borderColor: palette.hairline, ...shadow.card }}>
-            <View style={{ height: 260, borderRadius: radius.md, overflow: 'hidden', backgroundColor: palette.fill }}><Image source={{ uri: image.uri }} style={{ width: '100%', height: '100%' }} resizeMode="contain" /><View style={{ position: 'absolute', left: space.sm, top: space.sm, backgroundColor: 'rgba(255,255,255,.92)', borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 6 }}><T variant="caption" color={palette.accent}>{l('ÜRÜN VİZÖRÜ', 'PRODUCT VIEWFINDER')}</T></View><View style={{ position: 'absolute', right: space.sm, top: space.sm, backgroundColor: 'rgba(255,255,255,.92)', borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 6, flexDirection: 'row', alignItems: 'center', gap: 5 }}><Feather name="check-circle" size={13} color={palette.success} /><T variant="caption" color={palette.success}>{l('FOTOĞRAF SEÇİLDİ', 'PHOTO SELECTED')}</T></View><View style={{ position: 'absolute', right: space.sm, bottom: space.sm, backgroundColor: 'rgba(23,0,64,.82)', borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 6 }}><T variant="caption" color="#FFF">{image.width} × {image.height}</T></View></View>
-            <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.xs, paddingTop: space.md }}><View style={{ flex: 1 }}><T variant="headline">{image.fileName}</T><T variant="footnote" color={palette.inkMuted}>{quality ? l('Sunucu kalite kontrolü tamamlandı', 'Server quality check completed') : l('Kalite kontrolü işlem sırasında yapılacak', 'Quality will be checked during processing')}</T></View><Pressable onPress={() => chooseImageSource(photoToolIntent)} style={{ minHeight: 40, paddingHorizontal: space.md, borderRadius: radius.pill, backgroundColor: palette.fill, alignItems: 'center', justifyContent: 'center' }}><T variant="caption" color={palette.accent}>{l('DEĞİŞTİR', 'CHANGE')}</T></Pressable></View>
+            <View style={{ height: 260, borderRadius: radius.md, overflow: 'hidden', backgroundColor: palette.fill }}><Image source={{ uri: image.uri }} style={{ width: '100%', height: '100%' }} resizeMode="contain" /><View style={{ position: 'absolute', right: space.sm, bottom: space.sm, backgroundColor: 'rgba(23,0,64,.82)', borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 6 }}><T variant="caption" color="#FFF">{image.width} × {image.height}</T></View></View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.xs, paddingTop: space.md }}><View style={{ flex: 1 }}><T variant="headline">{l('Ürün fotoğrafı', 'Product photo')}</T><T variant="footnote" color={palette.inkMuted}>{quality ? l('Sunucu kalite kontrolü tamamlandı', 'Server quality check completed') : l('Kalite kontrolü işlem sırasında yapılacak', 'Quality will be checked during processing')}</T></View><Pressable onPress={() => chooseImageSource(photoToolIntent)} style={{ minHeight: 40, paddingHorizontal: space.md, borderRadius: radius.pill, backgroundColor: palette.fill, alignItems: 'center', justifyContent: 'center' }}><T variant="caption" color={palette.accent}>{l('DEĞİŞTİR', 'CHANGE')}</T></Pressable></View>
           </View>
         )}
         {image && <Card style={{ marginBottom: space.md }}><View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.md }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}><Feather name="zap" size={17} color={palette.accent} /><T variant="headline">{l('Fotoğraf Kalite Kontrolü', 'Photo Quality Check')}</T></View><T variant="caption" color={quality?.grade === 'retake' ? palette.danger : palette.success}>{quality ? quality.grade === 'retake' ? l('YENİDEN ÇEK', 'RETAKE') : l('HAZIR', 'READY') : l('BEKLİYOR', 'PENDING')}</T></View><View style={{ flexDirection: 'row', gap: space.sm }}>{[{ icon: 'maximize' as const, label: l('Çözünürlük', 'Resolution'), value: `${image.width}×${image.height}` }, { icon: 'sun' as const, label: l('Işıklandırma', 'Lighting'), value: !quality ? l('Bekliyor', 'Pending') : quality.grade === 'retake' ? l('Kontrol Et', 'Check') : l('Uygun', 'Usable') }, { icon: 'aperture' as const, label: l('En/Boy', 'Aspect'), value: `${(image.width / image.height).toFixed(2)}:1` }].map((metric) => <View key={metric.label} style={{ flex: 1, backgroundColor: palette.fill, borderRadius: radius.md, padding: space.sm, minHeight: 82 }}><Feather name={metric.icon} size={15} color={palette.accent} /><T variant="caption" color={palette.inkMuted} style={{ marginTop: 6 }}>{metric.label}</T><T variant="footnote" style={{ marginTop: 2 }}>{metric.value}</T></View>)}</View></Card>}
-        {image && photoToolIntent !== 'remove_background' && (
-          <Card onPress={() => { setPerspectivePoints([]); setScreen('perspective'); }} style={{ marginBottom: space.md, flexDirection: 'row', alignItems: 'center', gap: space.md }}>
-            <Feather name="crop" size={18} color={palette.accent} />
-            <View style={{ flex: 1 }}>
-              <T variant="headline">{l('Perspektifi Düzelt', 'Fix Perspective')}</T>
-              <T variant="footnote" color={palette.inkMuted} style={{ marginTop: 2 }}>{l('Kutu, kitap ve düz yüzeylerde ücretsiz geometrik düzeltme', 'Free geometric correction for boxes, books, and flat surfaces')}</T>
-            </View>
-            <Feather name="chevron-right" size={18} color={palette.inkFaint} />
-          </Card>
-        )}
         {checkingCorrection && <T variant="footnote" color={palette.inkMuted} style={{ marginBottom: space.md }}>{l('Görsel hazırlanıyor…', 'Preparing image…')}</T>}
-        {freeCorrectionSuggested && (
-          <Card style={{ marginBottom: space.md, backgroundColor: palette.accentSoft, borderColor: palette.accent }}>
-            <T variant="headline" color={palette.accentInk}>{l('Ücretsiz düzeltme yeterli olabilir', 'Free correction may be enough')}</T>
-            <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.xs }}>{l('Bu görsel düz bir yüzey gibi görünüyor. 3 kredi harcamadan önce ücretsiz açı düzeltmeyi deneyin.', 'This looks like a flat surface. Try free angle correction before spending 3 credits.')}</T>
-            <Pressable onPress={() => { setPerspectivePoints([]); setScreen('perspective'); }} style={{ marginTop: space.sm }}><T variant="footnote" color={palette.accent}>{l('Ücretsiz Dene  →', 'Try Free  →')}</T></Pressable>
-          </Card>
-        )}
         {image && Math.min(image.width, image.height) < 768 && !quality && (
           <Card style={{ marginBottom: space.md, backgroundColor: palette.accentSoft, borderColor: palette.accent }}>
             <T variant="footnote" color={palette.inkMuted}>{l('Bu fotoğrafın çözünürlüğü düşük. Logo ve küçük ürün detayları yumuşayabilir.', 'This photo has low resolution. Logos and small product details may appear soft.')}</T>
@@ -1233,7 +1120,6 @@ function VitrivoApp() {
         })()}
 
         <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.md }}>{resultURLs.length > 1 ? l('3 satış görseli · aynı ana ürün referansı', '3 sales images · same hero product reference') : resultCaption ?? scene.title}</T>
-        {resultQualityNotice ? <View style={{ marginTop: space.sm, alignSelf: 'flex-start', borderRadius: radius.pill, backgroundColor: palette.accentSoft, paddingHorizontal: space.sm, paddingVertical: 6 }}><T variant="caption" color={palette.accent}>{resultQualityNotice}</T></View> : null}
 
         {resultURLs.length > 1 && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingVertical: space.md }}>{resultURLs.map((url) => <Pressable key={url} onPress={() => { setResultURL(url); setResultObjectKey(resultKeysByUrl[url]); }} style={{ borderRadius: radius.sm, borderWidth: 2, borderColor: resultURL === url ? palette.accent : palette.hairline, overflow: 'hidden' }}><Image source={{ uri: url }} style={{ width: 72, height: 72 }} /></Pressable>)}</ScrollView>}
 
@@ -1241,14 +1127,8 @@ function VitrivoApp() {
 
         <View style={{ flexDirection: 'row', gap: space.md, marginTop: space.lg }}>
           <ToolTile icon="share-2" label={l('Paylaş', 'Share')} onPress={shareResult} disabled={Boolean(busy)} />
-          <ToolTile icon="file-text" label={l('Açıklama', 'Copy')} onPress={() => setCopyOpen((x) => !x)} />
           {image ? <ToolTile icon="refresh-cw" label={l('Yeniden Üret', 'Regenerate')} onPress={confirmRegenerate} disabled={Boolean(busy)} /> : null}
         </View>
-        {resultObjectKey ? <View style={{ flexDirection: 'row', gap: space.md, marginTop: space.md }}>
-          <ToolTile icon="sliders" label={l('Düzenle', 'Edit')} onPress={() => setScreen('editor')} disabled={Boolean(busy)} />
-          <ToolTile icon="maximize" label={l('Boyutlandır', 'Resize')} onPress={() => setScreen('export')} disabled={Boolean(busy)} />
-          <ToolTile icon="award" label={l('Filigran', 'Watermark')} onPress={() => setScreen('brand-kit')} disabled={Boolean(busy)} />
-        </View> : null}
 
         {!resultCaption && packageKind !== 'complete_listing' && compositionMode === 'openai' && resultObjectKey && (
           <Card style={{ marginTop: space.md }}>
@@ -1265,15 +1145,9 @@ function VitrivoApp() {
           </Card>
         )}
 
-        {copyOpen && <Card style={{ marginTop: space.md }}>
-          <Field label={l('Ürün adı', 'Product name')} value={productName} onChangeText={setProductName} placeholder={l('Örn. El Yapımı Keten Çanta', 'e.g. Handmade Linen Bag')} />
-          <Field label={l('Özellikler', 'Features')} value={features} onChangeText={setFeatures} placeholder={l('keten, fermuarlı, el yapımı', 'linen, zippered, handmade')} />
-          <Button variant="primary" title={busy ?? l('Metin Üret', 'Generate Copy')} onPress={generateCopy} disabled={!productName.trim() || Boolean(busy)} />
-          {copy ? <T variant="body" style={{ marginTop: space.md }}>{copy}</T> : null}
-        </Card>}
       </ScrollView>
       <View style={{ paddingHorizontal: space.xl, paddingTop: space.md, paddingBottom: space.lg }}>
-        <Button title={busy ? l('Lütfen bekleyin…', 'Please wait…') : l('Kaydet', 'Save')} icon="download" onPress={downloadResult} disabled={Boolean(busy)} />
+        <Button title={busy ? l('Lütfen bekleyin…', 'Please wait…') : l('Cihaza Kaydet', 'Save to Photos')} icon="download" onPress={downloadResult} disabled={Boolean(busy)} />
       </View>
       <BottomNav active="studio" onStudio={() => setScreen('upload')} onTools={() => setScreen('tools')} onGallery={() => setScreen('gallery')} onAccount={() => setScreen('account')} credits={credits} />
     </KeyboardAvoidingView></Shell></ScreenTransition>

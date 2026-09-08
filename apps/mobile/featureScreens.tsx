@@ -1,82 +1,12 @@
 import { Feather } from '@expo/vector-icons';
-import Slider from '@react-native-community/slider';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { useRef, useState } from 'react';
 import { Alert, Image, Pressable, ScrollView, View } from 'react-native';
-import { l, appLanguage } from './localization';
+import { l } from './localization';
 import { palette, radius, space } from './theme';
-import { Button, Card, Field, Option, Screen, ScreenHeader, T } from './ui';
+import { Button, Card, Option, Screen, ScreenHeader, T } from './ui';
 import { requestJSON, type PickedImage, type QualityReport, type Scene } from './lib';
-
-type EditorValues = { brightness: number; saturation: number; warmth: number; sharpness: number };
-type ExportPreset = 'square_1080' | 'portrait_4_5' | 'story_9_16' | 'marketplace_2000';
-
-export function AdvancedEditorScreen({ imageUri, busy, onBack, onApply }: { imageUri: string; busy: boolean; onBack: () => void; onApply: (values: EditorValues) => Promise<void> }) {
-  const [values, setValues] = useState<EditorValues>({ brightness: 1, saturation: 1, warmth: 0, sharpness: 0 });
-  const controls: { key: keyof EditorValues; label: string; step: number; min: number; max: number }[] = [
-    { key: 'brightness', label: l('Parlaklık', 'Brightness'), step: 0.05, min: 0.5, max: 1.5 },
-    { key: 'saturation', label: l('Doygunluk', 'Saturation'), step: 0.1, min: 0, max: 2 },
-    { key: 'warmth', label: l('Sıcaklık', 'Warmth'), step: 0.1, min: -1, max: 1 },
-    { key: 'sharpness', label: l('Keskinlik', 'Sharpness'), step: 0.2, min: 0, max: 2 },
-  ];
-  return <Screen footer={<Button title={l('Ayarları Uygula ve Kaydet', 'Apply & Save Adjustments')} icon="check" onPress={() => void onApply(values)} loading={busy} />}>
-    <ScreenHeader title={l('İleri Düzey Sahne Editörü', 'Advanced Scene Editor')} subtitle={l('Bir ürünü stüdyo ışığı altında son kez inceliyormuş gibi düzenleyin.', 'Finish the image as if reviewing it under studio lights.')} onBack={onBack} right={<View style={{ borderRadius: radius.pill, backgroundColor: palette.fill, paddingHorizontal: space.md, paddingVertical: 7 }}><T variant="caption">AI LIVE</T></View>} />
-    <View style={{ width: '100%', aspectRatio: 1.72, borderRadius: radius.lg, overflow: 'hidden', backgroundColor: palette.fill }}><Image source={{ uri: imageUri }} style={{ width: '100%', height: '100%' }} resizeMode="cover" /><View style={{ position: 'absolute', left: space.sm, top: space.sm, borderRadius: radius.pill, backgroundColor: 'rgba(255,255,255,.9)', paddingHorizontal: 10, paddingVertical: 6 }}><T variant="caption" color={palette.accent}>{l('KEY LIGHT · 315° DOĞAL IŞIK', 'KEY LIGHT · 315° NATURAL LIGHT')}</T></View><View style={{ position: 'absolute', left: space.sm, bottom: space.sm, borderRadius: radius.pill, backgroundColor: 'rgba(23,0,64,.82)', paddingHorizontal: 10, paddingVertical: 6 }}><T variant="caption" color="#FFF">85mm · f/2.8</T></View><View style={{ position: 'absolute', right: space.sm, bottom: space.sm, borderRadius: radius.pill, backgroundColor: 'rgba(255,255,255,.9)', paddingHorizontal: 10, paddingVertical: 6 }}><T variant="caption" color={palette.accent}>1:1 · 4:5</T></View></View>
-    <View style={{ flexDirection: 'row', backgroundColor: palette.fill, borderRadius: radius.pill, padding: 4, marginTop: space.md }}>{[l('Işık & Renk', 'Light & Color'), l('Kompozisyon', 'Composition'), l('Detay', 'Detail')].map((item, index) => <View key={item} style={{ flex: 1, height: 38, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: index === 0 ? palette.accent : 'transparent' }}><T variant="caption" color={index === 0 ? '#FFF' : palette.inkMuted}>{item}</T></View>)}</View>
-    <Card style={{ marginTop: space.md }}>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: space.xs }}><T variant="headline">{l('İnce Ayar', 'Fine Adjustments')}</T><Pressable onPress={() => setValues({ brightness: 1, saturation: 1, warmth: 0, sharpness: 0 })}><T variant="caption" color={palette.accent}>{l('SIFIRLA', 'RESET')}</T></Pressable></View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingVertical: space.sm }}>{[{ label: l('Öğleden Sonra', 'Afternoon'), value: { brightness: 1.05, saturation: 1.05, warmth: .2, sharpness: .2 } }, { label: l('Yumuşak Kutu', 'Softbox'), value: { brightness: 1.15, saturation: .95, warmth: 0, sharpness: .3 } }, { label: l('Dramatik Yan', 'Dramatic Side'), value: { brightness: .9, saturation: 1.15, warmth: .1, sharpness: .5 } }].map((preset, index) => <Pressable key={preset.label} onPress={() => setValues(preset.value)} style={{ minWidth: 104, minHeight: 58, borderRadius: radius.md, backgroundColor: index === 0 ? palette.accent : palette.fill, paddingHorizontal: space.md, alignItems: 'center', justifyContent: 'center' }}><Feather name={index === 0 ? 'sun' : index === 1 ? 'cloud' : 'sliders'} size={16} color={index === 0 ? '#FFF' : palette.accent} /><T variant="caption" color={index === 0 ? '#FFF' : palette.ink} style={{ marginTop: 4 }}>{preset.label}</T></Pressable>)}</ScrollView>
-      {controls.map((control) => <View key={control.key} style={{ paddingVertical: space.sm }}><View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}><T variant="callout">{control.label}</T><View style={{ minWidth: 46, borderRadius: radius.pill, backgroundColor: palette.fill, paddingHorizontal: 8, paddingVertical: 4 }}><T variant="caption" center>{values[control.key].toFixed(1)}</T></View></View><Slider minimumValue={control.min} maximumValue={control.max} step={control.step} value={values[control.key]} onValueChange={(value) => setValues((current) => ({ ...current, [control.key]: value }))} minimumTrackTintColor={palette.accent} maximumTrackTintColor={palette.hairline} thumbTintColor={palette.accent} style={{ height: 34, marginHorizontal: -4 }} /></View>)}
-    </Card>
-    <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.md }}>{[{ label: l('Doğal', 'Natural'), value: { brightness: 1, saturation: 1, warmth: 0, sharpness: .2 } }, { label: l('Sıcak', 'Warm'), value: { brightness: 1.05, saturation: 1.1, warmth: .35, sharpness: .2 } }, { label: l('Katalog', 'Catalog'), value: { brightness: 1.15, saturation: .95, warmth: 0, sharpness: .5 } }].map((preset) => <Pressable key={preset.label} onPress={() => setValues(preset.value)} style={{ flex: 1, minHeight: 44, borderRadius: radius.pill, backgroundColor: palette.fill, alignItems: 'center', justifyContent: 'center' }}><T variant="caption">{preset.label}</T></Pressable>)}</View>
-  </Screen>;
-}
-
-export function ExportSizesScreen({ imageUri, busy, onBack, onExport }: { imageUri: string; busy: boolean; onBack: () => void; onExport: (presets: ExportPreset[]) => Promise<void> }) {
-  const choices: { id: ExportPreset; title: string }[] = [
-    { id: 'square_1080', title: '1080 × 1080 · 1:1' }, { id: 'portrait_4_5', title: '1080 × 1350 · 4:5' },
-    { id: 'story_9_16', title: '1080 × 1920 · 9:16' }, { id: 'marketplace_2000', title: '2000 × 2000 · Marketplace' },
-  ];
-  const [selected, setSelected] = useState<ExportPreset[]>(['square_1080']);
-  const toggle = (id: ExportPreset) => setSelected((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
-  return <Screen footer={<Button title={l(`${selected.length} Formatı Hazırla`, `Prepare ${selected.length} Formats`)} icon="download" onPress={() => void onExport(selected)} loading={busy} disabled={selected.length === 0} />}>
-    <ScreenHeader title={l('E‑Ticaret Dışa Aktar', 'Commerce Export')} subtitle={l('Tek ana görselden mağaza ve sosyal medya boyutları oluşturun.', 'Create storefront and social sizes from one master image.')} onBack={onBack} right={<View style={{ backgroundColor: palette.fill, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 6 }}><T variant="caption">EXPORT</T></View>} />
-    <Card style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, backgroundColor: palette.accentSoft, borderColor: 'transparent' }}><View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: palette.surface, alignItems: 'center', justifyContent: 'center' }}><Feather name="shield" size={19} color={palette.accent} /></View><View style={{ flex: 1 }}><T variant="caption" color={palette.accent}>{l('DIŞA AKTARMA HAZIR', 'EXPORT READY')}</T><T variant="footnote" color={palette.inkMuted}>{l('4 sabit piksel ve en-boy oranı seçeneği', '4 fixed pixel-size and aspect-ratio options')}</T></View><T variant="title">4</T></Card>
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: space.lg, marginBottom: space.sm }}><View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: '#5654A8' }} /><T variant="caption" color={palette.inkMuted}>{l('TESLİM FORMATLARI', 'DELIVERY FORMATS')}</T></View>
-    <View style={{ gap: space.sm }}>{choices.map((choice, index) => { const on = selected.includes(choice.id); const names = [l('Kare Mağaza Görseli', 'Marketplace Square'), l('Dikey Ürün Görseli', 'Portrait Product Image'), l('Instagram Story & Reels', 'Instagram Story & Reels'), l('Yüksek Çözünürlüklü Kare', 'High-Resolution Square')]; return <Pressable key={choice.id} onPress={() => toggle(choice.id)} style={{ minHeight: 112, padding: space.md, borderRadius: radius.md, backgroundColor: on ? palette.accentSoft : palette.surface, borderWidth: 1, borderColor: on ? palette.accent : palette.hairline, flexDirection: 'row', alignItems: 'center', gap: space.md }}><Image source={{ uri: imageUri }} style={{ width: 72, height: 82, borderRadius: radius.sm, backgroundColor: palette.fill }} resizeMode="cover" /><View style={{ flex: 1 }}><T variant="callout">{names[index]}</T><T variant="caption" color={palette.accent} style={{ marginTop: 4 }}>{choice.title}</T><T variant="footnote" color={palette.inkMuted} style={{ marginTop: 3 }}>{l('Görsel kesilmeden beyaz boşlukla sığdırılır', 'Fits without cropping by adding white padding')}</T></View><Feather name={on ? 'check-circle' : 'circle'} size={20} color={on ? palette.accent : palette.inkFaint} /></Pressable>; })}</View>
-    <Card style={{ marginTop: space.md, flexDirection: 'row', gap: space.md, backgroundColor: palette.fill }}><Feather name="shield" size={18} color={palette.accent} /><T variant="footnote" color={palette.inkMuted} style={{ flex: 1 }}>{l('Boyutlandırma ücretsizdir; beyaz kenar dolgusu kullanır ve ürünün hiçbir bölümünü kesmez.', 'Sizing is free, uses white padding, and never crops the product.')}</T></Card>
-  </Screen>;
-}
-
-export function BrandKitScreen({ imageUri, busy, onBack, onApply }: { imageUri: string; busy: boolean; onBack: () => void; onApply: (text: string, opacity: number, position: string) => Promise<void> }) {
-  const [text, setText] = useState('Vitrivo');
-  const [opacity, setOpacity] = useState(0.7);
-  const [position, setPosition] = useState('southeast');
-  return <Screen footer={<Button title={l('Filigranı Uygula', 'Apply Watermark')} onPress={() => void onApply(text, opacity, position)} loading={busy} disabled={!text.trim()} />}>
-    <ScreenHeader title={l('Marka Kiti & Filigran', 'Brand Kit & Watermark')} subtitle={l('Marka adınızı sonuç görseline gerçek filigran olarak işleyin.', 'Render your brand name into the result as a real watermark.')} onBack={onBack} />
-    <View style={{ borderRadius: radius.lg, overflow: 'hidden', backgroundColor: palette.surface }}><Image source={{ uri: imageUri }} style={{ width: '100%', aspectRatio: 1.35, backgroundColor: palette.fill }} resizeMode="contain" /><View style={{ padding: space.md }}><T variant="caption" color={palette.accent}>{l('ATÖLYE ÖNİZLEME', 'ATELIER PREVIEW')}</T><T variant="footnote" color={palette.inkMuted}>{l('Canlı filigran yerleşimi', 'Live watermark placement')}</T></View></View>
-    <Card style={{ marginTop: space.lg }}>
-      <Field label={l('Marka adı', 'Brand name')} value={text} onChangeText={setText} maxLength={40} />
-      <T variant="caption" color={palette.inkMuted}>{l('KONUM', 'POSITION')}</T>
-      <View style={{ width: 176, aspectRatio: 1, alignSelf: 'center', flexDirection: 'row', flexWrap: 'wrap', marginTop: space.sm, marginBottom: space.lg }}>{['northwest','','northeast','','center','','southwest','','southeast'].map((id, index) => <Pressable key={`${id}-${index}`} disabled={!id} onPress={() => id && setPosition(id)} style={{ width: '33.333%', height: '33.333%', alignItems: 'center', justifyContent: 'center' }}><View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: id && position === id ? palette.accent : palette.fill, alignItems: 'center', justifyContent: 'center' }}>{id ? <Feather name="plus" size={15} color={position === id ? '#FFF' : palette.inkFaint} /> : null}</View></Pressable>)}</View>
-      <T variant="caption" color={palette.inkMuted}>{l('OPAKLIK', 'OPACITY')}</T>
-      <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.sm }}>{[0.4, 0.7, 1].map((value) => <Pressable key={value} onPress={() => setOpacity(value)} style={{ flex: 1, paddingVertical: space.sm, borderRadius: radius.md, backgroundColor: opacity === value ? palette.accentSoft : palette.fill }}><T variant="footnote" center>{Math.round(value * 100)}%</T></Pressable>)}</View>
-    </Card>
-  </Screen>;
-}
-
-export function CopyGeneratorScreen({ token, onBack }: { token: string; onBack: () => void }) {
-  const [name, setName] = useState(''); const [features, setFeatures] = useState(''); const [copy, setCopy] = useState(''); const [busy, setBusy] = useState(false); const [channel, setChannel] = useState<'marketplace' | 'amazon' | 'social'>('marketplace');
-  async function generate() { setBusy(true); try { const response = await requestJSON<{ text: string }>('/api/copy/generate', { method: 'POST', body: JSON.stringify({ product_name: name.trim(), features: features.split(',').map((x) => x.trim()).filter(Boolean), language: appLanguage, channel }) }, token); setCopy(response.text); } catch (error) { Alert.alert(l('Metin üretilemedi', 'Could not generate copy'), error instanceof Error ? error.message : String(error)); } finally { setBusy(false); } }
-  return <Screen><ScreenHeader title={l('AI Copywriter', 'AI Copywriter')} subtitle={l('Pazaryerine uygun başlık, hikâye ve satış metni oluşturun.', 'Create marketplace-ready titles, stories and sales copy.')} onBack={onBack} />
-    <View style={{ flexDirection: 'row', gap: space.sm, marginBottom: space.md }}>{([{ id: 'marketplace', label: l('Trendyol & Hepsiburada', 'Marketplace') }, { id: 'amazon', label: l('Amazon Global', 'Amazon Global') }, { id: 'social', label: l('Sosyal Medya', 'Social Media') }] as const).map((item) => <Pressable key={item.id} onPress={() => setChannel(item.id)} style={{ flex: 1, minHeight: 38, borderRadius: radius.pill, backgroundColor: channel === item.id ? palette.accent : palette.fill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5 }}><T variant="caption" color={channel === item.id ? '#FFF' : palette.inkMuted} center>{item.label}</T></Pressable>)}</View>
-    <Field label={l('Ürün adı', 'Product name')} value={name} onChangeText={setName} placeholder={l('Örn. El Yapımı Keten Çanta', 'e.g. Handmade Linen Bag')} />
-    <Field label={l('Özellikler', 'Features')} value={features} onChangeText={setFeatures} placeholder={l('keten, fermuarlı, el yapımı', 'linen, zippered, handmade')} multiline />
-    <Button title={l('Metin Üret', 'Generate Copy')} onPress={() => void generate()} loading={busy} disabled={name.trim().length < 2} />
-    {copy ? <Card style={{ marginTop: space.lg }}><View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.sm }}><T variant="caption" color={palette.accent}>{l('OPTİMİZE E-TİCARET METNİ', 'OPTIMIZED COMMERCE COPY')}</T><Feather name="copy" size={17} color={palette.accent} /></View><T variant="body">{copy}</T><View style={{ height: 1, backgroundColor: palette.hairline, marginVertical: space.md }} /><View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}><Feather name="zap" size={16} color={palette.accent} /><T variant="footnote" color={palette.inkMuted}>{l('Arama ve satış dili için optimize edildi', 'Optimized for search and conversion')}</T></View></Card> : null}
-  </Screen>;
-}
 
 export function BatchCatalogScreen({ token, credits, scenes, onBack, onQueued, onBuyCredits }: { token: string; credits: number; scenes: Scene[]; onBack: () => void; onQueued: (jobIds: string[], balance: number) => void; onBuyCredits: () => void }) {
   const [items, setItems] = useState<PickedImage[]>([]); const [sceneId, setSceneId] = useState<Scene['id']>('white_studio'); const [busy, setBusy] = useState(false);

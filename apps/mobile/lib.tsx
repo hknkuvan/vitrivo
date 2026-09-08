@@ -43,8 +43,8 @@ export const GOOGLE_SIGN_IN_ENABLED = Boolean(process.env.EXPO_PUBLIC_GOOGLE_WEB
 export const PASSWORD_RESET_ENABLED = process.env.EXPO_PUBLIC_PASSWORD_RESET_ENABLED !== 'false';
 
 
-export type Screen = 'upload' | 'tools' | 'visualize' | 'scan' | 'scan-review' | 'package' | 'scene' | 'perspective' | 'processing' | 'result' | 'account' | 'credits' | 'gallery' | 'editor' | 'export' | 'brand-kit' | 'batch' | 'copy-generator' | 'camera-guide';
-export const SCREEN_DEPTH: Record<Screen, number> = { upload: 0, tools: 1, visualize: 2, scan: 2, 'scan-review': 3, package: 4, scene: 5, perspective: 6, processing: 7, result: 8, gallery: 1, account: 1, credits: 2, editor: 9, export: 9, 'brand-kit': 9, batch: 2, 'copy-generator': 2, 'camera-guide': 2 };
+export type Screen = 'upload' | 'tools' | 'visualize' | 'scan' | 'scan-review' | 'package' | 'scene' | 'processing' | 'result' | 'account' | 'credits' | 'gallery' | 'batch' | 'camera-guide';
+export const SCREEN_DEPTH: Record<Screen, number> = { upload: 0, tools: 1, visualize: 2, scan: 2, 'scan-review': 3, package: 4, scene: 5, processing: 7, result: 8, gallery: 1, account: 1, credits: 2, batch: 2, 'camera-guide': 2 };
 export type AuthMode = 'login' | 'signup' | 'verify' | 'forgot' | 'reset';
 export type SocialProvider = 'apple' | 'google';
 export type AuthProfile = { id: string; email: string; has_password: boolean; providers: SocialProvider[] };
@@ -55,7 +55,7 @@ export type QualityIssue = { code: string; severity: 'warning' | 'critical'; mes
 export type QualityReport = { grade: 'good' | 'usable' | 'retake'; score: number; width: number; height: number; brightness: number; contrast: number; blurScore: number; enhanced: boolean; issues: QualityIssue[] };
 export type PerspectivePoint = { x: number; y: number };
 export type ProductRenderMode = 'hybrid' | 'perspective';
-export type PhotoToolIntent = 'studio' | 'remove_background' | 'white_background' | 'preserve_identity' | 'professional_reshoot' | 'perspective_correction';
+export type PhotoToolIntent = 'studio' | 'remove_background' | 'white_background' | 'preserve_identity' | 'professional_reshoot';
 export type AngleVariant = 'three_quarter_left' | 'high_angle' | 'close_up';
 export type VisualizationMode = 'clothing' | 'jewelry' | 'home' | 'vehicle';
 export type VisualizationSubtype = 'top' | 'bottom' | 'dress' | 'outerwear' | 'earring' | 'necklace' | 'bracelet' | 'ring' | 'seating' | 'table' | 'lighting' | 'rug' | 'wall_art' | 'decor' | 'car' | 'motorcycle' | 'bicycle' | 'other';

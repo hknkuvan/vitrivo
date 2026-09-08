@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accountDisplayName, canCompareBeforeAfter, clampSliderHandle, isPrivateRelayEmail, resolveSignupOutcome } from "../../mobile/authFlow.js";
+import { accountDisplayName, canCompareBeforeAfter, clampSliderHandle, isPrivateRelayEmail, isSuccessfulDownload, resolveSignupOutcome } from "../../mobile/authFlow.js";
 
 describe("mobil signup response sözleşmesi", () => {
   it("doğrulama kapalıyken access_token ile doğrudan oturum açar", () => {
@@ -34,6 +34,21 @@ describe("önce/sonra karşılaştırması uygunluğu", () => {
 
   it("kaynak ile sonuç aynıysa sahte karşılaştırma göstermez", () => {
     expect(canCompareBeforeAfter("https://cdn/x.jpg", "https://cdn/x.jpg")).toBe(false);
+  });
+});
+
+describe("tam çözünürlüklü indirme — signed URL retry kararı", () => {
+  it("2xx yanıtı başarılı sayar (dosya byte'ları olduğu gibi kaydedilir)", () => {
+    expect(isSuccessfulDownload(200)).toBe(true);
+    expect(isSuccessfulDownload(206)).toBe(true);
+  });
+
+  it("403/401 (süresi dolmuş signed URL) ve diğer hataları başarısız sayar → taze URL alınıp tekrar denenir", () => {
+    expect(isSuccessfulDownload(403)).toBe(false);
+    expect(isSuccessfulDownload(401)).toBe(false);
+    expect(isSuccessfulDownload(500)).toBe(false);
+    expect(isSuccessfulDownload(0)).toBe(false);
+    expect(isSuccessfulDownload(Number.NaN)).toBe(false);
   });
 });
 

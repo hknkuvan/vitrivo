@@ -624,29 +624,35 @@ export function CreditStoreScreen({ token, userId, credits, onBalance, onBack }:
   </ScrollView></Shell>;
 }
 
-export function Processing({ step, message, onCancel, onHome, imageUri }: { step: number; message?: string; onCancel?: () => void; onHome?: () => void; imageUri?: string }) {
-  const steps = [l('Fotoğraf yükleniyor…', 'Uploading photo…'), l('Arka plan temizleniyor…', 'Removing background…'), l('Ürün sahneye yerleştiriliyor…', 'Placing product in scene…'), l('Gölge ve ışık ayarlanıyor…', 'Adjusting shadows and lighting…')];
-  const label = message ?? steps[Math.min(step, steps.length - 1)];
+export function Processing({ message, onCancel, onHome, imageUri }: { message?: string; onCancel?: () => void; onHome?: () => void; imageUri?: string }) {
   return <SafeAreaView style={{ flex: 1, backgroundColor: palette.bg }}><StatusBar style="dark" />
     <ScrollView contentContainerStyle={{ flexGrow: 1, paddingHorizontal: space.xl, paddingTop: space.xl, paddingBottom: space.xxl }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.md }}><Pressable onPress={onHome} disabled={!onHome} style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: palette.surface, alignItems: 'center', justifyContent: 'center' }}><Feather name="x" size={18} color={palette.ink} /></Pressable><T variant="headline">{l('Stüdyo Üretim Akışı', 'Studio Creation Flow')}</T><View style={{ backgroundColor: palette.fill, borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 6 }}><T variant="caption" color={palette.accent}>AI</T></View></View>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.lg }}><View style={{ backgroundColor: palette.surface, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 7, flexDirection: 'row', alignItems: 'center', gap: 6 }}><Feather name="chevron-down" size={14} color={palette.accent} /><T variant="caption">{l('Aşağı İndir', 'Minimize')}</T></View><View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: palette.success }} /><T variant="caption">{l('BULUT MOTORU AKTİF', 'CLOUD ENGINE ACTIVE')}</T></View></View>
-      <Card style={{ alignItems: 'center', padding: space.lg, marginBottom: space.lg }}>
-      <View style={{ width: '100%', aspectRatio: 1, maxHeight: 310, borderRadius: radius.md, backgroundColor: palette.fill, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
-        {imageUri ? <Image source={{ uri: imageUri }} style={{ width: '100%', height: '100%' }} resizeMode="cover" /> : <ActivityIndicator size="large" color={palette.accent} />}
-        <ScanLine />
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.lg }}>
+        <Pressable onPress={onHome} disabled={!onHome} accessibilityRole="button" accessibilityLabel={l('Ana sayfaya dön', 'Return home')} style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: palette.surface, alignItems: 'center', justifyContent: 'center' }}><Feather name="x" size={18} color={palette.ink} /></Pressable>
+        <T variant="headline">{l('Görsel hazırlanıyor', 'Preparing your image')}</T>
+        <View style={{ width: 38 }} />
       </View>
-      <T variant="title" center style={{ marginTop: space.lg }}>{label}</T>
-      <T variant="footnote" color={palette.inkMuted} center style={{ marginTop: space.xs }}>{l('Doğal gölgeler, doku derinliği ve ortam ışığı hesaplanıyor.', 'Calculating natural shadows, texture depth and ambient light.')}</T>
+
+      <Card style={{ alignItems: 'center', padding: space.lg, marginBottom: space.lg }}>
+        <View style={{ width: '100%', aspectRatio: 1, maxHeight: 310, borderRadius: radius.md, backgroundColor: palette.fill, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
+          {imageUri ? <Image source={{ uri: imageUri }} style={{ width: '100%', height: '100%' }} resizeMode="cover" /> : <ActivityIndicator size="large" color={palette.accent} />}
+          <ScanLine />
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: space.lg }}>
+          <ActivityIndicator size="small" color={palette.accent} />
+          <T variant="callout" color={palette.accent}>{message ?? l('İşleniyor…', 'Processing…')}</T>
+        </View>
       </Card>
 
-      <Card style={{ marginBottom: space.lg }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: space.md }}><T variant="callout">{l('Stüdyo Aşamaları', 'Studio Stages')}</T><T variant="caption" color={palette.accent}>{l(`Adım ${Math.min(step + 1, 4)} / 4`, `Step ${Math.min(step + 1, 4)} / 4`)}</T></View>
-        {steps.map((item, index) => <View key={item} style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm, opacity: index > step ? .45 : 1 }}><View style={{ width: 28, height: 28, borderRadius: radius.pill, backgroundColor: index <= step ? palette.accent : palette.fill, alignItems: 'center', justifyContent: 'center' }}>{index < step ? <Feather name="check" size={15} color="#FFF" /> : <T variant="caption" color={index === step ? '#FFF' : palette.inkMuted}>{index + 1}</T>}</View><T variant="footnote" color={index === step ? palette.ink : palette.inkMuted} style={{ flex: 1 }}>{item}</T>{index === step ? <ActivityIndicator size="small" color={palette.accent} /> : null}</View>)}
+      <Card style={{ flexDirection: 'row', gap: space.md, backgroundColor: palette.accentSoft, borderColor: 'transparent', marginBottom: space.lg }}>
+        <Feather name="bell" size={20} color={palette.accent} />
+        <T variant="footnote" color={palette.inkMuted} style={{ flex: 1 }}>{l(
+          'Görseliniz özenle hazırlanıyor. Yüksek kaliteli sonuçlar genellikle yaklaşık bir dakika sürebilir. Uygulamadan ayrılsanız bile işlem güvenli şekilde devam eder; tamamlandığında size bildireceğiz.',
+          'Your image is being carefully prepared. High-quality results can take about a minute. You may leave the app while processing continues securely; we’ll notify you when it’s ready.',
+        )}</T>
       </Card>
 
-      <Card style={{ flexDirection: 'row', gap: space.md, backgroundColor: palette.accentSoft, borderColor: 'transparent', marginBottom: space.lg }}><Feather name="bell" size={20} color={palette.accent} /><View style={{ flex: 1 }}><T variant="headline">{l('Uygulamayı kapatabilirsiniz', 'You can close the app')}</T><T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.xs }}>{l('İşlem sunucuda devam eder ve tamamlandığında Galeri’nizde görünür. Başarısız olursa kredi otomatik iade edilir.', 'Processing continues on the server and appears in Gallery when complete. Credits are automatically refunded if it fails.')}</T></View></Card>
-      {onHome && <Button title={l('Ana Sayfaya Dön (Arka Planda Sürsün)', 'Return Home (Keep Running)')} icon="home" onPress={onHome} />}
+      {onHome && <Button title={l('Ana Sayfaya Dön', 'Return Home')} icon="home" onPress={onHome} />}
       {onCancel && <Pressable onPress={onCancel} hitSlop={8} style={{ alignSelf: 'center', padding: space.md }}><T variant="footnote" color={palette.danger}>{l('İşlemi İptal Et ve Krediyi İade Et', 'Cancel Job & Refund Credit')}</T></Pressable>}
     </ScrollView>
   </SafeAreaView>;

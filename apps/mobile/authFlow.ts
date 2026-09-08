@@ -57,3 +57,13 @@ export function accountDisplayName(email: string | undefined | null, fallback: s
   const local = email.split('@')[0]?.trim();
   return local ? local : fallback;
 }
+
+/**
+ * `expo-file-system` indirme yanıtı başarılı mı? 401/403 genellikle signed URL
+ * süresinin dolduğunu gösterir; bu durumda sunucudan taze bir bağlantı alınıp
+ * indirme bir kez daha denenir. Görsel byte'ları hiçbir yeniden kodlamadan
+ * geçmez — indirilen dosya Fotoğraflar'a olduğu gibi kaydedilir.
+ */
+export function isSuccessfulDownload(status: number): boolean {
+  return Number.isFinite(status) && status >= 200 && status < 300;
+}
