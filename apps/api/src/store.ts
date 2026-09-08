@@ -33,6 +33,8 @@ export interface Store {
   saveJob(job: ImageJob): Promise<void>;
   getJob(jobId: string): Promise<ImageJob | undefined>;
   listJobsForUser(userId: string): Promise<ImageJob[]>;
+  /** Madde 6: cursor tabanlı sayfa (created_at desc). `beforeCreatedAt` verilirse yalnız ondan eski işler. */
+  listJobsPage(userId: string, limit: number, beforeCreatedAt?: string): Promise<ImageJob[]>;
   claimNextJob(workerId: string): Promise<ImageJob | undefined>;
   requestJobCancellation(jobId: string, userId: string): Promise<ImageJob | undefined>;
   refundJobCredit(jobId: string): Promise<boolean>;
@@ -264,6 +266,13 @@ export class MemoryStore implements Store {
     return [...this.jobs.values()]
       .filter((job) => job.userId === userId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  async listJobsPage(userId: string, limit: number, beforeCreatedAt?: string) {
+    return [...this.jobs.values()]
+      .filter((job) => job.userId === userId && (!beforeCreatedAt || job.createdAt < beforeCreatedAt))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, Math.max(0, limit));
   }
 
   async claimNextJob(_workerId: string) {
@@ -723,6 +732,26 @@ export class PostgresStore implements Store {
         processing_mode, quality_notice, error, created_at, updated_at
       from image_jobs where user_id = ${userId} order by created_at desc limit 100
     `;
+    return rows.map(mapJob);
+  }
+
+  async listJobsPage(userId: string, limit: number, beforeCreatedAt?: string) {
+    // image_jobs_user_created_idx (user_id, created_at desc) tarafından karşılanır.
+    const rows = beforeCreatedAt
+      ? await this.sql<JobRow[]>`
+          select id, user_id, object_key, reference_object_keys, bg_removed_object_key, result_object_key, final_url, scene_id, kind, status,
+            attempts, max_attempts, next_attempt_at, cancellation_requested, credit_cost, credit_refunded,
+            processing_mode, quality_notice, error, created_at, updated_at
+          from image_jobs where user_id = ${userId} and created_at < ${beforeCreatedAt}
+          order by created_at desc limit ${limit}
+        `
+      : await this.sql<JobRow[]>`
+          select id, user_id, object_key, reference_object_keys, bg_removed_object_key, result_object_key, final_url, scene_id, kind, status,
+            attempts, max_attempts, next_attempt_at, cancellation_requested, credit_cost, credit_refunded,
+            processing_mode, quality_notice, error, created_at, updated_at
+          from image_jobs where user_id = ${userId}
+          order by created_at desc limit ${limit}
+        `;
     return rows.map(mapJob);
   }
 

@@ -615,18 +615,34 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
 
   app.get("/api/images", requireAuth, async (request, response) => {
     const userId = (request as AuthenticatedRequest).userId;
-    const jobs = await store.listJobsForUser(userId);
-    const visibleJobs = (await Promise.all(jobs.map(async (job) => {
+    // Madde 6: cursor tabanlı sayfalama. Parametresiz istek (eski istemci) ilk sayfayı alır.
+    const query = z.object({
+      limit: z.coerce.number().int().min(1).max(60).default(24),
+      cursor: z.string().datetime({ offset: true }).optional()
+    }).parse(request.query);
+
+    const page = await store.listJobsPage(userId, query.limit + 1, query.cursor);
+    const hasMore = page.length > query.limit;
+    const jobs = hasMore ? page.slice(0, query.limit) : page;
+    const nextCursor = hasMore ? jobs[jobs.length - 1]?.createdAt ?? null : null;
+
+    // Madde 6: iş başına ownsObject (N+1) yerine kullanıcının nesnelerini tek sorguda çek.
+    const ownedObjects = new Set(await store.listObjectsForUser(userId));
+    const visibleJobs = jobs.filter((job) => {
       const outputKey = job.resultObjectKey ?? (job.kind === "remove_background" ? job.bgRemovedObjectKey : undefined);
-      return outputKey && !(await store.ownsObject(outputKey, userId)) ? undefined : job;
-    }))).filter((job): job is ImageJob => Boolean(job));
-    response.json({ jobs: await Promise.all(visibleJobs.map(async (job) => ({
-      id: job.id, kind: job.kind, status: job.status, scene_id: job.sceneId,
-      final_url: job.resultObjectKey ? await imageService.publicUrl(job.resultObjectKey) : job.kind === "remove_background" && job.bgRemovedObjectKey ? await imageService.publicUrl(job.bgRemovedObjectKey) : job.finalUrl,
-      result_object_key: job.resultObjectKey ?? (job.kind === "remove_background" ? job.bgRemovedObjectKey : undefined),
-      processing_mode: job.processingMode, quality_notice: job.qualityNotice, error: job.error, credit_cost: job.creditCost,
-      credit_refunded: job.creditRefunded, created_at: job.createdAt, updated_at: job.updatedAt
-    }))) });
+      return !outputKey || ownedObjects.has(outputKey);
+    });
+
+    response.json({
+      jobs: await Promise.all(visibleJobs.map(async (job) => ({
+        id: job.id, kind: job.kind, status: job.status, scene_id: job.sceneId,
+        final_url: job.resultObjectKey ? await imageService.publicUrl(job.resultObjectKey) : job.kind === "remove_background" && job.bgRemovedObjectKey ? await imageService.publicUrl(job.bgRemovedObjectKey) : job.finalUrl,
+        result_object_key: job.resultObjectKey ?? (job.kind === "remove_background" ? job.bgRemovedObjectKey : undefined),
+        processing_mode: job.processingMode, quality_notice: job.qualityNotice, error: job.error, credit_cost: job.creditCost,
+        credit_refunded: job.creditRefunded, created_at: job.createdAt, updated_at: job.updatedAt
+      }))),
+      next_cursor: nextCursor
+    });
   });
 
   app.post("/api/images/:jobId/cancel", requireAuth, async (request, response) => {

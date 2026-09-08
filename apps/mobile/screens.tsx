@@ -4,7 +4,7 @@ import * as Linking from 'expo-linking';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import type { Product, Purchase } from 'expo-iap';
-import { Component, useEffect, useRef, useState, type ComponentProps, type ComponentType, type ErrorInfo, type PropsWithChildren, type ReactNode } from 'react';
+import { Component, useCallback, useEffect, useRef, useState, type ComponentProps, type ComponentType, type ErrorInfo, type PropsWithChildren, type ReactNode } from 'react';
 import {
   ActivityIndicator, Alert, Animated, Easing, Image, KeyboardAvoidingView,
   Platform, Pressable, ScrollView, StyleSheet, Text, View,
@@ -460,27 +460,73 @@ export function AccountScreen({ token, email, credits, busy, hasPassword, provid
 
 export function GalleryScreen({ token, credits, onStudio, onTools, onAccount, onBuyCredits, onOpen }: { token: string; credits: number; onStudio: () => void; onTools: () => void; onAccount: () => void; onBuyCredits: () => void; onOpen: (job: GalleryJob) => void }) {
   const [jobs, setJobs] = useState<GalleryJob[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string>();
   const [filter, setFilter] = useState<'all' | 'created' | 'active'>('all');
+
+  // Madde 6: ilk istekte 24 kayıt; cursor ile sayfalama.
+  const fetchPage = useCallback((cursor?: string) => {
+    const params = new URLSearchParams({ limit: '24' });
+    if (cursor) params.set('cursor', cursor);
+    return requestJSON<{ jobs: GalleryJob[]; next_cursor: string | null }>(`/api/images?${params.toString()}`, {}, token);
+  }, [token]);
+
   useEffect(() => {
     let mounted = true;
-    const load = () => requestJSON<{ jobs: GalleryJob[] }>('/api/images', {}, token).then((data) => { if (mounted) { setJobs(data.jobs); setError(undefined); } }).catch((reason) => { if (mounted) setError(reason instanceof Error ? reason.message : l('Geçmiş alınamadı.', 'Could not load history.')); }).finally(() => { if (mounted) setLoading(false); });
-    void load();
-    const timer = setInterval(() => void load(), 5_000);
-    return () => { mounted = false; clearInterval(timer); };
-  }, [token]);
+    setLoading(true);
+    fetchPage()
+      .then((data) => { if (mounted) { setJobs(data.jobs); setNextCursor(data.next_cursor); setError(undefined); } })
+      .catch((reason) => { if (mounted) setError(reason instanceof Error ? reason.message : l('Geçmiş alınamadı.', 'Could not load history.')); })
+      .finally(() => { if (mounted) setLoading(false); });
+    return () => { mounted = false; };
+  }, [fetchPage]);
+
   const completed = jobs.filter((job) => job.status === 'completed' && job.final_url);
   const activeJobs = jobs.filter((job) => job.status === 'pending' || job.status === 'processing');
   const failedJobs = jobs.filter((job) => job.status === 'failed' || job.status === 'cancelled').slice(0, 3);
   const visibleCompleted = filter === 'active' ? [] : completed;
+
+  // Madde 6: yalnız işlenen bir iş varken ilk sayfayı kısa aralıkla tazele.
+  useEffect(() => {
+    if (activeJobs.length === 0) return;
+    const timer = setInterval(() => {
+      void fetchPage().then((data) => {
+        setJobs((prev) => {
+          const fresh = new Set(data.jobs.map((job) => job.id));
+          return [...data.jobs, ...prev.filter((job) => !fresh.has(job.id))];
+        });
+      }).catch(() => undefined);
+    }, 6_000);
+    return () => clearInterval(timer);
+  }, [activeJobs.length, fetchPage]);
+
+  async function loadMore() {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const data = await fetchPage(nextCursor);
+      setJobs((prev) => [...prev, ...data.jobs.filter((job) => !prev.some((existing) => existing.id === job.id))]);
+      setNextCursor(data.next_cursor);
+    } catch { /* sessiz — buton tekrar denenebilir */ } finally { setLoadingMore(false); }
+  }
   return <Shell><View style={s.flex}><TopBar credits={credits} onCredits={onBuyCredits} /><ScrollView contentContainerStyle={{ paddingHorizontal: space.xl, paddingTop: space.md, paddingBottom: 120 }}>
     <T variant="caption" color={palette.accent}>{l('ATÖLYE ARŞİVİ', 'ATELIER ARCHIVE')}</T>
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: space.xs }}><T variant="display" style={{ flex: 1 }}>{l('Galeri & Çekimlerim', 'Gallery & Creations')}</T><View style={{ backgroundColor: palette.fill, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 6 }}><T variant="caption">{completed.length} {l('Seç', 'Items')}</T></View></View>
     <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.sm, marginBottom: space.md }}>{l('Tamamlanan ve devam eden çalışmalarınız burada saklanır.', 'Your completed and active creations are kept here.')}</T>
     <View style={{ flexDirection: 'row', alignSelf: 'flex-start', backgroundColor: palette.fill, borderRadius: radius.pill, padding: 4, marginBottom: space.lg }}>{([{ id: 'all', tr: 'Tümü', en: 'All' }, { id: 'created', tr: 'Üretilen', en: 'Created' }, { id: 'active', tr: 'Devam Eden', en: 'In Progress' }] as const).map((item) => <Pressable key={item.id} onPress={() => setFilter(item.id)} style={{ paddingHorizontal: space.md, minHeight: 34, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: filter === item.id ? palette.accent : 'transparent' }}><T variant="caption" color={filter === item.id ? '#FFF' : palette.inkMuted}>{l(item.tr, item.en)}</T></Pressable>)}</View>
-    {loading && <ActivityIndicator color={palette.accent} />}
-    {error && <T variant="footnote" color={palette.danger}>{error}</T>}
+    {loading && jobs.length === 0 && (
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.md }}>
+        {[0, 1, 2, 3].map((i) => <View key={i} style={{ width: '47.5%', aspectRatio: 1.05, borderRadius: radius.md, backgroundColor: palette.fill }} />)}
+      </View>
+    )}
+    {error && !loading && (
+      <Card style={{ marginBottom: space.md, alignItems: 'center', gap: space.sm }}>
+        <T variant="footnote" color={palette.danger} center>{error}</T>
+        <Button title={l('Tekrar Dene', 'Try Again')} variant="secondary" onPress={() => { setLoading(true); void fetchPage().then((data) => { setJobs(data.jobs); setNextCursor(data.next_cursor); setError(undefined); }).catch((reason) => setError(reason instanceof Error ? reason.message : l('Geçmiş alınamadı.', 'Could not load history.'))).finally(() => setLoading(false)); }} />
+      </Card>
+    )}
     {filter !== 'created' && activeJobs.map((job) => <Card key={job.id} style={{ marginBottom: space.md, backgroundColor: palette.accentSoft }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}><View style={{ width: 48, height: 48, borderRadius: radius.pill, backgroundColor: palette.surface, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={palette.accent} /></View><View style={{ flex: 1 }}><T variant="caption" color={palette.accent}>{l('İŞLENİYOR', 'PROCESSING')}</T><T variant="headline" style={{ marginTop: 2 }}>{l('Stüdyo Sahnesi Oluşturuluyor', 'Creating Studio Scene')}</T><T variant="footnote" color={palette.inkMuted}>{l('Tamamlandığında bildirim gönderilecek.', 'You will be notified when it is ready.')}</T></View><T variant="caption" color={palette.accent}>AI</T></View></Card>)}
     {failedJobs.map((job) => <Card key={job.id} style={{ marginBottom: space.md }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}><View style={{ width: 48, height: 48, borderRadius: radius.pill, backgroundColor: palette.fill, alignItems: 'center', justifyContent: 'center' }}><Feather name={job.status === 'cancelled' ? 'x' : 'alert-circle'} size={20} color={palette.inkMuted} /></View><View style={{ flex: 1 }}><T variant="caption" color={palette.inkMuted}>{job.status === 'cancelled' ? l('İPTAL EDİLDİ', 'CANCELLED') : l('TAMAMLANAMADI', 'FAILED')}</T><T variant="footnote" color={palette.inkMuted}>{job.credit_refunded ? l('Kullanılan kredi otomatik iade edildi.', 'The used credit was automatically refunded.') : job.error ?? l('Bu işlem kredi kullanmadı.', 'This job did not use credit.')}</T></View></View></Card>)}
     {!loading && visibleCompleted.length === 0 && activeJobs.length === 0 && <EmptyState icon="image" title={l('İlk görselinizi oluşturun', 'Create your first image')} message={l('Profesyonel ürün görselleriniz burada görünecek.', 'Your professional product images will appear here.')} action={{ label: l('Stüdyoya Git', 'Go to Studio'), onPress: onStudio }} />}
@@ -498,6 +544,9 @@ export function GalleryScreen({ token, credits, onStudio, onTools, onAccount, on
       ))}
       {filter !== 'active' && <Pressable onPress={onStudio} style={{ width: '47.5%', aspectRatio: .78, borderRadius: radius.md, backgroundColor: palette.fill, borderWidth: 1, borderColor: palette.hairline, alignItems: 'center', justifyContent: 'center', gap: space.sm }}><View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: palette.accent, alignItems: 'center', justifyContent: 'center' }}><Feather name="camera" size={21} color="#FFF" /></View><T variant="callout">{l('Yeni Çekim', 'New Creation')}</T><T variant="caption" color={palette.inkMuted}>{l('Stüdyoyu Başlat', 'Open Studio')}</T></Pressable>}
     </View>
+    {filter !== 'active' && nextCursor && (
+      <Button title={loadingMore ? l('Yükleniyor…', 'Loading…') : l('Daha Fazla Yükle', 'Load More')} variant="secondary" loading={loadingMore} onPress={() => void loadMore()} style={{ marginTop: space.lg }} />
+    )}
   </ScrollView><BottomNav active="gallery" onStudio={onStudio} onTools={onTools} onGallery={() => undefined} onAccount={onAccount} credits={credits} /></View></Shell>;
 }
 
