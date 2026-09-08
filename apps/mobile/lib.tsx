@@ -90,6 +90,26 @@ export function qualityIssueMessage(issue: QualityIssue) {
 export const angleLabels: Record<AngleVariant, string> = { three_quarter_left: l('Sol 3/4 Açı', 'Left 3/4 Angle'), high_angle: l('Üstten Açı', 'High Angle'), close_up: l('Yakın Çekim', 'Close-up') };
 export const scanRoles = [l('Ön görünüş', 'Front view'), l('45° açı', '45° angle'), l('Logo / detay', 'Logo / detail')];
 export const categories: { id: ProductCategory; label: string }[] = [{ id: 'auto', label: l('Otomatik', 'Auto') }, { id: 'fashion', label: l('Moda', 'Fashion') }, { id: 'cosmetics', label: l('Kozmetik', 'Cosmetics') }, { id: 'food', label: l('Gıda', 'Food') }, { id: 'jewelry', label: l('Takı', 'Jewelry') }, { id: 'home', label: l('Ev & Yaşam', 'Home & Living') }, { id: 'vehicle', label: l('Araç', 'Vehicle') }, { id: 'other', label: l('Diğer', 'Other') }];
+/**
+ * Q06: alt-türden türetilen yerleştirme hedefi. Serbest sürüklemeli seçici gelene kadar
+ * geleneksel/güvenli varsayılanlar — backend bunu doğrular ve prompt'a taşır.
+ */
+export function placementTargetFor(mode: VisualizationMode, subtype: VisualizationSubtype) {
+  if (mode === 'jewelry') {
+    const anchorY = subtype === 'earring' ? 0.34 : subtype === 'necklace' ? 0.46 : subtype === 'ring' ? 0.62 : subtype === 'bracelet' ? 0.6 : 0.5;
+    const body_part = subtype === 'earring' ? 'ear' : subtype === 'necklace' ? 'neck' : subtype === 'bracelet' ? 'wrist' : subtype === 'ring' ? 'finger' : undefined;
+    return { region: { x: 0.32, y: Math.max(0, anchorY - 0.18), width: 0.36, height: 0.36 }, surface: 'body', anchor: { x: 0.5, y: anchorY }, ...(body_part ? { body_part } : {}) };
+  }
+  if (mode === 'home') {
+    const surface = subtype === 'wall_art' ? 'wall' : subtype === 'table' || subtype === 'decor' || subtype === 'lighting' ? 'table' : 'floor';
+    return { region: { x: 0.24, y: 0.36, width: 0.52, height: 0.5 }, surface };
+  }
+  if (mode === 'vehicle') {
+    return { region: { x: 0.18, y: 0.4, width: 0.64, height: 0.5 }, surface: 'ground' };
+  }
+  return { region: { x: 0.28, y: 0.24, width: 0.44, height: 0.6 }, surface: 'body' };
+}
+
 export const visualizationOptions: VisualizationOption[] = [
   { id: 'clothing', icon: 'user', title: l('Kıyafet Deneme', 'Clothing Try-On'), description: l('Kıyafeti kendi fotoğrafınızda AI ile önizleyin (beta) — beden/ölçü garantisi değildir.', 'AI preview of a garment on your own photo (beta) — not a size or fit guarantee.'), itemLabel: l('Kıyafet fotoğrafı', 'Garment photo'), contextLabel: l('Kendi fotoğrafınız', 'Your photo'), contextHint: l('Tek kişi, doğal poz ve tercihen 2:3 tam boy/üç çeyrek fotoğraf kullanın; kollar ve giyilecek bölge kapanmasın. Kıyafeti temiz fonda, önü net ve askısız çekin.', 'Use one person in a natural 2:3 full-body or three-quarter photo; keep arms and the target area visible. Photograph the garment front-on, without a hanger, against a clean background.'), subtypes: [{ id: 'top', label: l('Üst', 'Top') }, { id: 'bottom', label: l('Alt', 'Bottom') }, { id: 'dress', label: l('Elbise', 'Dress') }, { id: 'outerwear', label: l('Dış giyim', 'Outerwear') }] },
   { id: 'jewelry', icon: 'circle', title: l('Takı Deneme', 'Jewelry Try-On'), description: l('Takıyı doğru ölçü ve bölgede üzerinizde görün.', 'Preview jewelry on the correct body area.'), itemLabel: l('Takı fotoğrafı', 'Jewelry photo'), contextLabel: l('Takılacak bölge', 'Target body area'), contextHint: l('Kulak, boyun, bilek veya el yakın ve net görünsün.', 'Show the ear, neck, wrist, or hand clearly and close-up.'), subtypes: [{ id: 'earring', label: l('Küpe', 'Earring') }, { id: 'necklace', label: l('Kolye', 'Necklace') }, { id: 'bracelet', label: l('Bileklik', 'Bracelet') }, { id: 'ring', label: l('Yüzük', 'Ring') }] },

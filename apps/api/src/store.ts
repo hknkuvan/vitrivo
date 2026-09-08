@@ -429,6 +429,9 @@ type JobRow = {
   processing_mode: string | null;
   quality_notice: string | null;
   error: string | null;
+  route: string | null;
+  route_version: string | null;
+  placement_target: ImageJob["placementTarget"] | null;
   created_at: Date | string;
   updated_at: Date | string;
 };
@@ -646,12 +649,14 @@ export class PostgresStore implements Store {
       insert into image_jobs (
         id, user_id, object_key, reference_object_keys, bg_removed_object_key, result_object_key, final_url, scene_id, kind, status,
         attempts, max_attempts, next_attempt_at, cancellation_requested, credit_cost, credit_refunded,
-        processing_mode, quality_notice, error, created_at, updated_at
+        processing_mode, quality_notice, error, route, route_version, placement_target, created_at, updated_at
       ) values (
         ${job.id}, ${job.userId}, ${job.objectKey}, ${sql.json(job.referenceObjectKeys ?? [])}, ${job.bgRemovedObjectKey ?? null},
         ${job.resultObjectKey ?? null}, ${job.finalUrl ?? null}, ${job.sceneId ?? null}, ${job.kind}, ${job.status},
         ${job.attempts}, ${job.maxAttempts}, ${job.nextAttemptAt ?? null}, ${job.cancellationRequested}, ${job.creditCost}, ${job.creditRefunded},
-        ${job.processingMode ?? null}, ${job.qualityNotice ?? null}, ${job.error ?? null}, ${job.createdAt}, ${job.updatedAt}
+        ${job.processingMode ?? null}, ${job.qualityNotice ?? null}, ${job.error ?? null},
+        ${job.route ?? null}, ${job.routeVersion ?? null}, ${job.placementTarget ? sql.json(job.placementTarget) : null},
+        ${job.createdAt}, ${job.updatedAt}
       )
       on conflict (id) do update set
         bg_removed_object_key = excluded.bg_removed_object_key,
@@ -670,6 +675,9 @@ export class PostgresStore implements Store {
         processing_mode = excluded.processing_mode,
         quality_notice = excluded.quality_notice,
         error = excluded.error,
+        route = excluded.route,
+        route_version = excluded.route_version,
+        placement_target = excluded.placement_target,
         updated_at = excluded.updated_at
     `;
   }
@@ -719,7 +727,7 @@ export class PostgresStore implements Store {
     const rows = await this.sql<JobRow[]>`
       select id, user_id, object_key, reference_object_keys, bg_removed_object_key, result_object_key, final_url, scene_id, kind, status,
         attempts, max_attempts, next_attempt_at, cancellation_requested, credit_cost, credit_refunded,
-        processing_mode, quality_notice, error, created_at, updated_at
+        processing_mode, quality_notice, error, route, route_version, placement_target, created_at, updated_at
       from image_jobs where id = ${jobId} limit 1
     `;
     return rows[0] ? mapJob(rows[0]) : undefined;
@@ -729,7 +737,7 @@ export class PostgresStore implements Store {
     const rows = await this.sql<JobRow[]>`
       select id, user_id, object_key, reference_object_keys, bg_removed_object_key, result_object_key, final_url, scene_id, kind, status,
         attempts, max_attempts, next_attempt_at, cancellation_requested, credit_cost, credit_refunded,
-        processing_mode, quality_notice, error, created_at, updated_at
+        processing_mode, quality_notice, error, route, route_version, placement_target, created_at, updated_at
       from image_jobs where user_id = ${userId} order by created_at desc limit 100
     `;
     return rows.map(mapJob);
@@ -741,14 +749,14 @@ export class PostgresStore implements Store {
       ? await this.sql<JobRow[]>`
           select id, user_id, object_key, reference_object_keys, bg_removed_object_key, result_object_key, final_url, scene_id, kind, status,
             attempts, max_attempts, next_attempt_at, cancellation_requested, credit_cost, credit_refunded,
-            processing_mode, quality_notice, error, created_at, updated_at
+            processing_mode, quality_notice, error, route, route_version, placement_target, created_at, updated_at
           from image_jobs where user_id = ${userId} and created_at < ${beforeCreatedAt}
           order by created_at desc limit ${limit}
         `
       : await this.sql<JobRow[]>`
           select id, user_id, object_key, reference_object_keys, bg_removed_object_key, result_object_key, final_url, scene_id, kind, status,
             attempts, max_attempts, next_attempt_at, cancellation_requested, credit_cost, credit_refunded,
-            processing_mode, quality_notice, error, created_at, updated_at
+            processing_mode, quality_notice, error, route, route_version, placement_target, created_at, updated_at
           from image_jobs where user_id = ${userId}
           order by created_at desc limit ${limit}
         `;
@@ -771,7 +779,7 @@ export class PostgresStore implements Store {
       returning j.id, j.user_id, j.object_key, j.reference_object_keys, j.bg_removed_object_key, j.result_object_key, j.final_url,
         j.scene_id, j.kind, j.status, j.attempts, j.max_attempts, j.next_attempt_at,
         j.cancellation_requested, j.credit_cost, j.credit_refunded, j.processing_mode,
-        j.quality_notice, j.error, j.created_at, j.updated_at
+        j.quality_notice, j.error, j.route, j.route_version, j.placement_target, j.created_at, j.updated_at
     `;
     return rows[0] ? mapJob(rows[0]) : undefined;
   }
@@ -784,7 +792,7 @@ export class PostgresStore implements Store {
       where id = ${jobId} and user_id = ${userId}
       returning id, user_id, object_key, reference_object_keys, bg_removed_object_key, result_object_key, final_url,
         scene_id, kind, status, attempts, max_attempts, next_attempt_at, cancellation_requested,
-        credit_cost, credit_refunded, processing_mode, quality_notice, error, created_at, updated_at
+        credit_cost, credit_refunded, processing_mode, quality_notice, error, route, route_version, placement_target, created_at, updated_at
     `;
     return rows[0] ? mapJob(rows[0]) : undefined;
   }
@@ -934,6 +942,9 @@ function mapJob(row: JobRow): ImageJob {
     processingMode: row.processing_mode ?? undefined,
     qualityNotice: row.quality_notice ?? undefined,
     error: row.error ?? undefined,
+    route: row.route ?? undefined,
+    routeVersion: row.route_version ?? undefined,
+    placementTarget: row.placement_target ?? undefined,
     createdAt: new Date(row.created_at).toISOString(),
     updatedAt: new Date(row.updated_at).toISOString()
   };

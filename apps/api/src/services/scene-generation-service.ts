@@ -1,6 +1,6 @@
 import sharp from "sharp";
 import type { AppConfig } from "../config.js";
-import type { AngleVariant, SceneId, VisualizationMode, VisualizationSubtype } from "../domain.js";
+import type { AngleVariant, PlacementTarget, SceneId, VisualizationMode, VisualizationSubtype } from "../domain.js";
 import { GPT_IMAGE_2_ESTIMATED_USD } from "./pricing.js";
 
 export type CompositionMode = "hybrid" | "openai" | "local";
@@ -388,22 +388,25 @@ export class SceneGenerationService {
    * V26/V31: "Gerçek hayatta gör" dağıtıcısı. Bütün modlar gpt-image-2 Images Edit —
    * kıyafet için beta hattı, takı/ev/araç için yerleştirme önizlemesi. Sessiz fallback yok.
    */
-  async visualize(itemImage: Buffer, contextImage: Buffer, mode: VisualizationMode, subtype: VisualizationSubtype, identityFeedback: string[] = []) {
+  async visualize(itemImage: Buffer, contextImage: Buffer, mode: VisualizationMode, subtype: VisualizationSubtype, identityFeedback: string[] = [], target?: PlacementTarget) {
     // Keep the context first: the image edit model treats it as the canvas to retain.
     const context = await this.prepareReference(contextImage);
     const item = await this.prepareReference(itemImage);
 
+    // Q06: doğrulanmış ankraj/bölge/zemin/ölçü prompt'a taşınır.
+    const targetInstruction = target ? placementTargetInstruction(mode, subtype, target) : "";
+
     if (mode === "clothing") {
-      return this.clothingTryOn(context, item, subtype as ClothingSubtype, identityFeedback);
+      return this.clothingTryOn(context, item, subtype as ClothingSubtype, identityFeedback, targetInstruction);
     }
-    return this.placementPreview(context, item, mode, subtype, identityFeedback);
+    return this.placementPreview(context, item, mode, subtype, identityFeedback, targetInstruction);
   }
 
   /**
    * V27: kıyafet deneme — gpt-image-2 Images Edit API. Birinci girdi kişi, ikinci girdi tam
    * kıyafet referansı. `medium` kalite + beta etiketi. OpenAI yoksa iş başlamadan 503 döner.
    */
-  async clothingTryOn(personImage: Buffer, garmentImage: Buffer, subtype: ClothingSubtype, identityFeedback: string[] = []) {
+  async clothingTryOn(personImage: Buffer, garmentImage: Buffer, subtype: ClothingSubtype, identityFeedback: string[] = [], targetInstruction = "") {
     if (!this.config.OPENAI_API_KEY) {
       throw new SceneGenerationError(
         "Kıyafet deneme (beta) için OpenAI (gpt-image-2) yapılandırılmamış.",
@@ -414,6 +417,7 @@ export class SceneGenerationService {
     const prompt = [
       visualizationPrompts.clothing,
       clothingRegionPrompts[subtype],
+      targetInstruction,
       contextCanvasInstruction,
       identityFeedback.length ? `Correct the previous candidate's specific defects: ${identityFeedback.join("; ")}. Rebuild from the original references, preserving all unaffected details.` : "",
       "Preserve the person's face, hair, skin tone, body shape, pose, hands, and the entire background exactly. Do not slim, retouch, or restyle the person.",
@@ -444,7 +448,7 @@ export class SceneGenerationService {
    * V26/V31: takı / ev / araç yerleştirme önizlemesi — gpt-image-2 Images Edit. Birinci girdi
    * yerleştirme sahnesi (korunacak taban), ikinci girdi ürün referansı. OpenAI yoksa 503 döner.
    */
-  async placementPreview(contextImage: Buffer, itemImage: Buffer, mode: Exclude<VisualizationMode, "clothing">, subtype: VisualizationSubtype, identityFeedback: string[] = []) {
+  async placementPreview(contextImage: Buffer, itemImage: Buffer, mode: Exclude<VisualizationMode, "clothing">, subtype: VisualizationSubtype, identityFeedback: string[] = [], targetInstruction = "") {
     if (!this.config.OPENAI_API_KEY) {
       throw new SceneGenerationError(
         `${mode} yerleştirme önizlemesi için OpenAI (gpt-image-2) yapılandırılmamış.`,
@@ -456,6 +460,7 @@ export class SceneGenerationService {
       visualizationPrompts[mode],
       contextCanvasInstruction,
       placementRegionPrompts[subtype as keyof typeof placementRegionPrompts],
+      targetInstruction,
       identityFeedback.length ? `Correct the previous candidate's specific defects: ${identityFeedback.join("; ")}. Rebuild from the original references, preserving all unaffected details.` : "",
       `The selected category is ${subtype.replaceAll("_", " ")}; obey that placement region precisely.`,
       "Return one photorealistic finished photograph based on the first image, not a collage or comparison. The second image is reference material only and must not appear as a separate panel.",
@@ -560,4 +565,35 @@ export class SceneGenerationService {
 async function extractProviderMessage(response: Response) {
   const payload = await response.json().catch(() => undefined) as { error?: { message?: string } } | undefined;
   return payload?.error?.message?.slice(0, 240) ?? "";
+}
+
+/**
+ * Q06: doğrulanmış hedef metadata'sını (ankraj/bölge/zemin/ölçü) modele verilecek kesin
+ * yönergeye çevirir. Üretken düzenleme yalnız fiziksel entegrasyon içindir ve hedef
+ * bölgeyle sınırlıdır; ankraj dışında kişi/oda/sahne değişmez.
+ */
+export function placementTargetInstruction(mode: VisualizationMode, subtype: VisualizationSubtype, target: PlacementTarget): string {
+  const pct = (v: number) => `${Math.round(v * 100)}%`;
+  const region = target.region;
+  const regionText = `the marked region spanning x ${pct(region.x)}–${pct(region.x + region.width)}, y ${pct(region.y)}–${pct(region.y + region.height)} of the frame`;
+  const measure = target.realMeasureMm
+    ? `The item's real size is approximately ${Math.round(target.realMeasureMm)} mm; render it at a realistic scale for that measurement.`
+    : "No real measurement was given: use a conservative, physically plausible scale and do NOT imply an exact fit or size.";
+  const editScope = "Edit ONLY inside/around that region for physical integration (contact, occlusion, shadow, reflection). Everything outside it — the person, room, background, existing objects, framing and camera — must stay pixel-identical to the source canvas.";
+
+  if (mode === "jewelry") {
+    const anchor = target.anchor ? ` at the marked point (x ${pct(target.anchor.x)}, y ${pct(target.anchor.y)})` : "";
+    const part = target.bodyPart ? ` on the ${target.bodyPart}` : "";
+    return `Place the jewelry precisely${anchor}${part}, inside ${regionText}. Keep the body part's anatomy, the piece's part count, stones, settings and metal exactly as in the reference. ${measure} ${editScope}`;
+  }
+  if (mode === "home") {
+    const surface = target.surface ?? "floor";
+    return `Place the item on the ${surface} within ${regionText}, flush with that plane. No floating, no clipping through the wall/floor/ceiling or other furniture, no overlap with existing objects. ${measure} ${editScope}`;
+  }
+  if (mode === "vehicle") {
+    const surface = target.surface ?? "ground";
+    return `Park the vehicle on the drivable ${surface} within ${regionText}. Preserve exactly the vehicle side and orientation visible in the reference — do NOT invent an unseen side, redesign bodywork, wheels, lights or badges. All tyres rest on the ground with a real contact shadow. ${editScope}`;
+  }
+  // clothing
+  return `Fit the garment within ${regionText} on the person. ${editScope}`;
 }

@@ -20,7 +20,7 @@ import * as Notifications from 'expo-notifications';
 import {
   API_URL, API_HOST, TOKEN_KEY, ACTIVE_JOB_KEY, AI_CONSENT_KEY, ONBOARDING_KEY, PUSH_TOKEN_KEY, GOOGLE_SIGN_IN_ENABLED, SCREEN_DEPTH,
   qualityIssueMessage, angleLabels, scanRoles, categories, visualizationOptions, CREDIT_PRODUCT_IDS, CREDIT_AMOUNTS, scenes,
-  requestJSON, requestSocialCredential, registerForPushNotifications, unregisterPushNotifications,
+  requestJSON, requestSocialCredential, registerForPushNotifications, unregisterPushNotifications, placementTargetFor,
 } from './lib';
 import {
   LaunchScreen, ScreenTransition, StaggerItem, RevealImage, OnboardingScreen, ErrorBoundary,
@@ -412,8 +412,13 @@ function VitrivoApp() {
       setImage(visualizationContext);
       const request = await requestJSON<{ job_id: string; balance: number }>('/api/images/visualize', {
         method: 'POST',
-        // Q02: hedef-bölge seçici ayrı iş (Q06); şimdilik dil gönderilir, backend güvenli varsayılan hedefi uygular.
-        body: JSON.stringify({ mode: visualizationMode, subtype: visualizationSubtype, item_object_key: itemKey, context_object_key: contextKey, language: appLanguage }),
+        // Q06: alt-türden türetilen yerleştirme hedefi (ankraj/zemin). Serbest sürüklemeli seçici ayrı iş;
+        // clothing için hedef gönderilmez (backend güvenli varsayılanı uygular, bkz. Q05).
+        body: JSON.stringify({
+          mode: visualizationMode, subtype: visualizationSubtype,
+          item_object_key: itemKey, context_object_key: contextKey, language: appLanguage,
+          ...(visualizationMode === 'clothing' ? {} : { target: placementTargetFor(visualizationMode, visualizationSubtype) }),
+        }),
       }, token);
       setCredits(request.balance);
       await saveActiveJob({ stage: 'visualize', jobId: request.job_id, visualizationMode, visualizationSubtype });

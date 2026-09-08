@@ -11,7 +11,8 @@ export const DATABASE_MIGRATIONS = [
   "202609010006_allow_angle_variant_jobs.sql",
   "202609040007_multi_reference_jobs.sql",
   "202609060008_ai_budget_ledger.sql",
-  "202609080009_push_notifications.sql"
+  "202609080009_push_notifications.sql",
+  "202609080010_placement_and_route_metadata.sql"
 ] as const;
 
 function resolveMigrationsDirectory() {

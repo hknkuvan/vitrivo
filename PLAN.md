@@ -271,9 +271,25 @@ Kaynaklar: [BFL fiyatlandırma](https://bfl.ai/pricing?category=flux.2), [BFL AP
 
 ## Done
 
+### 2026-09-08 — Q06: Takı / Ev & Yaşam / Araç ankraj-ölçek-zemin kontrolü (Claude)
+
+- **commit `<pending>`** (API + DB + mobil). **MIGRATION: `202609080010_placement_and_route_metadata.sql`** — `image_jobs`'a `route`, `route_version`, `placement_target jsonb` (hepsi nullable). Üç alt mod aynı commit, testler ayrı gruplar. Railway/EAS yok.
+- **`domain.ts`**: `PlacementTarget.realMeasureMm?` (isteğe bağlı gerçek ölçü). `ImageJob.placementTarget?`.
+- **`store.ts`**: PostgresStore `saveJob` insert+update + tüm SELECT/returning listeleri + `JobRow`/`mapJob` artık `route`/`route_version`/`placement_target`'ı okuyup yazıyor (V26'dan beri `route` yalnız MemoryStore'da kalıyordu — düzeltildi).
+- **`/api/images/visualize`**: `target` şemasına `real_measure_mm` eklendi; Q02 kapısından dönen **doğrulanmış** hedef işe (`placementTarget`) yazılır.
+- **`SceneGenerationService.placementTargetInstruction`** (yeni, export): doğrulanmış ankraj/bölge/zemin/ölçüyü kesin prompt yönergesine çevirir — `visualize` → `placementPreview`/`clothingTryOn` prompt'una eklenir:
+  - takı: işaretli nokta + organ + parça/taş/metal koruması; ölçü yoksa "temkinli ölçek, kesin sığma iddiası yok", ölçü varsa "≈N mm gerçekçi ölçek".
+  - ev: zemin/duvar/masa düzlemine bitişik, yüzer/kesişen/çakışan yerleşim yasak.
+  - araç: sürülebilir zeminde, kaynakta görünen yön/gövde/jant/far/plaka korunur (yeni taraf uydurulmaz), lastikler zeminde.
+  - hepsi: "ankraj bölgesi dışında kişi/oda/sahne piksel-aynı kalır" (üretken düzenleme hedef bölgeyle sınırlı).
+- Post-üretim değerlendirme zaten mod-spesifik (`visualizationComparisonInstructions`: takı parça/taş/metal, ev geometri/düzlem, araç gövde/jant/far) + bağımsız canvas kontrolü + tek retry → iade (mevcut).
+- **Mobil**: `placementTargetFor(mode, subtype)` — alt-türden türetilen geleneksel hedef (ankraj/zemin) gönderilir; clothing hedef göndermez (Q05 güvenli varsayılan). Serbest sürüklemeli seçici ayrı iş.
+- Testler: `tests/placement-modes.test.ts` (10 — birim + takı/ev/araç grupları + negatif + kalıcılık). 214 API testi yeşil, tsc+build temiz, mobil tsc + expo-doctor 18/18.
+- **HAKAN'IN YAPACAĞI:** Railway Postgres'te migration çalıştır (`npm run db:migrate` veya deploy hook) — Q07 de bunun üstüne kuruluyor.
+
 ### 2026-09-08 — Q05: Kıyafet Deneme bölgesel + dürüst Beta (Claude)
 
-- **commit `<pending>`** (API + mobil). AI prompt zaten bölgesel (üst/alt/elbise/dış giyim + kişi koruma); migration YOK; Railway/EAS yok.
+- **commit `979ea15`** (API + mobil). AI prompt zaten bölgesel (üst/alt/elbise/dış giyim + kişi koruma); migration YOK; Railway/EAS yok.
 - **`CLOTHING_TRYON_MODE`** config (`beta` varsayılan | `on` | `off`). `off` → visualize clothing `503 CLOTHING_TRYON_DISABLED` (kredi düşmez). `/health.virtual_try_on` moda göre `...clothing-tryon-beta` / `...clothing-tryon` / `unavailable`. → "gerçek set eşiğini geçene kadar Beta" feature-flag'i.
 - **`ProductIdentityService.assessTryOnInput`** (ucuz gpt-4.1-mini vision, ücretli görsel çağrısı DEĞİL): person_count / garment_matches_subtype / full_body_visible / target_area_visible. Vision yoksa `available:false` → kapı uygulanmaz (geçiş serbest, sonuç yine Beta).
 - **`ImageService.assertClothingTryOnReady`** → `/api/images/visualize` (clothing) Q02 kapısından SONRA, kredi düşümünden ÖNCE: `TRYON_MULTIPLE_PEOPLE` / `TRYON_NO_PERSON` / `TRYON_WRONG_GARMENT_TYPE` / `TRYON_BODY_NOT_FULLY_VISIBLE` / `TRYON_TARGET_AREA_HIDDEN` (TR/EN). Reddedilen girdide iş/kredi/ücretli çağrı yok.

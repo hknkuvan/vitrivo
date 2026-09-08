@@ -59,7 +59,9 @@ const placementTargetSchema = z.object({
   }),
   surface: z.enum(placementSurfaces).optional(),
   anchor: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).optional(),
-  body_part: z.enum(bodyParts).optional()
+  body_part: z.enum(bodyParts).optional(),
+  // Q06: isteğe bağlı gerçek ölçü (mm). Yoksa "yaklaşık ölçek" — kesin sığma iddiası yok.
+  real_measure_mm: z.number().positive().max(100000).optional()
 }).optional();
 const visualizationBase = { item_object_key: z.string().min(1), context_object_key: z.string().min(1), target: placementTargetSchema, language: z.enum(["tr", "en"]).default("tr") };
 const visualizationSchema = z.discriminatedUnion("mode", [
@@ -578,10 +580,12 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     // Q02: ücretli çağrıdan ÖNCE moda göre giriş kalite kapısı + hedef-bölge sözleşmesi.
     // Reddedilirse iş oluşturulmaz, kredi hareket etmez.
     const target: PlacementTarget | undefined = input.target
-      ? { region: input.target.region, surface: input.target.surface, anchor: input.target.anchor, bodyPart: input.target.body_part }
+      ? { region: input.target.region, surface: input.target.surface, anchor: input.target.anchor, bodyPart: input.target.body_part, realMeasureMm: input.target.real_measure_mm }
       : undefined;
+    let validatedTarget: PlacementTarget | undefined;
     try {
-      await imageService.assertVisualizationInputReady(input.item_object_key, input.mode, input.subtype, target, input.language);
+      const gate = await imageService.assertVisualizationInputReady(input.item_object_key, input.mode, input.subtype, target, input.language);
+      validatedTarget = gate.target;
       // Q05: Kıyafet Deneme'de çoklu kişi / kişi yok / yanlış giysi tipi / eksik beden
       // ücretli çağrıdan önce reddedilir (context=kişi, item=kıyafet).
       if (input.mode === "clothing") {
@@ -609,6 +613,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
       creditCost,
       creditRefunded: false,
       processingMode: `visualize:${input.mode}:${input.subtype}`,
+      placementTarget: validatedTarget,
       createdAt: now,
       updatedAt: now
     }))) return response.status(402).json({ error: `Bu işlem için en az ${creditCost} kredi gerekiyor.`, code: "INSUFFICIENT_CREDITS" });

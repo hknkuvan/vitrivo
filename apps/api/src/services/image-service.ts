@@ -574,7 +574,7 @@ export class ImageService {
    * takı/ev/araç → yerleştirme önizlemesi). Sonuç yayımlanmadan önce ürün kimliği referansla
    * karşılaştırılır; kritik sapmada en fazla bir kontrollü retry, sonra IdentityValidationError → job-worker krediyi iade eder.
    */
-  async visualize(itemObjectKey: string, contextObjectKey: string, mode: VisualizationMode, subtype: VisualizationSubtype, userId = "anonymous", jobId?: string) {
+  async visualize(itemObjectKey: string, contextObjectKey: string, mode: VisualizationMode, subtype: VisualizationSubtype, userId = "anonymous", jobId?: string, target?: PlacementTarget) {
     // Fetch sequentially so two full-size R2 responses never peak in memory together.
     const item = await this.storage.get(itemObjectKey);
     const context = await this.storage.get(contextObjectKey);
@@ -586,7 +586,7 @@ export class ImageService {
         throw new BudgetExceededError(`Günlük yapay zekâ bütçesi doldu (${route.provider}/${route.model} rezerve edilemedi).`);
       }
       try {
-        const buffer = await this.sceneGeneration.visualize(item, context, mode, subtype, identityFeedback);
+        const buffer = await this.sceneGeneration.visualize(item, context, mode, subtype, identityFeedback, target);
         if (reservation.reservationId) await this.budget.settle(reservation.reservationId, estimateRouteCostUsd(route, 2));
         return buffer;
       } catch (error) {

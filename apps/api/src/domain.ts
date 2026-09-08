@@ -45,6 +45,8 @@ export type PlacementTarget = {
   surface?: PlacementSurface;
   anchor?: { x: number; y: number };
   bodyPart?: BodyPart;
+  /** Q06: isteğe bağlı gerçek ölçü (mm). Yoksa "yaklaşık ölçek" — kesin sığma iddiası yapılmaz. */
+  realMeasureMm?: number;
 };
 
 /** Q02: modun alttürüne göre beklenen organ; istemci göndermezse güvenli varsayılan, yanlış gönderirse ret. */
@@ -108,6 +110,8 @@ export type ImageJob = {
   /** V26: bu işi üreten mod bazlı router rota anahtarı ve tablo sürümü (gözlemlenebilirlik). */
   route?: string;
   routeVersion?: string;
+  /** Q06: ücretli üretimden önce doğrulanmış yerleştirme hedefi (ankraj/ölçek/zemin). */
+  placementTarget?: PlacementTarget;
   qualityNotice?: string;
   freeCorrectionSuggested?: boolean;
   error?: string;

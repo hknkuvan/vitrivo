@@ -196,7 +196,7 @@ export class ImageJobWorker {
       if (visualization) {
         const contextObjectKey = job.referenceObjectKeys?.[0];
         if (!contextObjectKey) throw new Error("Yerleştirme fotoğrafı bulunamadı.");
-        const result = await this.images.visualize(job.objectKey, contextObjectKey, visualization.mode, visualization.subtype, job.userId, job.id);
+        const result = await this.images.visualize(job.objectKey, contextObjectKey, visualization.mode, visualization.subtype, job.userId, job.id, job.placementTarget);
         if ((await this.store.getJob(job.id))?.cancellationRequested) {
           await this.images.delete(result.objectKey);
           return void await this.cancel(job);
