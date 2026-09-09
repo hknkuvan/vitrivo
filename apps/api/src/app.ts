@@ -11,6 +11,7 @@ import type { AppConfig } from "./config.js";
 import { readConfig } from "./config.js";
 import { angleVariants, bodyParts, packStageKeys, placementSurfaces, sceneIds, type ImageJob, type PlacementTarget } from "./domain.js";
 import { InputGateError } from "./services/input-gate-service.js";
+import { allModeGates, modeGate } from "./mode-gate.js";
 import { ImageJobWorker } from "./job-worker.js";
 import { rateLimit } from "./rate-limit.js";
 import { CopyService } from "./services/copy-service.js";
@@ -178,6 +179,8 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
       ? "unavailable"
       : config.CLOTHING_TRYON_MODE === "on" ? "gpt-image-2:clothing-tryon" : "gpt-image-2:clothing-tryon-beta",
     route_table: ROUTE_TABLE_VERSION,
+    // Q08: mod bazlı yayın kapıları (kör QA eşiğini geçmeyen mod beta/off).
+    mode_gates: allModeGates(config),
     copy_generation: config.OPENAI_API_KEY ? "openai" : "local-template",
     database: config.DATABASE_URL ? "supabase-postgres" : "memory",
     storage: imageService.storageMode()
@@ -523,6 +526,10 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     if (input.mode === "perspective" && imageService.compositionMode() === "local") {
       return response.status(503).json({ error: "AI açı kurtarma için görsel sağlayıcısı yapılandırılmamış.", code: "IMAGE_PROVIDER_NOT_CONFIGURED" });
     }
+    // Q08: Profesyonel Yeniden Çekim yayın kapısı.
+    if (input.mode === "perspective" && modeGate(config, "professional") === "off") {
+      return response.status(503).json({ error: "Profesyonel Yeniden Çekim şu anda kapalı.", code: "PROFESSIONAL_DISABLED" });
+    }
     if (await dailyLimitReached(store, userId, config.AI_JOB_LIMIT_PER_DAY)) return response.status(429).json({ error: "Günlük yapay zekâ işlem sınırına ulaştınız.", code: "DAILY_AI_LIMIT" });
     if (await globalDailyLimitReached(store, config.AI_GLOBAL_JOB_LIMIT_PER_DAY)) return response.status(503).json({ error: "Sistem geneli günlük AI kapasitesine ulaşıldı, lütfen daha sonra tekrar deneyin.", code: "AI_CAPACITY_REACHED" });
     if ((await store.creditBalance(userId)) < creditCost) return response.status(402).json({ error: `Bu işlem için en az ${creditCost} kredi gerekiyor.`, code: "INSUFFICIENT_CREDITS" });
@@ -573,9 +580,10 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     const userId = (request as AuthenticatedRequest).userId;
     const creditCost = 3;
     if (!config.OPENAI_API_KEY) return response.status(503).json({ error: "Gerçek hayatta gör modu için görsel sağlayıcısı yapılandırılmamış.", code: "VISUALIZATION_PROVIDER_NOT_CONFIGURED" });
-    // Q05: Kıyafet Deneme yayın kapısı — kör QA eşiği geçilene kadar kapalı tutulabilir.
-    if (input.mode === "clothing" && config.CLOTHING_TRYON_MODE === "off") {
-      return response.status(503).json({ error: "Kıyafet Deneme şu anda kapalı.", code: "CLOTHING_TRYON_DISABLED" });
+    // Q08: mod bazlı yayın kapısı — kör QA eşiği geçilene kadar "off" tutulabilir.
+    if (modeGate(config, input.mode) === "off") {
+      const code = input.mode === "clothing" ? "CLOTHING_TRYON_DISABLED" : `${input.mode.toUpperCase()}_DISABLED`;
+      return response.status(503).json({ error: `${input.mode} modu şu anda kapalı.`, code });
     }
     if (await dailyLimitReached(store, userId, config.AI_JOB_LIMIT_PER_DAY)) return response.status(429).json({ error: "Günlük yapay zekâ işlem sınırına ulaştınız.", code: "DAILY_AI_LIMIT" });
     if (await globalDailyLimitReached(store, config.AI_GLOBAL_JOB_LIMIT_PER_DAY)) return response.status(503).json({ error: "Sistem geneli günlük AI kapasitesine ulaşıldı, lütfen daha sonra tekrar deneyin.", code: "AI_CAPACITY_REACHED" });
@@ -663,6 +671,9 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     const creditCost = 5;
     if (imageService.compositionMode() === "local") {
       return response.status(503).json({ error: "Satış paketi için görsel sağlayıcısı yapılandırılmamış.", code: "IMAGE_PROVIDER_NOT_CONFIGURED" });
+    }
+    if (modeGate(config, "professional") === "off") {
+      return response.status(503).json({ error: "Satış paketi (profesyonel ana görsel) şu anda kapalı.", code: "PROFESSIONAL_DISABLED" });
     }
     if (await dailyLimitReached(store, userId, config.AI_JOB_LIMIT_PER_DAY)) return response.status(429).json({ error: "Günlük yapay zekâ işlem sınırına ulaştınız.", code: "DAILY_AI_LIMIT" });
     if (await globalDailyLimitReached(store, config.AI_GLOBAL_JOB_LIMIT_PER_DAY)) return response.status(503).json({ error: "Sistem geneli günlük AI kapasitesine ulaşıldı, lütfen daha sonra tekrar deneyin.", code: "AI_CAPACITY_REACHED" });

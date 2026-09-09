@@ -15,6 +15,8 @@
     "qa:professional": "tsx scripts/qa-professional.ts",
     "qa:klein-gallery": "tsx scripts/qa-klein-mode-gallery.ts",
     "qa:real-product": "tsx scripts/qa-real-product.ts",
+    "qa:suite": "tsx scripts/qa-suite.ts",
+    "qa:report": "tsx scripts/qa-report.ts",
     "db:migrate": "tsx scripts/migrate-database.ts",
     "r2:lifecycle": "tsx scripts/configure-r2-lifecycle.ts"
   },

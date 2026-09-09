@@ -5,7 +5,7 @@ import {
 } from "./domain.js";
 import { BudgetExceededError, IdentityValidationError, type ImageService } from "./services/image-service.js";
 import { BackgroundRemovalError } from "./services/background-removal-service.js";
-import { SceneGenerationError } from "./services/scene-generation-service.js";
+import { PROMPT_VERSION, SceneGenerationError } from "./services/scene-generation-service.js";
 import { ROUTE_TABLE_VERSION } from "./services/image-router.js";
 
 /**
@@ -102,13 +102,43 @@ export class ImageJobWorker {
   }
 
   private async process(job: ImageJob) {
+    const startedAt = Date.now();
     try {
       await this.processJob(job);
     } finally {
       // Madde 7: iş kaydı kesinleştikten SONRA, best-effort push bildirimi. Hata
       // fırlatmaz — iş completed olmaktan veya kredi iadesinden asla alıkoymaz.
       await this.notify(job.id).catch((error) => console.error("Push bildirimi hatası:", error));
+      // Q08: iş başına yapılandırılmış telemetri (route/model/quality/prompt version,
+      // attempt, kontrol nedenleri, süre, iade, sonuç). Görsel/e-posta/anahtar ASLA loglanmaz.
+      await this.emitJobTelemetry(job.id, startedAt).catch((error) => console.error("Telemetri hatası:", error));
     }
+  }
+
+  /** Q08: terminal iş için tek `job_telemetry` satırı. `scripts/qa-report.ts` bunu toplar. */
+  private async emitJobTelemetry(jobId: string, startedAt: number) {
+    const job = await this.store.getJob(jobId);
+    if (!job || !["completed", "failed", "cancelled"].includes(job.status)) return;
+    const created = new Date(job.createdAt).getTime();
+    const updated = new Date(job.updatedAt).getTime();
+    console.log(JSON.stringify({
+      event: "job_telemetry",
+      job_id: job.id,
+      kind: job.kind,
+      status: job.status,
+      route: job.route ?? job.processingMode ?? null,
+      route_version: job.routeVersion ?? null,
+      prompt_version: PROMPT_VERSION,
+      attempts: job.attempts,
+      stage_attempts: job.stages?.map((stage) => ({ key: stage.key, status: stage.status, attempts: stage.attempts })) ?? null,
+      credit_cost: job.creditCost,
+      credit_refunded: job.creditRefunded,
+      quality_notice: Boolean(job.qualityNotice),
+      error_code: job.error ? job.error.slice(0, 120) : null,
+      total_ms: Number.isFinite(updated - created) ? updated - created : null,
+      worker_ms: Date.now() - startedAt,
+      timestamp: new Date().toISOString()
+    }));
   }
 
   /** Madde 7: iş completed/failed olduysa (iptal DEĞİL) kullanıcının cihazlarına tek bir bildirim gönderir. */

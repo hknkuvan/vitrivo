@@ -5,6 +5,8 @@ dist/
 storage/
 coverage/
 qa-output/
+# Q08: izinli/kişisel QA örnekleri asla commit edilmez
+apps/api/qa/samples/
 models/
 *.xcuserstate
 xcuserdata/

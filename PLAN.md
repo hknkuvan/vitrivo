@@ -271,9 +271,20 @@ Kaynaklar: [BFL fiyatlandırma](https://bfl.ai/pricing?category=flux.2), [BFL AP
 
 ## Done
 
+### 2026-09-09 — Q08: Kalite ölçümü, telemetri ve mod bazlı production kapıları (Claude)
+
+- **commit `<pending>`** (API). Sadece scaffold/telemetri/feature-flag — **ücretli QA koşusu YAPILMADI** (Hakan onayı + USD limiti gerektirir). Migration YOK; Railway/EAS yok.
+- **`config.MODE_GATES`** (JSON: `{"professional":"on","jewelry":"on","home":"on","vehicle":"on","clothing":"beta"}`) — string/nesne/undefined kabul eder, tanımsız anahtar `"on"`, geçersiz JSON → boş kayıt (servis düşmez). `src/mode-gate.ts`: `modeGate(config, mode)` / `allModeGates`; clothing Q05 `CLOTHING_TRYON_MODE` ile birlikte daha kısıtlı olan kazanır.
+- **Yayın kapıları**: `off` → 503 (`HOME_DISABLED`/`VEHICLE_DISABLED`/`JEWELRY_DISABLED`/`PROFESSIONAL_DISABLED`/`CLOTHING_TRYON_DISABLED`), kredi düşmeden — `visualize` (4 mod) + `compose` perspective + `sales-pack`. `/health.mode_gates` etkin değerleri bildirir.
+- **İş telemetrisi**: worker her terminal işte tek `job_telemetry` JSON satırı (job_id/kind/status/route/route_version/prompt_version/attempts/stage_attempts/credit_cost/credit_refunded/error_code/total_ms/worker_ms) — görsel/e-posta/anahtar YOK. `PROMPT_VERSION` sabiti (`scene-generation-service`).
+- **`apps/api/qa/manifest.ts`** (`QA_MANIFEST_VERSION="2026-09-08-q1"`): Q01–Q07'nin her modu için puanlanan boyutlar, ücretsiz sözleşme kontrolleri, `requiresLiveSamples`, `humanAcceptThreshold=0.9`, `recommendedGate`. `qa/README.md`: kural + eşik. `.gitignore` `apps/api/qa/samples/` (kişisel/izinli görseller asla commit edilmez).
+- **`npm run qa:suite`** (`scripts/qa-suite.ts`): ücretsiz — manifest + her modun sözleşme testinin varlığını doğrular. `--live` için `--max-usd=<N>` zorunlu; `--live` bu repoda kasıtlı devre dışı (anahtar + Hakan onayıyla ayrı). **`npm run qa:report -- <telemetry.jsonl>`**: `job_telemetry` satırlarından rota başına iş/tamamlandı/başarısız/iade/p50/p95 tablosu.
+- Testler: `tests/qa-gates.test.ts` (7). 226 API testi yeşil, tsc+build temiz, mobil tsc + expo-doctor 18/18. `qa:suite` 10/10 mod PASS.
+- **AÇIK KALAN (Hakan onayı):** mod başına 5 pilot + 10 izinli gerçek örnek kör QA; gerçek USD/kabul edilen çıktı ve insan-kabul oranı ölçümü; sonuçlar ≥%90 + 0 ağır kimlik hatası ise ilgili mod `MODE_GATES`'te `"on"` yapılır.
+
 ### 2026-09-08 — Q07: Dayanıklı, devam edebilir sunucu-yönetimli üçlü satış paketi (Claude)
 
-- **commit `<pending>`** (API + DB + mobil). **MIGRATION: `202609080011_sales_pack_jobs.sql`** — `image_jobs.stages jsonb` + `kind` CHECK'e `sales_pack`. AI prompt/fiyat değişmedi; Railway/EAS yok.
+- **commit `8cd3385`** (API + DB + mobil). **MIGRATION: `202609080011_sales_pack_jobs.sql`** — `image_jobs.stages jsonb` + `kind` CHECK'e `sales_pack`. AI prompt/fiyat değişmedi; Railway/EAS yok.
 - **`domain.ts`**: `PackStage` (`key`/`status`/`attempts`/`resultObjectKey`/`providerTaskId`/`error`), `PackStageKey` (hero/isolate/scene_lifestyle/scene_warm), `PACK_STAGE_MAX_ATTEMPTS=2`, `PACK_DELIVERABLE_STAGES`. `ImageJob.kind += "sales_pack"`, `ImageJob.stages?`.
 - **`store.ts`**: `stages` jsonb persistence (saveJob + tüm SELECT + `mapJob`); **`refundJobCreditAmount(jobId, amount)`** — kısmi iade, tek ledger olayı (`credit_refunded` bir kez), `least(amount, credit_cost)`.
 - **`POST /api/images/sales-pack`** (yeni): 5 kredi atomik (V04), `sales_pack` iş + 4 pending aşama. `GET /api/images/:id` yanıtına `stages` (aşama durumu + tamamlanan aşama signed URL'leri) eklendi.

@@ -22,6 +22,26 @@ const schema = z.object({
    * (varsayılan); "on" = 10 örnek kör QA ≥%90 sonrası genel; "off" = 503 (kapalı).
    */
   CLOTHING_TRYON_MODE: z.enum(["beta", "on", "off"]).default("beta"),
+  /**
+   * Q08: mod bazlı server-side yayın kapısı. JSON: {"professional":"on","jewelry":"on",
+   * "home":"on","vehicle":"on","clothing":"beta"}. Eşiği geçmeyen mod Railway'den "beta"
+   * veya "off" yapılır; "off" → 503, "beta" → sonuç "önizleme (beta)" etiketiyle sunulur.
+   * Tanımsız/eksik anahtar = "on".
+   */
+  // string (env JSON), zaten parse edilmiş nesne (readConfig({...config}) yeniden parse) veya undefined kabul eder.
+  MODE_GATES: z.unknown().optional().transform((raw) => {
+    const gates: Record<string, "on" | "beta" | "off"> = {};
+    let source: unknown = raw;
+    if (typeof raw === "string") {
+      try { source = JSON.parse(raw); } catch { source = {}; }
+    }
+    if (source && typeof source === "object") {
+      for (const [key, value] of Object.entries(source as Record<string, unknown>)) {
+        if (value === "on" || value === "beta" || value === "off") gates[key] = value;
+      }
+    }
+    return gates;
+  }),
   PHOTOROOM_API_KEY: z.string().optional(),
   BACKGROUND_REMOVAL_MODE: z.enum(["auto", "removebg", "photoroom", "local-ai", "local-basic"]).default("auto"),
   /**

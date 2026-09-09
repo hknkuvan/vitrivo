@@ -4,6 +4,8 @@ import type { AngleVariant, PlacementTarget, SceneId, VisualizationMode, Visuali
 import { GPT_IMAGE_2_ESTIMATED_USD } from "./pricing.js";
 
 export type CompositionMode = "hybrid" | "openai" | "local";
+/** Q08: prompt sürümü — telemetride route/model/quality ile birlikte kaydedilir. */
+export const PROMPT_VERSION = "2026-09-08-q";
 export type ProfessionalGenerationOptions = {
   anglePolicy?: "locked" | "reference_supported";
   identityFeedback?: string[];
