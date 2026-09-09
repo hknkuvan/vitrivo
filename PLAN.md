@@ -17,6 +17,8 @@ Codex ve Claude'un ortak çalışma panosu. **Codex plan yazar, Claude kod yazar
 
 ### 2026-09-08 — GÜNCEL UYGULAMA KUYRUĞU: bütün görsel modlarında kalite ve güvenilirlik
 
+**DURUM (2026-09-09):** Q01–Q08 tamamlandı — commit'ler `298e060` (Q01), `2105fad` (Q02), `553266a` (Q03), `70be5af` (Q04), `979ea15` (Q05), `db04500` (Q06), `8cd3385` (Q07), `049f97e` (Q08). Ayrıntı ve açık kalanlar `Done` bölümünde. Migration: `202609080010`, `202609080011` (Railway'de çalıştırılmalı). Ücretli gerçek QA + Railway deploy + EAS build yapılmadı.
+
 **Claude için sıra ve kapsam:** Aşağıdaki Q01→Q08 maddeleri bu oturumun kesin çalışma kuyruğudur. `Doing` boşsa önce **Q01** alınır; Q01 kapanmadan Q02'ye geçilmez. Eski V01–V28 maddeleri bu kuyruğun önüne geçmez ve daha önce `Done` olmuş işler yeniden yapılmaz. Her Q maddesi ayrı commit olur. Railway deploy, ücretli gerçek sağlayıcı koşusu ve TestFlight/EAS build yalnız Hakan açıkça isterse yapılır.
 
 - **Q01 — Beyaz fon ile gerçek şeffaf arka planı iki ayrı ürün sözleşmesine ayır** (Claude; API + mobil).
@@ -273,7 +275,7 @@ Kaynaklar: [BFL fiyatlandırma](https://bfl.ai/pricing?category=flux.2), [BFL AP
 
 ### 2026-09-09 — Q08: Kalite ölçümü, telemetri ve mod bazlı production kapıları (Claude)
 
-- **commit `<pending>`** (API). Sadece scaffold/telemetri/feature-flag — **ücretli QA koşusu YAPILMADI** (Hakan onayı + USD limiti gerektirir). Migration YOK; Railway/EAS yok.
+- **commit `049f97e`** (API). Sadece scaffold/telemetri/feature-flag — **ücretli QA koşusu YAPILMADI** (Hakan onayı + USD limiti gerektirir). Migration YOK; Railway/EAS yok.
 - **`config.MODE_GATES`** (JSON: `{"professional":"on","jewelry":"on","home":"on","vehicle":"on","clothing":"beta"}`) — string/nesne/undefined kabul eder, tanımsız anahtar `"on"`, geçersiz JSON → boş kayıt (servis düşmez). `src/mode-gate.ts`: `modeGate(config, mode)` / `allModeGates`; clothing Q05 `CLOTHING_TRYON_MODE` ile birlikte daha kısıtlı olan kazanır.
 - **Yayın kapıları**: `off` → 503 (`HOME_DISABLED`/`VEHICLE_DISABLED`/`JEWELRY_DISABLED`/`PROFESSIONAL_DISABLED`/`CLOTHING_TRYON_DISABLED`), kredi düşmeden — `visualize` (4 mod) + `compose` perspective + `sales-pack`. `/health.mode_gates` etkin değerleri bildirir.
 - **İş telemetrisi**: worker her terminal işte tek `job_telemetry` JSON satırı (job_id/kind/status/route/route_version/prompt_version/attempts/stage_attempts/credit_cost/credit_refunded/error_code/total_ms/worker_ms) — görsel/e-posta/anahtar YOK. `PROMPT_VERSION` sabiti (`scene-generation-service`).
