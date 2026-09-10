@@ -10,6 +10,7 @@ export interface ObjectStorage {
   get(key: string): Promise<Buffer>;
   delete(key: string): Promise<void>;
   signedGetUrl(key: string): Promise<string>;
+  signedPutUrl(key: string, contentType: string, expiresIn: number): Promise<string>;
 }
 
 export class LocalObjectStorage implements ObjectStorage {
@@ -34,6 +35,10 @@ export class LocalObjectStorage implements ObjectStorage {
   async signedGetUrl(key: string) {
     const encodedPath = key.split("/").map(encodeURIComponent).join("/");
     return `${this.config.PUBLIC_BASE_URL}/storage/${encodedPath}`;
+  }
+
+  async signedPutUrl(_key: string, _contentType: string, _expiresIn: number): Promise<string> {
+    throw new Error("Doğrudan yükleme yalnız R2 depolamada kullanılabilir.");
   }
 
   private safePath(key: string) {
@@ -72,6 +77,10 @@ export class R2ObjectStorage implements ObjectStorage {
 
   async signedGetUrl(key: string) {
     return getSignedUrl(this.client, new GetObjectCommand({ Bucket: this.bucket, Key: key }), { expiresIn: this.config.R2_SIGNED_URL_TTL_SECONDS });
+  }
+
+  async signedPutUrl(key: string, contentType: string, expiresIn: number) {
+    return getSignedUrl(this.client, new PutObjectCommand({ Bucket: this.bucket, Key: key, ContentType: contentType }), { expiresIn });
   }
 }
 

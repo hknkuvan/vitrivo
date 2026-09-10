@@ -177,6 +177,33 @@ export class ImageService {
     return { objectKey, quality };
   }
 
+  async createDirectUploadTicket(userId: string, extension: string, contentType: string) {
+    if (this.storage.mode() !== "r2") throw new Error("Doğrudan yükleme şu anda kullanılamıyor.");
+    const safeExtension = extension.replace(/[^a-z0-9]/gi, "").toLowerCase() || "jpg";
+    const stagingKey = this.objectKey(userId, `staging-${randomUUID()}.${safeExtension}`);
+    return {
+      objectKey: stagingKey,
+      uploadUrl: await this.storage.signedPutUrl(stagingKey, contentType, 300),
+      expiresIn: 300
+    };
+  }
+
+  async finalizeDirectUpload(stagingKey: string, originalName: string, userId: string) {
+    const safeUserId = userId.replace(/[^a-zA-Z0-9-]/g, "");
+    if (!stagingKey.startsWith(`users/${safeUserId}/staging-`)) throw new Error("Geçersiz yükleme anahtarı.");
+    const extension = originalName.split(".").pop() ?? stagingKey.split(".").pop() ?? "jpg";
+    const buffer = await this.storage.get(stagingKey);
+    if (buffer.length > 12 * 1024 * 1024) {
+      await this.storage.delete(stagingKey).catch(() => undefined);
+      throw new Error("Görsel dosyası en fazla 12 MB olabilir.");
+    }
+    try {
+      return await this.saveUpload(buffer, extension, userId);
+    } finally {
+      await this.storage.delete(stagingKey).catch(() => undefined);
+    }
+  }
+
   async removeBackground(objectKey: string, userId = "anonymous", preferredMode?: "local-basic") {
     const input = await this.storage.get(objectKey);
     const outputKey = this.objectKey(userId, `${randomUUID()}-cutout.png`);

@@ -89,6 +89,14 @@ const fixPerspectiveSchema = z.object({
 });
 const forgotPasswordSchema = z.object({ email: emailSchema, language: languageSchema });
 const resetPasswordSchema = z.object({ token: z.string().min(32).max(256), password: passwordSchema });
+const directUploadTicketSchema = z.object({
+  file_name: z.string().min(1).max(200),
+  content_type: z.enum(["image/jpeg", "image/png", "image/webp"])
+});
+const directUploadCompleteSchema = z.object({
+  object_key: z.string().min(1).max(500),
+  file_name: z.string().min(1).max(200)
+});
 const deleteAccountSchema = z.union([
   z.object({ password: z.string().min(1).max(128) }),
   z.object({ provider: z.literal("apple"), identity_token: z.string().min(20), nonce: z.string().min(8).max(256) }),
@@ -381,6 +389,26 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     const extension = request.file.originalname.split(".").pop() ?? "jpg";
     const userId = (request as AuthenticatedRequest).userId;
     const uploadResult = await imageService.saveUpload(request.file.buffer, extension, userId);
+    await store.registerObject(uploadResult.objectKey, userId);
+    response.json({
+      object_key: uploadResult.objectKey,
+      upload_url: await imageService.publicUrl(uploadResult.objectKey),
+      quality: uploadResult.quality
+    });
+  });
+
+  app.post("/api/images/upload-ticket", requireAuth, async (request, response) => {
+    const input = directUploadTicketSchema.parse(request.body);
+    const userId = (request as AuthenticatedRequest).userId;
+    const extension = input.file_name.split(".").pop() ?? "jpg";
+    const ticket = await imageService.createDirectUploadTicket(userId, extension, input.content_type);
+    response.json({ object_key: ticket.objectKey, upload_url: ticket.uploadUrl, expires_in: ticket.expiresIn });
+  });
+
+  app.post("/api/images/upload-complete", requireAuth, async (request, response) => {
+    const input = directUploadCompleteSchema.parse(request.body);
+    const userId = (request as AuthenticatedRequest).userId;
+    const uploadResult = await imageService.finalizeDirectUpload(input.object_key, input.file_name, userId);
     await store.registerObject(uploadResult.objectKey, userId);
     response.json({
       object_key: uploadResult.objectKey,

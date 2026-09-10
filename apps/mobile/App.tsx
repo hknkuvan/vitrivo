@@ -20,7 +20,7 @@ import * as Notifications from 'expo-notifications';
 import {
   API_URL, API_HOST, TOKEN_KEY, ACTIVE_JOB_KEY, AI_CONSENT_KEY, ONBOARDING_KEY, PUSH_TOKEN_KEY, GOOGLE_SIGN_IN_ENABLED, SCREEN_DEPTH,
   qualityIssueMessage, angleLabels, scanRoles, categories, visualizationOptions, CREDIT_PRODUCT_IDS, CREDIT_AMOUNTS, scenes,
-  requestJSON, requestSocialCredential, registerForPushNotifications, unregisterPushNotifications, placementTargetFor,
+  requestJSON, uploadImage, requestSocialCredential, registerForPushNotifications, unregisterPushNotifications, placementTargetFor,
 } from './lib';
 import {
   LaunchScreen, ScreenTransition, StaggerItem, RevealImage, OnboardingScreen, ErrorBoundary,
@@ -452,9 +452,7 @@ function VitrivoApp() {
 
   async function uploadPickedImage(item: PickedImage) {
     if (!token) throw new Error(l('Oturum bulunamadı.', 'Session not found.'));
-    const form = new FormData();
-    form.append('image', { uri: item.uri, name: item.fileName, type: item.mimeType } as unknown as Blob);
-    const upload = await requestJSON<{ object_key: string; quality: QualityReport }>('/api/images/upload', { method: 'POST', body: form }, token);
+    const upload = await uploadImage<{ object_key: string; quality: QualityReport }>(item, token);
     return { ...item, objectKey: upload.object_key, quality: upload.quality };
   }
 
@@ -504,9 +502,7 @@ function VitrivoApp() {
   async function ensureUploaded() {
     if (!image || !token) throw new Error(l('Önce bir ürün fotoğrafı seçin.', 'Choose a product photo first.'));
     if (uploadedObjectKey) return { objectKey: uploadedObjectKey, quality };
-    const form = new FormData();
-    form.append('image', { uri: image.uri, name: image.fileName, type: image.mimeType } as unknown as Blob);
-    const upload = await requestJSON<{ object_key: string; quality: QualityReport }>('/api/images/upload', { method: 'POST', body: form }, token);
+    const upload = await uploadImage<{ object_key: string; quality: QualityReport }>(image, token);
     setUploadedObjectKey(upload.object_key); setQuality(upload.quality);
     return { objectKey: upload.object_key, quality: upload.quality };
   }

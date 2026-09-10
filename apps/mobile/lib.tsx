@@ -1,6 +1,8 @@
 import { Feather } from '@expo/vector-icons';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import * as Crypto from 'expo-crypto';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import * as FileSystem from 'expo-file-system/legacy';
 import * as Notifications from 'expo-notifications';
 import { type ComponentProps } from 'react';
 import { Animated, Pressable, type ImageSourcePropType } from 'react-native';
@@ -75,6 +77,34 @@ export type CreditHistoryItem = { id: string; type: 'purchase' | 'spend' | 'refu
 export type FeatherIconName = ComponentProps<typeof Feather>['name'];
 export const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
+const DEFAULT_REQUEST_TIMEOUT_MS = 45_000;
+const UPLOAD_REQUEST_TIMEOUT_MS = 120_000;
+const MAX_UPLOAD_EDGE_PX = 2048;
+
+/** Prepare camera/library images locally before sending them over the network. */
+export async function prepareImageForUpload(image: PickedImage): Promise<PickedImage> {
+  const context = ImageManipulator.manipulate(image.uri);
+  const longestEdge = Math.max(image.width, image.height);
+  if (longestEdge > MAX_UPLOAD_EDGE_PX) {
+    if (image.width >= image.height) context.resize({ width: MAX_UPLOAD_EDGE_PX, height: null });
+    else context.resize({ width: null, height: MAX_UPLOAD_EDGE_PX });
+  }
+  const rendered = await context.renderAsync();
+  const preserveAlpha = image.mimeType.toLowerCase() === 'image/png';
+  const saved = await rendered.saveAsync({
+    format: preserveAlpha ? SaveFormat.PNG : SaveFormat.JPEG,
+    compress: preserveAlpha ? 1 : 0.92,
+  });
+  const baseName = image.fileName.replace(/\.[^.]+$/, '') || `vitrivo-${Date.now()}`;
+  return {
+    uri: saved.uri,
+    fileName: `${baseName}.${preserveAlpha ? 'png' : 'jpg'}`,
+    mimeType: preserveAlpha ? 'image/png' : 'image/jpeg',
+    width: saved.width,
+    height: saved.height,
+  };
+}
+
 export function qualityIssueMessage(issue: QualityIssue) {
   if (appLanguage === 'tr') return issue.message;
   const messages: Record<QualityIssue['code'], string> = {
@@ -131,9 +161,9 @@ export const scenes: Scene[] = [
   { id: 'outdoor', title: l('Açık Hava', 'Outdoor'), description: l('Doğal güneş ışığı, enerjik ve ferah.', 'Natural sunlight with a fresh, energetic feel.'), image: require('./assets/scenes/outdoor.jpg') },
 ];
 
-export async function requestJSON<T>(path: string, options: RequestInit = {}, token?: string): Promise<T> {
+export async function requestJSON<T>(path: string, options: RequestInit = {}, token?: string, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS): Promise<T> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 45000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   let response: Response;
   try {
     response = await fetch(`${API_URL}${path}`, { ...options, signal: controller.signal, headers: { Accept: 'application/json', ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...options.headers } });
@@ -146,6 +176,29 @@ export async function requestJSON<T>(path: string, options: RequestInit = {}, to
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error ?? l(`Sunucu hatası (${response.status})`, `Server error (${response.status})`));
   return data as T;
+}
+
+export async function uploadImage<T>(image: PickedImage, token: string): Promise<T> {
+  const prepared = await prepareImageForUpload(image);
+  const ticket = await requestJSON<{ object_key: string; upload_url: string }>(
+    '/api/images/upload-ticket',
+    { method: 'POST', body: JSON.stringify({ file_name: prepared.fileName, content_type: prepared.mimeType }) },
+    token,
+  );
+  const uploaded = await FileSystem.uploadAsync(ticket.upload_url, prepared.uri, {
+    httpMethod: 'PUT',
+    uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
+    headers: { 'Content-Type': prepared.mimeType },
+  });
+  if (uploaded.status < 200 || uploaded.status >= 300) {
+    throw new Error(l('Fotoğraf güvenli depolamaya yüklenemedi. Tekrar deneyin.', 'The photo could not be uploaded to secure storage. Please try again.'));
+  }
+  return requestJSON<T>(
+    '/api/images/upload-complete',
+    { method: 'POST', body: JSON.stringify({ object_key: ticket.object_key, file_name: prepared.fileName }) },
+    token,
+    UPLOAD_REQUEST_TIMEOUT_MS,
+  );
 }
 
 /**
