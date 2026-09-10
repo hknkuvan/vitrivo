@@ -6,7 +6,7 @@ import { Alert, Image, Pressable, ScrollView, View } from 'react-native';
 import { l } from './localization';
 import { palette, radius, space } from './theme';
 import { Button, Card, Option, Screen, ScreenHeader, T } from './ui';
-import { requestJSON, uploadImage, type PickedImage, type QualityReport, type Scene } from './lib';
+import { contentKey, requestJSON, uploadImage, type PickedImage, type QualityReport, type Scene } from './lib';
 
 export function BatchCatalogScreen({ token, credits, scenes, onBack, onQueued, onBuyCredits }: { token: string; credits: number; scenes: Scene[]; onBack: () => void; onQueued: (jobIds: string[], balance: number) => void; onBuyCredits: () => void }) {
   const creditsPerItem = 3;
@@ -18,7 +18,7 @@ export function BatchCatalogScreen({ token, credits, scenes, onBack, onQueued, o
     try {
       const keys: string[] = [];
       for (const item of items) { const upload = await uploadImage<{ object_key: string; quality: QualityReport }>(item, token); keys.push(upload.object_key); }
-      const response = await requestJSON<{ job_ids: string[]; balance: number }>('/api/images/batch-compose', { method: 'POST', body: JSON.stringify({ object_keys: keys, scene_id: sceneId }) }, token);
+      const response = await requestJSON<{ job_ids: string[]; balance: number }>('/api/images/batch-compose', { method: 'POST', headers: { 'Idempotency-Key': contentKey('bc', [keys.join(','), sceneId]) }, body: JSON.stringify({ object_keys: keys, scene_id: sceneId }) }, token);
       onQueued(response.job_ids, response.balance);
     } catch (error) { Alert.alert(l('Toplu işlem başlatılamadı', 'Could not start batch'), error instanceof Error ? error.message : String(error)); } finally { setBusy(false); }
   }

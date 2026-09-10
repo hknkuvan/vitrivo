@@ -495,6 +495,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
   app.post("/api/images/remove-bg", requireAuth, async (request, response) => {
     const input = removeBgSchema.parse(request.body);
     const userId = (request as AuthenticatedRequest).userId;
+    if (await idempotent(request, response, store, "remove-bg")) return;
     if (await dailyLimitReached(store, userId, config.AI_JOB_LIMIT_PER_DAY)) return response.status(429).json({ error: "Günlük yapay zekâ işlem sınırına ulaştınız.", code: "DAILY_AI_LIMIT" });
     if (await globalDailyLimitReached(store, config.AI_GLOBAL_JOB_LIMIT_PER_DAY)) return response.status(503).json({ error: "Sistem geneli günlük AI kapasitesine ulaşıldı, lütfen daha sonra tekrar deneyin.", code: "AI_CAPACITY_REACHED" });
     const aiWhite = input.mode_hint === "ai-white";
@@ -578,6 +579,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
   app.post("/api/images/compose", requireAuth, async (request, response) => {
     const input = composeSchema.parse(request.body);
     const userId = (request as AuthenticatedRequest).userId;
+    if (await idempotent(request, response, store, "compose")) return;
     const creditCost = 3;
     const referenceObjectKeys = [...new Set(input.reference_object_keys)];
     if (imageService.compositionMode() === "local") {
@@ -611,6 +613,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
   app.post("/api/images/batch-compose", requireAuth, async (request, response) => {
     const input = batchComposeSchema.parse(request.body);
     const userId = (request as AuthenticatedRequest).userId;
+    if (await idempotent(request, response, store, "batch-compose")) return;
     const objectKeys = [...new Set(input.object_keys)];
     if (objectKeys.length !== input.object_keys.length) return response.status(400).json({ error: "Her ürün için farklı bir fotoğraf gönderin." });
     if (await dailyLimitExceededBy(store, userId, config.AI_JOB_LIMIT_PER_DAY, objectKeys.length)) return response.status(429).json({ error: "Bu toplu işlem günlük yapay zekâ sınırını aşar.", code: "DAILY_AI_LIMIT" });
@@ -638,6 +641,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
   app.post("/api/images/visualize", requireAuth, async (request, response) => {
     const input = visualizationSchema.parse(request.body);
     const userId = (request as AuthenticatedRequest).userId;
+    if (await idempotent(request, response, store, "visualize")) return;
     const creditCost = 3;
     if (!config.OPENAI_API_KEY) return response.status(503).json({ error: "Gerçek hayatta gör modu için görsel sağlayıcısı yapılandırılmamış.", code: "VISUALIZATION_PROVIDER_NOT_CONFIGURED" });
     // Q08: mod bazlı yayın kapısı — kör QA eşiği geçilene kadar "off" tutulabilir.
@@ -698,6 +702,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
   app.post("/api/images/angle-variant", requireAuth, async (request, response) => {
     const input = angleVariantSchema.parse(request.body);
     const userId = (request as AuthenticatedRequest).userId;
+    if (await idempotent(request, response, store, "angle-variant")) return;
     const creditCost = 1;
     const referenceObjectKeys = [...new Set(input.reference_object_keys)];
     if (input.angle !== "close_up" && referenceObjectKeys.length < 2) {
@@ -728,6 +733,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
   app.post("/api/images/sales-pack", requireAuth, async (request, response) => {
     const input = salesPackSchema.parse(request.body);
     const userId = (request as AuthenticatedRequest).userId;
+    if (await idempotent(request, response, store, "sales-pack")) return;
     const creditCost = 5;
     if (imageService.compositionMode() === "local") {
       return response.status(503).json({ error: "Satış paketi için görsel sağlayıcısı yapılandırılmamış.", code: "IMAGE_PROVIDER_NOT_CONFIGURED" });
@@ -951,6 +957,38 @@ async function grantWelcomeCredit(store: Store, config: AppConfig, userId: strin
     id: randomUUID(), userId, productId: "welcome", transactionId: `welcome:${userId}`,
     creditsAdded: config.WELCOME_CREDIT_AMOUNT, createdAt: new Date().toISOString()
   });
+}
+
+/**
+ * V04: istemci-tekrarı idempotency. İş oluşturma endpoint'inin ilk satırında çağrılır.
+ * `true` dönerse çağıran hemen `return` etmeli — yanıt (saklı sonuç ya da 409) gönderildi.
+ * `Idempotency-Key` başlığı yoksa no-op (`false`).
+ */
+async function idempotent(request: Request, response: Response, store: Store, path: string): Promise<boolean> {
+  const key = request.header("idempotency-key");
+  const userId = (request as AuthenticatedRequest).userId;
+  if (!key || !/^[A-Za-z0-9_-]{8,128}$/.test(key)) return false;
+  const begin = await store.beginIdempotent(userId, key, path);
+  if (!begin.fresh) {
+    if (begin.pending) {
+      response.status(409).json({ error: "Aynı istek hâlâ işleniyor.", code: "IDEMPOTENT_IN_PROGRESS" });
+    } else {
+      response.status(begin.status ?? 200).json(begin.body ?? {});
+    }
+    return true;
+  }
+  const originalJson = response.json.bind(response);
+  let settled = false;
+  const release = () => { if (!settled) { settled = true; void store.abortIdempotent(userId, key).catch(() => undefined); } };
+  response.json = ((body: unknown) => {
+    settled = true;
+    // Yalnız başarılı yanıt saklanır — geçici 402/404/5xx sonrası gerçek retry yeniden çalışsın.
+    if (response.statusCode < 300) void store.finishIdempotent(userId, key, response.statusCode, body).catch(() => undefined);
+    else void store.abortIdempotent(userId, key).catch(() => undefined);
+    return originalJson(body);
+  }) as Response["json"];
+  response.on("close", release);
+  return false;
 }
 
 async function dailyLimitReached(store: Store, userId: string, limit: number) {

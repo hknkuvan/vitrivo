@@ -20,7 +20,7 @@ import * as Notifications from 'expo-notifications';
 import {
   API_URL, API_HOST, TOKEN_KEY, ACTIVE_JOB_KEY, AI_CONSENT_KEY, ONBOARDING_KEY, PUSH_TOKEN_KEY, GOOGLE_SIGN_IN_ENABLED, SCREEN_DEPTH,
   qualityIssueMessage, angleLabels, scanRoles, categories, visualizationOptions, CREDIT_PRODUCT_IDS, CREDIT_AMOUNTS, scenes,
-  requestJSON, uploadImage, requestSocialCredential, registerForPushNotifications, unregisterPushNotifications, placementTargetFor,
+  requestJSON, uploadImage, requestSocialCredential, registerForPushNotifications, unregisterPushNotifications, placementTargetFor, contentKey,
 } from './lib';
 import {
   LaunchScreen, ScreenTransition, StaggerItem, RevealImage, OnboardingScreen, ErrorBoundary,
@@ -406,6 +406,7 @@ function VitrivoApp() {
       setImage(visualizationContext);
       const request = await requestJSON<{ job_id: string; balance: number }>('/api/images/visualize', {
         method: 'POST',
+        headers: { 'Idempotency-Key': contentKey('vz', [visualizationMode, visualizationSubtype, itemKey, contextKey]) },
         // Q06: alt-türden türetilen yerleştirme hedefi (ankraj/zemin). Serbest sürüklemeli seçici ayrı iş;
         // clothing için hedef gönderilmez (backend güvenli varsayılanı uygular, bkz. Q05).
         body: JSON.stringify({
@@ -516,7 +517,7 @@ function VitrivoApp() {
       }
       if (photoToolIntent === 'remove_background') {
         setStep(1); setBusy(l('Saf beyaz fon hazırlanıyor', 'Creating pure white background'));
-        const removal = await requestJSON<{ job_id: string }>('/api/images/remove-bg', { method: 'POST', body: JSON.stringify({ object_key: objectKey, mode_hint: 'ai-white' }) }, token);
+        const removal = await requestJSON<{ job_id: string }>('/api/images/remove-bg', { method: 'POST', headers: { 'Idempotency-Key': contentKey('rb', [objectKey, 'ai-white']) }, body: JSON.stringify({ object_key: objectKey, mode_hint: 'ai-white' }) }, token);
         await saveActiveJob({ stage: 'remove-only', jobId: removal.job_id });
         await showRemovedJob(await waitForJob(removal.job_id, token), token);
         return;
@@ -527,6 +528,7 @@ function VitrivoApp() {
         setStep(1); setBusy(l('Satış paketi hazırlanıyor (1/3)', 'Preparing sales pack (1/3)'));
         const pack = await requestJSON<{ job_id: string; balance: number }>('/api/images/sales-pack', {
           method: 'POST',
+          headers: { 'Idempotency-Key': contentKey('sp', [objectKey, category, professionalReferenceKeys.slice(0, 3).join(',')]) },
           body: JSON.stringify({ object_key: objectKey, reference_object_keys: professionalReferenceKeys.slice(0, 3), product_category: category }),
         }, token);
         setCredits(pack.balance);
@@ -535,7 +537,7 @@ function VitrivoApp() {
         return;
       }
       setStep(2); setBusy(l('Ürün sahneye yerleştiriliyor', 'Placing product in scene'));
-      const composition = await requestJSON<{ job_id: string }>('/api/images/compose', { method: 'POST', body: JSON.stringify({ bg_removed_object_key: objectKey, scene_id: scene.id, mode: 'perspective', reference_object_keys: referenceObjectKeys, product_category: category }) }, token);
+      const composition = await requestJSON<{ job_id: string }>('/api/images/compose', { method: 'POST', headers: { 'Idempotency-Key': contentKey('cp', [objectKey, scene.id, 'perspective', referenceObjectKeys.join(','), category]) }, body: JSON.stringify({ bg_removed_object_key: objectKey, scene_id: scene.id, mode: 'perspective', reference_object_keys: referenceObjectKeys, product_category: category }) }, token);
       await saveActiveJob({ stage: 'compose', jobId: composition.job_id, sceneId: scene.id, renderMode: 'perspective', referenceObjectKeys, productCategory: category });
       const composed = await waitForJob(composition.job_id, token);
       await showCompletedJob(composed, token);
@@ -664,7 +666,7 @@ function VitrivoApp() {
       if (!current.bg_removed_object_key) throw new Error(l('Arka plan sonucu alınamadı.', 'Could not retrieve the background removal result.'));
       if (!active.sceneId) throw new Error(l('Sahne seçimi bulunamadı.', 'Scene selection was not found.'));
       setBasicMode(current.processing_mode === 'local-basic'); setStep(2); setBusy(l('Ürün sahneye yerleştiriliyor', 'Placing product in scene'));
-      const composition = await requestJSON<{ job_id: string }>('/api/images/compose', { method: 'POST', body: JSON.stringify({ bg_removed_object_key: current.bg_removed_object_key, scene_id: active.sceneId, mode: resumedRenderMode, reference_object_keys: active.referenceObjectKeys ?? [], product_category: active.productCategory ?? 'auto' }) }, authToken);
+      const composition = await requestJSON<{ job_id: string }>('/api/images/compose', { method: 'POST', headers: { 'Idempotency-Key': contentKey('cp', [current.bg_removed_object_key, active.sceneId, resumedRenderMode, (active.referenceObjectKeys ?? []).join(','), active.productCategory ?? 'auto']) }, body: JSON.stringify({ bg_removed_object_key: current.bg_removed_object_key, scene_id: active.sceneId, mode: resumedRenderMode, reference_object_keys: active.referenceObjectKeys ?? [], product_category: active.productCategory ?? 'auto' }) }, authToken);
       await saveActiveJob({ stage: 'compose', jobId: composition.job_id, sceneId: active.sceneId, renderMode: resumedRenderMode, referenceObjectKeys: active.referenceObjectKeys, productCategory: active.productCategory });
       await showCompletedJob(await waitForJob(composition.job_id, authToken), authToken);
     } catch (error) {
@@ -699,7 +701,9 @@ function VitrivoApp() {
     setBusy(l('Ek açı üretiliyor…', 'Generating another angle…'));
     try {
       const request = await requestJSON<{ job_id: string }>('/api/images/angle-variant', {
-        method: 'POST', body: JSON.stringify({ object_key: resultObjectKey, scene_id: scene.id, angle, reference_object_keys: professionalReferenceKeys.slice(0, 3) }),
+        method: 'POST',
+        headers: { 'Idempotency-Key': contentKey('av', [resultObjectKey, scene.id, angle]) },
+        body: JSON.stringify({ object_key: resultObjectKey, scene_id: scene.id, angle, reference_object_keys: professionalReferenceKeys.slice(0, 3) }),
       }, token);
       const job = await waitForJob(request.job_id, token);
       if (!job.final_url) throw new Error(l('Ek açı görseli alınamadı. Krediniz iade edildi.', 'The additional angle could not be created. Your credit was refunded.'));

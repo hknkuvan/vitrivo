@@ -162,6 +162,18 @@ export const scenes: Scene[] = [
   { id: 'outdoor', title: l('Açık Hava', 'Outdoor'), description: l('Doğal güneş ışığı, enerjik ve ferah.', 'Natural sunlight with a fresh, energetic feel.'), image: require('./assets/scenes/outdoor.jpg') },
 ];
 
+/**
+ * V04: aynı içerikten kararlı bir idempotency anahtarı üretir. Aynı üretim isteği
+ * (ağ kopması sonrası tekrar deneme, çift dokunma) aynı anahtarı taşır; sunucu
+ * ikinci kez kredi düşmez, tek iş oluşturur. 2 gün sonra sunucuda temizlenir.
+ */
+export function contentKey(prefix: string, parts: (string | number | undefined)[]): string {
+  const raw = parts.map((p) => String(p ?? '')).join('|');
+  let hash = 5381;
+  for (let i = 0; i < raw.length; i += 1) hash = ((hash << 5) + hash + raw.charCodeAt(i)) >>> 0;
+  return `${prefix}-${hash.toString(36)}-${raw.length.toString(36)}`;
+}
+
 export async function requestJSON<T>(path: string, options: RequestInit = {}, token?: string, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);

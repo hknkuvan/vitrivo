@@ -91,6 +91,14 @@ export interface Store {
   markJobNotified(jobId: string, status: string): Promise<boolean>;
   /** V23: readiness kontrolü — deponun gerçekten erişilebilir olduğunu doğrular (Postgres'te `select 1`). */
   ping(): Promise<boolean>;
+  /**
+   * V04: idempotency anahtarını atomik rezerve eder. `fresh: true` → çağıran isteği
+   * ilk kez işliyor. `fresh: false` → aynı (userId, key) daha önce görüldü; `pending`
+   * ise henüz sonuç yok, aksi halde `status`/`body` saklı yanıttır.
+   */
+  beginIdempotent(userId: string, key: string, path: string): Promise<{ fresh: true } | { fresh: false; pending: boolean; status?: number; body?: unknown }>;
+  finishIdempotent(userId: string, key: string, status: number, body: unknown): Promise<void>;
+  abortIdempotent(userId: string, key: string): Promise<void>;
 }
 
 export type PushToken = { token: string; language: string };
@@ -384,6 +392,27 @@ export class MemoryStore implements Store {
     return true;
   }
 
+  private readonly idempotency = new Map<string, { path: string; status?: number; body?: unknown; createdAt: number }>();
+
+  async beginIdempotent(userId: string, key: string, path: string) {
+    const mapKey = `${userId}:${key}`;
+    const existing = this.idempotency.get(mapKey);
+    if (existing) return { fresh: false as const, pending: existing.status === undefined, status: existing.status, body: existing.body };
+    this.idempotency.set(mapKey, { path, createdAt: Date.now() });
+    return { fresh: true as const };
+  }
+
+  async finishIdempotent(userId: string, key: string, status: number, body: unknown) {
+    const mapKey = `${userId}:${key}`;
+    const existing = this.idempotency.get(mapKey);
+    if (existing) this.idempotency.set(mapKey, { ...existing, status, body });
+  }
+
+  async abortIdempotent(userId: string, key: string) {
+    const mapKey = `${userId}:${key}`;
+    if (this.idempotency.get(mapKey)?.status === undefined) this.idempotency.delete(mapKey);
+  }
+
   async requestJobCancellation(jobId: string, userId: string) {
     const job = this.jobs.get(jobId);
     if (!job || job.userId !== userId) return undefined;
@@ -478,6 +507,9 @@ export class MemoryStore implements Store {
       this.objectExpiresAt.delete(key);
       this.objectOwners.delete(key);
       objectsDeleted += 1;
+    }
+    for (const [mapKey, entry] of this.idempotency) {
+      if (now - entry.createdAt > 2 * 86_400_000) this.idempotency.delete(mapKey);
     }
     const cutoff = now - this.retentionDays * 86_400_000;
     const terminalStatuses = new Set(["completed", "failed", "cancelled"]);
@@ -1072,6 +1104,38 @@ export class PostgresStore implements Store {
     }
   }
 
+  async beginIdempotent(userId: string, key: string, path: string) {
+    const reserved = await this.sql<Array<{ user_id: string }>>`
+      insert into idempotency_keys (user_id, idempotency_key, request_path)
+      values (${userId}, ${key}, ${path})
+      on conflict (user_id, idempotency_key) do nothing
+      returning user_id
+    `;
+    if (reserved[0]) return { fresh: true as const };
+    const existing = await this.sql<Array<{ response_status: number | null; response_body: unknown }>>`
+      select response_status, response_body from idempotency_keys where user_id = ${userId} and idempotency_key = ${key} limit 1
+    `;
+    return {
+      fresh: false as const,
+      pending: existing[0]?.response_status == null,
+      status: existing[0]?.response_status ?? undefined,
+      body: existing[0]?.response_body ?? undefined
+    };
+  }
+
+  async finishIdempotent(userId: string, key: string, status: number, body: unknown) {
+    await this.sql`
+      update idempotency_keys set response_status = ${status}, response_body = ${this.sql.json(body as never)}
+      where user_id = ${userId} and idempotency_key = ${key}
+    `;
+  }
+
+  async abortIdempotent(userId: string, key: string) {
+    await this.sql`
+      delete from idempotency_keys where user_id = ${userId} and idempotency_key = ${key} and response_status is null
+    `;
+  }
+
   async reserveBudget(provider: string, operation: string, estimatedUsd: number, dailyCapUsd: number) {
     return this.sql.begin(async (sql) => {
       // Aynı UTC gün için tüm eşzamanlı rezervasyonları serialize eder; transaction bitince otomatik serbest kalır.
@@ -1107,6 +1171,8 @@ export class PostgresStore implements Store {
   }
 
   async purgeExpired() {
+    // V04: 2 günden eski idempotency kayıtları — retry penceresi çoktan kapandı.
+    await this.sql`delete from idempotency_keys where created_at < now() - interval '2 days'`;
     const objects = await this.sql<Array<{ object_key: string }>>`
       delete from image_objects where expires_at < now() returning object_key
     `;
