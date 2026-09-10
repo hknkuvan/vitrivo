@@ -16,7 +16,8 @@ export const DATABASE_MIGRATIONS = [
   "202609080011_sales_pack_jobs.sql",
   "202609100012_credit_ledger.sql",
   "202609110013_idempotency_keys.sql",
-  "202609110014_welcome_grants.sql"
+  "202609110014_welcome_grants.sql",
+  "202609110015_pending_deletions.sql"
 ] as const;
 
 function resolveMigrationsDirectory() {

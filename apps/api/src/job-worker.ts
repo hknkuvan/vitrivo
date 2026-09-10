@@ -38,12 +38,15 @@ import type { PushNotificationService } from "./services/push-notification-servi
 import type { Store } from "./store.js";
 
 const PURGE_INTERVAL_MS = 6 * 60 * 60 * 1_000; // 6 saat — retention süresi günler mertebesinde, sık çalışmasına gerek yok.
+const DELETION_SWEEP_INTERVAL_MS = 5 * 60 * 1_000; // V11 — hesap silme sonrası yetim nesneler hızlıca temizlensin.
+const DELETION_SWEEP_BATCH = 50;
 const HEARTBEAT_INTERVAL_MS = 2 * 60 * 1_000; // V06 — store.ts'teki STALE_PROCESSING_MS'in (8dk) belirgin altında olmalı.
 
 export class ImageJobWorker {
   private readonly workerId = randomUUID();
   private timer?: NodeJS.Timeout;
   private purgeTimer?: NodeJS.Timeout;
+  private deletionTimer?: NodeJS.Timeout;
   private running = false;
 
   constructor(
@@ -60,6 +63,9 @@ export class ImageJobWorker {
     this.purgeTimer = setInterval(() => void this.purge(), PURGE_INTERVAL_MS);
     this.purgeTimer.unref();
     void this.purge();
+    this.deletionTimer = setInterval(() => void this.sweepDeletions(), DELETION_SWEEP_INTERVAL_MS);
+    this.deletionTimer.unref();
+    void this.sweepDeletions();
   }
 
   stop() {
@@ -67,6 +73,27 @@ export class ImageJobWorker {
     this.timer = undefined;
     if (this.purgeTimer) clearInterval(this.purgeTimer);
     this.purgeTimer = undefined;
+    if (this.deletionTimer) clearInterval(this.deletionTimer);
+    this.deletionTimer = undefined;
+  }
+
+  /** V11: dayanıklı silme kuyruğunu işler — başarısız R2/yerel nesne silmelerini geri-çekilmeli yeniden dener. */
+  async sweepDeletions() {
+    try {
+      const due = await this.store.claimDueDeletions(DELETION_SWEEP_BATCH);
+      for (const { objectKey } of due) {
+        try {
+          await this.images.delete(objectKey);
+          await this.store.resolveDeletion(objectKey);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          await this.store.failDeletion(objectKey, message);
+          console.warn(JSON.stringify({ event: "pending_deletion_failed", object_key: objectKey, error: message.slice(0, 200) }));
+        }
+      }
+    } catch (error) {
+      console.error("Silme kuyruğu hatası:", error);
+    }
   }
 
   private async purge() {

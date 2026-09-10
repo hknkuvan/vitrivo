@@ -74,8 +74,18 @@ export interface Store {
   settleBudget(reservationId: string, actualUsd: number): Promise<void>;
   /** Ücretli çağrı başlamadan iş kesildiyse rezervasyonu tamamen serbest bırakır. */
   releaseBudget(reservationId: string): Promise<void>;
-  /** Deletes object-ownership rows past their retention window and terminal jobs older than it. R2/local file bytes are not touched here — R2 lifecycle rules handle those. */
+  /** Deletes object-ownership rows past their retention window and terminal jobs older than it. Expired object keys are also enqueued for byte deletion (V11). */
   purgeExpired(): Promise<{ objectsDeleted: number; jobsDeleted: number }>;
+  /**
+   * V11: dayanıklı silme kuyruğu. Nesne baytları silinemezse (ağ/5xx/kota) kayıt
+   * burada kalır; sweeper geri-çekilmeli yeniden dener. `enqueueDeletion` idempotenttir.
+   */
+  enqueueDeletion(objectKey: string, reason: string): Promise<void>;
+  /** Zamanı gelmiş silmeleri alır; her birinin denemesini artırır ve backoff ile erteler. */
+  claimDueDeletions(limit: number): Promise<Array<{ objectKey: string; attempts: number }>>;
+  resolveDeletion(objectKey: string): Promise<void>;
+  /** Hatayı kaydeder; 10 denemeden sonra kaydı düşürür (kalıcı hata — operatör logdan görür). */
+  failDeletion(objectKey: string, error: string): Promise<void>;
   /**
    * V06: gerçekten hâlâ işlenmekte olan bir işin `updated_at`'ini tazeler — worker bunu uzun
    * süren üretimler sırasında periyodik çağırır ki stale-job eşiği (8 dk) yanlışlıkla başka bir
@@ -427,6 +437,36 @@ export class MemoryStore implements Store {
     return true;
   }
 
+  private readonly pendingDeletions = new Map<string, { reason: string; attempts: number; lastError?: string; nextAttemptAt: number }>();
+
+  async enqueueDeletion(objectKey: string, reason: string) {
+    if (!this.pendingDeletions.has(objectKey)) this.pendingDeletions.set(objectKey, { reason, attempts: 0, nextAttemptAt: Date.now() });
+  }
+
+  async claimDueDeletions(limit: number) {
+    const now = Date.now();
+    const due = [...this.pendingDeletions.entries()]
+      .filter(([, entry]) => entry.nextAttemptAt <= now)
+      .sort((a, b) => a[1].nextAttemptAt - b[1].nextAttemptAt)
+      .slice(0, Math.max(0, limit));
+    return due.map(([objectKey, entry]) => {
+      const attempts = entry.attempts + 1;
+      this.pendingDeletions.set(objectKey, { ...entry, attempts, nextAttemptAt: now + Math.min(attempts, 8) * 15 * 60_000 });
+      return { objectKey, attempts };
+    });
+  }
+
+  async resolveDeletion(objectKey: string) {
+    this.pendingDeletions.delete(objectKey);
+  }
+
+  async failDeletion(objectKey: string, error: string) {
+    const entry = this.pendingDeletions.get(objectKey);
+    if (!entry) return;
+    if (entry.attempts >= 10) this.pendingDeletions.delete(objectKey);
+    else this.pendingDeletions.set(objectKey, { ...entry, lastError: error.slice(0, 500) });
+  }
+
   async requestJobCancellation(jobId: string, userId: string) {
     const job = this.jobs.get(jobId);
     if (!job || job.userId !== userId) return undefined;
@@ -518,6 +558,7 @@ export class MemoryStore implements Store {
     let objectsDeleted = 0;
     for (const [key, expiresAt] of this.objectExpiresAt) {
       if (expiresAt > now) continue;
+      void this.enqueueDeletion(key, "retention-expired");
       this.objectExpiresAt.delete(key);
       this.objectOwners.delete(key);
       objectsDeleted += 1;
@@ -1159,6 +1200,41 @@ export class PostgresStore implements Store {
     return Boolean(rows[0]);
   }
 
+  async enqueueDeletion(objectKey: string, reason: string) {
+    await this.sql`
+      insert into pending_deletions (object_key, reason) values (${objectKey}, ${reason})
+      on conflict (object_key) do nothing
+    `;
+  }
+
+  async claimDueDeletions(limit: number) {
+    const rows = await this.sql<Array<{ object_key: string; attempts: number }>>`
+      update pending_deletions p set attempts = p.attempts + 1,
+        next_attempt_at = now() + make_interval(mins => least(p.attempts + 1, 8) * 15)
+      from (
+        select object_key from pending_deletions
+        where next_attempt_at <= now()
+        order by next_attempt_at asc
+        for update skip locked
+        limit ${limit}
+      ) due
+      where p.object_key = due.object_key
+      returning p.object_key, p.attempts
+    `;
+    return rows.map((row) => ({ objectKey: row.object_key, attempts: row.attempts }));
+  }
+
+  async resolveDeletion(objectKey: string) {
+    await this.sql`delete from pending_deletions where object_key = ${objectKey}`;
+  }
+
+  async failDeletion(objectKey: string, error: string) {
+    await this.sql`
+      update pending_deletions set last_error = ${error.slice(0, 500)} where object_key = ${objectKey}
+    `;
+    await this.sql`delete from pending_deletions where object_key = ${objectKey} and attempts >= 10`;
+  }
+
   async reserveBudget(provider: string, operation: string, estimatedUsd: number, dailyCapUsd: number) {
     return this.sql.begin(async (sql) => {
       // Aynı UTC gün için tüm eşzamanlı rezervasyonları serialize eder; transaction bitince otomatik serbest kalır.
@@ -1196,6 +1272,12 @@ export class PostgresStore implements Store {
   async purgeExpired() {
     // V04: 2 günden eski idempotency kayıtları — retry penceresi çoktan kapandı.
     await this.sql`delete from idempotency_keys where created_at < now() - interval '2 days'`;
+    // V11: süresi dolan nesnelerin baytları da silinsin — kuyruğa al, sonra sahiplik satırını sil.
+    await this.sql`
+      insert into pending_deletions (object_key, reason)
+      select object_key, 'retention-expired' from image_objects where expires_at < now()
+      on conflict (object_key) do nothing
+    `;
     const objects = await this.sql<Array<{ object_key: string }>>`
       delete from image_objects where expires_at < now() returning object_key
     `;

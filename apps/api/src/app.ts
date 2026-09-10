@@ -404,10 +404,18 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
       if (!identity || identity.userId !== userId) return response.status(401).json({ error: "Sosyal hesap doğrulaması bu hesapla eşleşmedi." });
     }
     // App Store 5.1.1(v): hesap silme, depolama hatalarına takılmadan tamamlanmalı.
+    // V11: silinemeyen nesneler dayanıklı kuyruğa alınır — sweeper yeniden dener, yetim kalmaz.
     const objectKeys = await store.listObjectsForUser(userId);
-    const results = await Promise.allSettled(objectKeys.map((objectKey) => imageService.delete(objectKey)));
-    const failed = results.filter((result) => result.status === "rejected").length;
-    if (failed > 0) console.error(`[delete-account] ${failed}/${objectKeys.length} obje silinemedi, kullanıcı yine de siliniyor`);
+    let queued = 0;
+    await Promise.all(objectKeys.map(async (objectKey) => {
+      try {
+        await imageService.delete(objectKey);
+      } catch {
+        queued += 1;
+        await store.enqueueDeletion(objectKey, "account-deleted").catch(() => undefined);
+      }
+    }));
+    if (queued > 0) console.warn(`[delete-account] ${queued}/${objectKeys.length} nesne silinemedi, kuyruğa alındı`);
     await store.deleteUser(userId);
     return response.status(204).send();
   });
