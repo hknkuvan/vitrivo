@@ -273,6 +273,19 @@ Kaynaklar: [BFL fiyatlandırma](https://bfl.ai/pricing?category=flux.2), [BFL AP
 
 ## Done
 
+### 2026-09-11 — V23/V10/V09/V04/V24/V11: kredi güvenliği + gözlemlenebilirlik + dayanıklılık (Claude; Hakan "hepsini tamamla + push + migration" dedi)
+
+Yeni migration'lar: `202609100012_credit_ledger`, `202609110013_idempotency_keys`, `202609110014_welcome_grants`, `202609110015_pending_deletions` — Dockerfile CMD deploy'da `run-migrations.js` ile otomatik uygular.
+
+- **V23** — commit `355324c`. `readConfig()` production'da `DATABASE_URL` yoksa fail-fast (sessiz MemoryStore düşüşü yok). `/health` = liveness + çalışan commit SHA (`RAILWAY_GIT_COMMIT_SHA`); yeni `/ready` = readiness (DB ping, düşükse 503). `error-reporter.ts`: beklenmeyen hata tek satır JSON (X-Request-Id + userId + path + commit ile korele, PII/token/URL/e-posta hariç), `SENTRY_DSN` varsa Sentry ingest. `Store.ping()`. `tests/observability.test.ts`.
+- **V10** — commit `297cec2`. `credit_ledger` tablosu: append-only, hareket başına tek satır (purchase/welcome/admin_grant/spend/refund/apple_refund), işaretli tutar, `reference`. `user_id` FK değil (hesap silinince finansal geçmiş kalır). Kısmi benzersiz indeks purchase/welcome/apple_refund'u idempotent yapar. Store her bakiye mutasyonuyla aynı transaction'da defter satırı yazar; `purgeExpired` deftere dokunmaz. `/api/credits/history` artık defterden + cursor sayfalama + otoriter bakiye. Yeni `Store.applyAppleRefund` (idempotent, bakiye 0'da taban). Mobil `CreditHistoryItem` 6 türe genişledi. `tests/credit-ledger.test.ts`.
+- **V09** — commit `a251ac2`. `POST /api/iap/apple-notifications` (auth yok, JWS imzasıyla korunur). REFUND/REVOKE → defterdeki satın alan kullanıcıyı bul, krediyi düş (idempotent, 0 taban), `apple_refund` kaydı. REFUND_REVERSED → krediyi geri ver. ONE_TIME_CHARGE → istemci verify'ı kaçırdıysa yedek. Geçersiz imza 422. `tests/apple-refund-notifications.test.ts`. **Hakan: App Store Connect → App Store Server Notifications V2 production URL = `https://vitrivo-api-production.up.railway.app/api/iap/apple-notifications`**.
+- **V04** — commit `040cabc`. `idempotency_keys` tablosu + `Store.beginIdempotent/finishIdempotent/abortIdempotent`. `app.ts` `idempotent()` helper 6 iş endpoint'ine bağlı: eşzamanlı çift → 409, yalnız <300 yanıt saklanır (geçici 402/404/5xx gerçek retry'a izin verir). Mobil `contentKey()` içerikten kararlı anahtar üretir, 6 POST `Idempotency-Key` gönderir. 2 gün sonra `purgeExpired` temizler. `tests/idempotency.test.ts`.
+- **V24** — commit `601786a`. `welcome_grants` tablosu (parmak izi = normalize e-posta / sosyal subject SHA-256'sı; PII değil, hesap silinince silinmez). `Store.claimWelcomeGrant`: parmak izi başına ömür boyu tek hoş geldin kredisi. gmail nokta/`+alias` birleştirilir. `tests/welcome-abuse.test.ts`.
+- **V11** — commit `a31c938`. `pending_deletions` tablosu (backoff + last_error). `Store.enqueue/claimDue/resolve/failDeletion` (10 denemeden sonra düşer). `ImageJobWorker.sweepDeletions()` 5 dk'da bir. `DELETE /api/account` silinemeyen nesneleri kuyruğa alır. `purgeExpired` süresi dolan anahtarları da kuyruğa yazar. `tests/deletion-queue.test.ts`.
+
+245 API testi yeşil, API build + mobil tsc temiz. **Yapılmayan (kodla kapanmaz):** V06 soak/RAM ölçümü + Railway plan kararı; V21 cihaz matrisi QA; V25 App Privacy formu + Railway'de ölü env silme (FAL_KEY, FASHN_API_KEY, BFL_*, AZURE_MAI_*, FLUX_*); V16/V17/V18/V13/V22.
+
 ### 2026-09-09 — Q08: Kalite ölçümü, telemetri ve mod bazlı production kapıları (Claude)
 
 - **commit `049f97e`** (API). Sadece scaffold/telemetri/feature-flag — **ücretli QA koşusu YAPILMADI** (Hakan onayı + USD limiti gerektirir). Migration YOK; Railway/EAS yok.
