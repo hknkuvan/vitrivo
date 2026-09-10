@@ -55,7 +55,7 @@ describe("BackgroundRemovalService", () => {
 
   it("açık PHOTOROOM modu production'da da geçerlidir (activeMode)", () => {
     const service = new BackgroundRemovalService(
-      readConfig({ NODE_ENV: "production", JWT_SECRET: "test-secret-with-at-least-32-characters", BACKGROUND_REMOVAL_MODE: "photoroom", PHOTOROOM_API_KEY: "pr-test-key" })
+      readConfig({ NODE_ENV: "production", JWT_SECRET: "test-secret-with-at-least-32-characters", DATABASE_URL: "postgres://u:p@localhost:5432/t", BACKGROUND_REMOVAL_MODE: "photoroom", PHOTOROOM_API_KEY: "pr-test-key" })
     );
     expect(service.activeMode()).toBe("photoroom");
     expect(service.providerLabel()).toBe("photoroom:segment-full-v1");
@@ -180,7 +180,7 @@ describe("BackgroundRemovalService", () => {
     let externalCalls = 0;
     const output = await sharp(await opaqueSubjectPng()).resize(420, 420).png().toBuffer();
     const service = new BackgroundRemovalService(
-      readConfig({ NODE_ENV: "production", JWT_SECRET: "test-secret-with-at-least-32-characters", BACKGROUND_REMOVAL_MODE: "auto", REMOVE_BG_API_KEY: "rb-test-key" }),
+      readConfig({ NODE_ENV: "production", JWT_SECRET: "test-secret-with-at-least-32-characters", DATABASE_URL: "postgres://u:p@localhost:5432/t", BACKGROUND_REMOVAL_MODE: "auto", REMOVE_BG_API_KEY: "rb-test-key" }),
       (async () => { externalCalls += 1; return new Response(output, {status:200}); }) as typeof fetch
     );
     const result = await service.remove(input, "simple.png", "local-basic");

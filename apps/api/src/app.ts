@@ -8,7 +8,8 @@ import multer from "multer";
 import { z } from "zod";
 import { authMiddleware, signAccessToken, type AuthenticatedRequest } from "./auth.js";
 import type { AppConfig } from "./config.js";
-import { readConfig } from "./config.js";
+import { readConfig, resolveCommitSha } from "./config.js";
+import { createErrorReporter } from "./error-reporter.js";
 import { angleVariants, bodyParts, packStageKeys, placementSurfaces, sceneIds, type ImageJob, type PlacementTarget } from "./domain.js";
 import { InputGateError } from "./services/input-gate-service.js";
 import { allModeGates, modeGate } from "./mode-gate.js";
@@ -154,6 +155,8 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
   const appleIapService = new AppleIapService(config);
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 12 * 1024 * 1024 } });
   const requireAuth = authMiddleware(config, store);
+  const errorReporter = createErrorReporter(config);
+  const commitSha = resolveCommitSha(config);
   const app = express();
   const workerEnabled = options.startWorker ?? true;
   if (workerEnabled) jobWorker.start();
@@ -165,6 +168,15 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
   app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
   app.use(cors({ origin: (origin, callback) => callback(null, !origin || allowedOrigins.length === 0 || allowedOrigins.includes(origin)) }));
   app.use(express.json({ limit: "1mb" }));
+  // V23: her isteğe kısa bir korelasyon kimliği — hata raporu, log ve istemci
+  // yanıtı (X-Request-Id) aynı kimliği taşır. Gelen başlık varsa kabul edilir.
+  app.use((request, response, next) => {
+    const incoming = request.header("x-request-id");
+    const requestId = incoming && /^[\w-]{6,64}$/.test(incoming) ? incoming : randomUUID();
+    (request as Request & { requestId: string }).requestId = requestId;
+    response.setHeader("x-request-id", requestId);
+    next();
+  });
   app.use("/api", rateLimit(config.GLOBAL_RATE_LIMIT_PER_MINUTE));
   app.use("/api/auth", rateLimit(config.AUTH_RATE_LIMIT_PER_MINUTE));
   app.use("/storage", express.static(path.resolve(process.cwd(), "storage"), { maxAge: "1h" }));
@@ -173,9 +185,11 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
   app.get("/terms", (_request, response) => response.type("html").send(termsPage));
   app.get("/support", (_request, response) => response.type("html").send(supportPage));
 
+  // V23: liveness — süreç ayakta mı? Bağımlılık kontrolü YOK; her zaman hızlı 200.
   app.get("/health", (_request, response) => response.json({
     ok: true,
     service: "vitrivo-api",
+    commit: commitSha,
     background_removal: imageService.backgroundRemovalProviderLabel(),
     // Q01: iki ayrı sözleşme — beyaz fon (GPT Image 2 low, opak) ve gerçek şeffaf kesim (yalnız remove.bg/PhotoRoom).
     background_white: config.OPENAI_API_KEY ? "gpt-image-2:low" : "unavailable",
@@ -193,6 +207,21 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     database: config.DATABASE_URL ? "supabase-postgres" : "memory",
     storage: imageService.storageMode()
   }));
+
+  // V23: readiness — bağımlılıklar gerçekten erişilebilir mi? DB düşükse 503 döner,
+  // böylece load balancer trafiği kesebilir ve `/health` (liveness) ile ayrışır.
+  app.get("/ready", async (_request, response) => {
+    const databaseReady = config.DATABASE_URL ? await store.ping().catch(() => false) : true;
+    const ready = databaseReady;
+    response.status(ready ? 200 : 503).json({
+      ready,
+      commit: commitSha,
+      checks: {
+        database: config.DATABASE_URL ? (databaseReady ? "ok" : "unreachable") : "memory",
+        storage: imageService.storageMode()
+      }
+    });
+  });
 
   app.post("/api/auth/signup", async (request, response) => {
     const input = signupSchema.parse(request.body);
@@ -842,15 +871,26 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     });
   }
 
-  app.use((error: unknown, _request: Request, response: Response, _next: NextFunction) => {
+  app.use((error: unknown, request: Request, response: Response, _next: NextFunction) => {
     if (error instanceof z.ZodError) return response.status(400).json({ error: "Geçersiz istek.", details: error.issues });
     if (error instanceof BackgroundRemovalError) return response.status(error.statusCode).json({ error: error.message, code: error.code });
     if (error instanceof SceneGenerationError) return response.status(error.statusCode).json({ error: error.message, code: error.code });
     if (error instanceof PerspectiveCorrectionError) return response.status(error.statusCode).json({ error: error.message, code: "INVALID_PERSPECTIVE_POINTS" });
     if (error instanceof SocialIdentityError) return response.status(error.statusCode).json({ error: error.message, code: error.code });
     if (error instanceof AppleIapError) return response.status(error.statusCode).json({ error: error.message, code: error.code });
-    console.error(error);
-    response.status(500).json({ error: config.NODE_ENV === "production" ? "Beklenmeyen sunucu hatası." : error instanceof Error ? error.message : "Beklenmeyen sunucu hatası." });
+    const requestId = (request as Request & { requestId?: string }).requestId;
+    // V23: beklenmeyen hata — istek kimliği/kullanıcı/yol ile korele, PII'siz raporla.
+    errorReporter.report(error, {
+      requestId,
+      scope: "unhandled",
+      method: request.method,
+      path: request.path,
+      userId: (request as AuthenticatedRequest).userId
+    });
+    response.status(500).json({
+      error: config.NODE_ENV === "production" ? "Beklenmeyen sunucu hatası." : error instanceof Error ? error.message : "Beklenmeyen sunucu hatası.",
+      request_id: requestId
+    });
   });
 
   return { app, store, jobWorker };

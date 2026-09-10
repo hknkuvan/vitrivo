@@ -75,14 +75,37 @@ const schema = z.object({
   /** Yeni hesaba kayıtta tek seferlik hediye kredi. 0 = kapalı. */
   WELCOME_CREDIT_AMOUNT: z.coerce.number().int().min(0).max(50).default(2),
   APPLE_BUNDLE_ID: z.string().min(3).default("com.hakankuvan.vitrivo"),
-  APPLE_APP_ID: z.coerce.number().int().positive().default(6807395380)
+  APPLE_APP_ID: z.coerce.number().int().positive().default(6807395380),
+  /**
+   * V23: hata raporlama DSN'i. Ayarlıysa beklenmeyen hatalar Sentry ingest API'sine
+   * gönderilir; PII, token, imzalı URL ve görsel gövdesi gönderilmez. Yoksa yalnız
+   * yapılandırılmış stderr logu. Git/PLAN/loga yazılmaz; yalnız env'den okunur.
+   */
+  SENTRY_DSN: z.string().url().optional(),
+  /**
+   * V23: çalışan sürümün commit SHA'sı. Railway build sırasında RAILWAY_GIT_COMMIT_SHA
+   * olarak enjekte edilir; /health ve /ready bunu bildirir ki deploy'un gerçekten
+   * güncel commit'i çalıştırdığı doğrulanabilsin.
+   */
+  GIT_COMMIT_SHA: z.string().optional(),
+  RAILWAY_GIT_COMMIT_SHA: z.string().optional()
 }).superRefine((value, context) => {
   if (value.NODE_ENV === "production" && (value.JWT_SECRET === "development-secret-change-me" || value.JWT_SECRET.length < 32)) {
     context.addIssue({ code: "custom", path: ["JWT_SECRET"], message: "Production JWT_SECRET en az 32 karakterlik rastgele bir değer olmalıdır." });
   }
+  // V23: production'da DATABASE_URL yoksa süreç MemoryStore'a sessizce düşer ve her
+  // restart'ta kullanıcı/kredi/iş verisi kaybolur. Fail-fast — deploy hiç ayağa kalkmasın.
+  if (value.NODE_ENV === "production" && !value.DATABASE_URL) {
+    context.addIssue({ code: "custom", path: ["DATABASE_URL"], message: "Production'da DATABASE_URL zorunludur; kalıcı olmayan bellek deposuna düşülemez." });
+  }
 });
 
 export type AppConfig = z.infer<typeof schema>;
+
+/** V23: RAILWAY_GIT_COMMIT_SHA veya GIT_COMMIT_SHA'dan çalışan sürümün kısa SHA'sı. */
+export function resolveCommitSha(config: AppConfig): string {
+  return (config.GIT_COMMIT_SHA ?? config.RAILWAY_GIT_COMMIT_SHA ?? "unknown").slice(0, 12);
+}
 
 export function readConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   return schema.parse({ ...process.env, ...overrides });

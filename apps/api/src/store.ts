@@ -75,6 +75,8 @@ export interface Store {
   listPushTokensForUser(userId: string): Promise<PushToken[]>;
   /** Madde 7: iş başına tek bildirim — ilk çağrıda true (kayıt eklendi), sonrakilerde false. */
   markJobNotified(jobId: string, status: string): Promise<boolean>;
+  /** V23: readiness kontrolü — deponun gerçekten erişilebilir olduğunu doğrular (Postgres'te `select 1`). */
+  ping(): Promise<boolean>;
 }
 
 export type PushToken = { token: string; language: string };
@@ -314,6 +316,10 @@ export class MemoryStore implements Store {
   async markJobNotified(jobId: string, _status: string) {
     if (this.jobNotifications.has(jobId)) return false;
     this.jobNotifications.add(jobId);
+    return true;
+  }
+
+  async ping() {
     return true;
   }
 
@@ -895,6 +901,15 @@ export class PostgresStore implements Store {
       select exists(select 1 from ins) as inserted
     `;
     return rows[0]?.inserted ?? false;
+  }
+
+  async ping() {
+    try {
+      await this.sql`select 1`;
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   async reserveBudget(provider: string, operation: string, estimatedUsd: number, dailyCapUsd: number) {
