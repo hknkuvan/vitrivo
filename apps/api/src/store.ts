@@ -39,6 +39,8 @@ export interface Store {
    * `apple_refund` defter kaydı yazar. Aynı transaction_id ikinci kez işlenmez.
    */
   applyAppleRefund(userId: string, transactionId: string, credits: number, note: string): Promise<{ applied: boolean; balance: number }>;
+  /** V09: Apple işlem kimliğinden krediyi satın alan kullanıcıyı + verilen kredi miktarını bulur. */
+  findPurchaseUserByTransaction(transactionId: string): Promise<{ userId: string; credits: number } | undefined>;
   registerObject(objectKey: string, userId: string): Promise<void>;
   listObjectsForUser(userId: string): Promise<string[]>;
   ownsObject(objectKey: string, userId: string): Promise<boolean>;
@@ -242,9 +244,15 @@ export class MemoryStore implements Store {
   }
 
   async addCredits(userId: string, amount: number, ledger?: { entryType?: CreditLedgerEntryType; reference?: string; note?: string }) {
+    const entryType = ledger?.entryType ?? "admin_grant";
+    // Grant türlerinde (entry_type, reference) idempotent — ikinci kez bakiyeyi de artırmaz.
+    if (ledger?.reference && (entryType === "purchase" || entryType === "welcome" || entryType === "apple_refund")
+      && this.creditLedger.some((entry) => entry.entryType === entryType && entry.reference === ledger.reference)) {
+      return this.creditBalance(userId);
+    }
     const balance = (await this.creditBalance(userId)) + amount;
     this.credits.set(userId, balance);
-    if (amount !== 0) this.appendLedger(userId, ledger?.entryType ?? "admin_grant", amount, ledger?.reference, ledger?.note);
+    if (amount !== 0) this.appendLedger(userId, entryType, amount, ledger?.reference, ledger?.note);
     return balance;
   }
 
@@ -278,6 +286,11 @@ export class MemoryStore implements Store {
       .filter((entry) => entry.userId === userId && (!beforeCreatedAt || entry.createdAt < beforeCreatedAt))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
       .slice(0, Math.max(0, limit));
+  }
+
+  async findPurchaseUserByTransaction(transactionId: string) {
+    const entry = this.creditLedger.find((item) => item.entryType === "purchase" && item.reference === transactionId);
+    return entry ? { userId: entry.userId, credits: entry.amount } : undefined;
   }
 
   async applyAppleRefund(userId: string, transactionId: string, credits: number, note: string) {
@@ -647,6 +660,17 @@ export class PostgresStore implements Store {
 
   async addCredits(userId: string, amount: number, ledger?: { entryType?: CreditLedgerEntryType; reference?: string; note?: string }) {
     return this.sql.begin(async (sql) => {
+      const entryType = ledger?.entryType ?? "admin_grant";
+      const dedupable = Boolean(ledger?.reference) && (entryType === "purchase" || entryType === "welcome" || entryType === "apple_refund");
+      if (dedupable) {
+        const exists = await sql<Array<{ one: number }>>`
+          select 1 as one from credit_ledger where entry_type = ${entryType} and reference = ${ledger!.reference!} limit 1
+        `;
+        if (exists[0]) {
+          const current = await sql<Array<{ credit_balance: number }>>`select credit_balance from app_users where id = ${userId} limit 1`;
+          return current[0]?.credit_balance ?? 0;
+        }
+      }
       const rows = await sql<Array<{ credit_balance: number }>>`
         update app_users set credit_balance = credit_balance + ${amount}
         where id = ${userId} returning credit_balance
@@ -655,7 +679,7 @@ export class PostgresStore implements Store {
       if (amount !== 0) {
         await sql`
           insert into credit_ledger (id, user_id, entry_type, amount, balance_after, reference, note)
-          values (${randomUUID()}, ${userId}, ${ledger?.entryType ?? "admin_grant"}, ${amount}, ${rows[0].credit_balance}, ${ledger?.reference ?? null}, ${ledger?.note ?? null})
+          values (${randomUUID()}, ${userId}, ${entryType}, ${amount}, ${rows[0].credit_balance}, ${ledger?.reference ?? null}, ${ledger?.note ?? null})
         `;
       }
       return rows[0].credit_balance;
@@ -726,6 +750,13 @@ export class PostgresStore implements Store {
           order by created_at desc, id desc limit ${limit}
         `;
     return rows.map(mapCreditLedgerEntry);
+  }
+
+  async findPurchaseUserByTransaction(transactionId: string) {
+    const rows = await this.sql<Array<{ user_id: string; amount: number }>>`
+      select user_id, amount from credit_ledger where entry_type = 'purchase' and reference = ${transactionId} limit 1
+    `;
+    return rows[0] ? { userId: rows[0].user_id, credits: rows[0].amount } : undefined;
   }
 
   async applyAppleRefund(userId: string, transactionId: string, credits: number, note: string) {

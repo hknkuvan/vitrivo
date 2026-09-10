@@ -137,7 +137,7 @@ const salesPackSchema = z.object({
   product_category: z.enum(["auto", "fashion", "cosmetics", "food", "jewelry", "home", "vehicle", "other"]).default("auto")
 });
 
-export function createApp(options: { config?: AppConfig; store?: Store; startWorker?: boolean; socialVerifier?: SocialIdentityVerifier } = {}) {
+export function createApp(options: { config?: AppConfig; store?: Store; startWorker?: boolean; socialVerifier?: SocialIdentityVerifier; appleIapService?: Pick<AppleIapService, "verify" | "verifyNotification" | "products" | "isConfigured"> } = {}) {
   const config = options.config ?? readConfig();
   const store = options.store ?? createStore(config);
   const copyService = new CopyService(config);
@@ -152,7 +152,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
   const jobWorker = new ImageJobWorker(store, imageService, pushService);
   const passwordResetService = new PasswordResetService(config);
   const socialVerifier = options.socialVerifier ?? new SocialIdentityService(config);
-  const appleIapService = new AppleIapService(config);
+  const appleIapService = options.appleIapService ?? new AppleIapService(config);
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 12 * 1024 * 1024 } });
   const requireAuth = authMiddleware(config, store);
   const errorReporter = createErrorReporter(config);
@@ -874,6 +874,41 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
       creditsAdded: verified.credits, createdAt: new Date().toISOString()
     });
     response.json({ verified: true, credited: result.credited, credits_added: result.credited ? verified.credits : 0, balance: result.balance, transaction_id: verified.transactionId, environment: verified.environment });
+  });
+
+  // V09: App Store Server Notifications V2 — Apple imzalı iade/iptal bildirimleri.
+  // Kimlik doğrulama yok; güvenlik JWS imzasıyla sağlanır. Apple 2xx dışında yeniden dener.
+  app.post("/api/iap/apple-notifications", rateLimit(60), async (request, response) => {
+    const { signedPayload } = z.object({ signedPayload: z.string().min(20).max(200_000) }).parse(request.body);
+    const note = await appleIapService.verifyNotification(signedPayload);
+    const type = note.notificationType;
+    const label = `apple:${type}${note.subtype ? `:${note.subtype}` : ""}`;
+
+    if ((type === "REFUND" || type === "REVOKE") && note.transactionId) {
+      const purchase = await store.findPurchaseUserByTransaction(note.transactionId);
+      if (purchase) {
+        const result = await store.applyAppleRefund(purchase.userId, note.transactionId, Math.abs(purchase.credits), label);
+        console.log(JSON.stringify({ event: "apple_refund", type, request_id: (request as Request & { requestId?: string }).requestId, transaction_id: note.transactionId, applied: result.applied, balance: result.balance }));
+      } else {
+        console.warn(JSON.stringify({ event: "apple_refund_unknown_transaction", type, transaction_id: note.transactionId }));
+      }
+    } else if (type === "REFUND_REVERSED" && note.transactionId) {
+      // Apple iadeyi geri aldı (müşteri tekrar ücretlendirildi) → krediyi geri ver.
+      // reference 'reversal:<txn>' + entry_type 'purchase' benzersiz indeksiyle idempotent.
+      const purchase = await store.findPurchaseUserByTransaction(note.transactionId);
+      if (purchase) {
+        await store.addCredits(purchase.userId, Math.abs(purchase.credits), { entryType: "purchase", reference: `reversal:${note.transactionId}`, note: label });
+        console.log(JSON.stringify({ event: "apple_refund_reversed", transaction_id: note.transactionId }));
+      }
+    } else if (type === "ONE_TIME_CHARGE" && note.transactionId && note.productId && note.credits && note.appAccountToken) {
+      // İstemci /api/iap/verify çağrısını kaçırırsa yedek yol — grantPurchasedCredits transaction_id ile idempotent.
+      const user = await store.findUserById(note.appAccountToken);
+      if (user) {
+        await store.grantPurchasedCredits({ id: randomUUID(), userId: user.id, productId: note.productId, transactionId: note.transactionId, creditsAdded: note.credits, createdAt: new Date().toISOString() });
+      }
+    }
+    // CONSUMPTION_REQUEST ve diğer türler: yalnız 200 ack.
+    response.status(200).json({ received: true });
   });
 
   if (config.NODE_ENV !== "production") {

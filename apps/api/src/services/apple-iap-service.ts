@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { Environment, SignedDataVerifier, type JWSTransactionDecodedPayload } from "@apple/app-store-server-library";
+import { Environment, SignedDataVerifier, type JWSTransactionDecodedPayload, type ResponseBodyV2DecodedPayload } from "@apple/app-store-server-library";
 import type { AppConfig } from "../config.js";
 
 export const CREDIT_PRODUCTS = {
@@ -73,6 +73,77 @@ export class AppleIapService {
       productId,
       credits: CREDIT_PRODUCTS[productId] * Math.max(1, decoded.quantity ?? 1),
       environment: String(decoded.environment ?? "Unknown")
+    };
+  }
+
+  /**
+   * V09: App Store Server Notifications V2 imzalı payload'ını doğrular ve çözer.
+   * REFUND / REVOKE / REFUND_REVERSED / ONE_TIME_CHARGE için işlem kimliği + ürün +
+   * kredi + iptal durumu döndürür. İmza doğrulanamazsa AppleIapError fırlatır.
+   */
+  async verifyNotification(signedPayload: string): Promise<{
+    notificationType: string;
+    subtype?: string;
+    transactionId?: string;
+    productId?: string;
+    credits?: number;
+    appAccountToken?: string;
+    revoked: boolean;
+    environment: string;
+  }> {
+    if (!this.config.APPLE_APP_ID) {
+      throw new AppleIapError("Apple uygulama kimliği sunucu ortamına eklenmemiş.", "IAP_NOT_CONFIGURED", 503);
+    }
+    const roots = await (this.rootCertificates ??= this.loadRootCertificates());
+    let notification: ResponseBodyV2DecodedPayload | undefined;
+    let lastError: unknown;
+    for (const environment of [Environment.PRODUCTION, Environment.SANDBOX]) {
+      try {
+        notification = await new SignedDataVerifier(
+          roots, true, environment, this.config.APPLE_BUNDLE_ID,
+          environment === Environment.PRODUCTION ? this.config.APPLE_APP_ID : undefined
+        ).verifyAndDecodeNotification(signedPayload);
+        break;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    if (!notification) {
+      console.warn("Apple notification verification failed", lastError instanceof Error ? lastError.message : "unknown error");
+      throw new AppleIapError("Apple bildirim imzası doğrulanamadı.", "INVALID_APPLE_NOTIFICATION", 422);
+    }
+
+    const environment = String(notification.data?.environment ?? notification.externalPurchaseToken?.externalPurchaseId ?? "Unknown");
+    const signedTransaction = notification.data?.signedTransactionInfo;
+    let decoded: JWSTransactionDecodedPayload | undefined;
+    if (signedTransaction) {
+      for (const env of [Environment.PRODUCTION, Environment.SANDBOX]) {
+        try {
+          decoded = await new SignedDataVerifier(
+            roots, true, env, this.config.APPLE_BUNDLE_ID,
+            env === Environment.PRODUCTION ? this.config.APPLE_APP_ID : undefined
+          ).verifyAndDecodeTransaction(signedTransaction);
+          break;
+        } catch {
+          // diğer ortamı dene
+        }
+      }
+    }
+
+    const productId = decoded?.productId;
+    const credits = productId && productId in CREDIT_PRODUCTS
+      ? CREDIT_PRODUCTS[productId as CreditProductId] * Math.max(1, decoded?.quantity ?? 1)
+      : undefined;
+
+    return {
+      notificationType: String(notification.notificationType ?? "UNKNOWN"),
+      subtype: notification.subtype ? String(notification.subtype) : undefined,
+      transactionId: decoded?.transactionId,
+      productId,
+      credits,
+      appAccountToken: decoded?.appAccountToken,
+      revoked: Boolean(decoded?.revocationDate),
+      environment
     };
   }
 
