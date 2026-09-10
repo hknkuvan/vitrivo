@@ -264,10 +264,13 @@ describe("MVP API", () => {
     expect(cancelled.body.status).toBe("cancelled");
     expect(cancelled.body.credit_refunded).toBe(true);
     const history = await request(isolated.app).get("/api/credits/history").set("Authorization", `Bearer ${cancelToken}`).expect(200);
+    // V10: bağımsız defter — spend/refund kayıtları job id'sini reference olarak taşır.
     expect(history.body.transactions).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: `spend-${compose.body.job_id}`, type: "spend", amount: -3 }),
-      expect.objectContaining({ id: `refund-${compose.body.job_id}`, type: "refund", amount: 3 })
+      expect.objectContaining({ type: "spend", amount: -3, reference: compose.body.job_id }),
+      expect.objectContaining({ type: "refund", amount: 3, reference: compose.body.job_id }),
+      expect.objectContaining({ type: "admin_grant", amount: 3 })
     ]));
+    expect(history.body.balance).toBe(3);
   });
 
   it("açı varyasyonu isteği 1 kredi tüketir ve angle_variant iş kaydı oluşturur", async () => {

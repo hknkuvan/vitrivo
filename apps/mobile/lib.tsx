@@ -73,7 +73,8 @@ export type PackageKind = 'quick_listing' | 'pro_reshoot' | 'complete_listing';
 export type UploadedScanImage = PickedImage & { objectKey: string; quality: QualityReport };
 export type ScanReport = { readiness: 'ready' | 'limited' | 'retake'; coverage_score: number; quality_score: number; fidelity_score: number; recommendations: string[]; packages: { id: PackageKind; title: string; credits: number; outputs: string[]; fidelity_mode: string }[] };
 export type GalleryJob = { id: string; kind: string; status: string; scene_id?: string; final_url?: string; result_object_key?: string; processing_mode?: string; quality_notice?: string; error?: string; credit_cost: number; credit_refunded: boolean; created_at: string };
-export type CreditHistoryItem = { id: string; type: 'purchase' | 'spend' | 'refund'; amount: number; created_at: string; product_id?: string; transaction_id?: string; job_id?: string };
+// V10: bağımsız kredi defteri kayıt türleri.
+export type CreditHistoryItem = { id: string; type: 'purchase' | 'welcome' | 'admin_grant' | 'spend' | 'refund' | 'apple_refund'; amount: number; balance_after?: number | null; reference?: string | null; note?: string | null; created_at: string };
 export type FeatherIconName = ComponentProps<typeof Feather>['name'];
 export const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 

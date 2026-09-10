@@ -425,9 +425,19 @@ export function AccountScreen({ token, email, credits, busy, hasPassword, provid
     <SectionGroup header={l('Kredi hareketleri', 'Credit activity')} collapsible defaultCollapsed count={creditHistory.length}>
       {creditHistory.length === 0 ? (
         <ListRow icon="clock" label={l('Henüz hareket yok', 'No activity yet')} last />
-      ) : creditHistory.slice(0, 20).map((item, i, arr) => (
-        <ListRow key={item.id} icon={item.type === 'spend' ? 'minus-circle' : item.type === 'refund' ? 'rotate-ccw' : 'plus-circle'} label={item.type === 'spend' ? l(`${Math.abs(item.amount)} kredi kullanıldı`, `${Math.abs(item.amount)} credits used`) : item.type === 'refund' ? l(`${item.amount} kredi iade edildi`, `${item.amount} credits refunded`) : l(`${item.amount} kredi satın alındı`, `${item.amount} credits purchased`)} value={formatLocalDate(item.created_at)} last={i === arr.length - 1} />
-      ))}
+      ) : creditHistory.slice(0, 20).map((item, i, arr) => {
+        const n = Math.abs(item.amount);
+        const label = item.type === 'spend' ? l(`${n} kredi kullanıldı`, `${n} credits used`)
+          : item.type === 'refund' ? l(`${n} kredi iade edildi`, `${n} credits refunded`)
+          : item.type === 'apple_refund' ? l(`${n} kredi geri alındı (Apple iadesi)`, `${n} credits reversed (Apple refund)`)
+          : item.type === 'welcome' ? l(`${n} hoş geldin kredisi`, `${n} welcome credits`)
+          : item.type === 'admin_grant' ? l(`${n} kredi eklendi`, `${n} credits added`)
+          : l(`${n} kredi satın alındı`, `${n} credits purchased`);
+        const icon = item.type === 'spend' ? 'minus-circle'
+          : item.type === 'refund' || item.type === 'apple_refund' ? 'rotate-ccw'
+          : item.type === 'welcome' ? 'gift' : 'plus-circle';
+        return <ListRow key={item.id} icon={icon} label={label} value={formatLocalDate(item.created_at)} last={i === arr.length - 1} />;
+      })}
     </SectionGroup>
 
     <SectionGroup header={l('Destek', 'Support')}>

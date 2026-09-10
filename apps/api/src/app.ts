@@ -841,15 +841,28 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
 
   app.get("/api/credits/history", requireAuth, async (request, response) => {
     const userId = (request as AuthenticatedRequest).userId;
-    const [transactions, jobs] = await Promise.all([store.listCreditTransactions(userId), store.listJobsForUser(userId)]);
-    const history = [
-      ...transactions.map((item) => ({ id: item.id, type: "purchase" as const, amount: item.creditsAdded, product_id: item.productId, transaction_id: item.transactionId, created_at: item.createdAt })),
-      ...jobs.filter((job) => job.creditCost > 0).flatMap((job) => [
-        { id: `spend-${job.id}`, type: "spend" as const, amount: -job.creditCost, job_id: job.id, created_at: job.createdAt },
-        ...(job.creditRefunded ? [{ id: `refund-${job.id}`, type: "refund" as const, amount: job.creditCost, job_id: job.id, created_at: job.updatedAt }] : [])
-      ])
-    ].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 100);
-    response.json({ transactions: history });
+    // V10: iş geçmişinden değil, bağımsız kalıcı defterden okunur — 30 günlük
+    // saklama temizliği kredi hareketlerini artık silmez. Cursor tabanlı sayfalama.
+    const query = z.object({
+      limit: z.coerce.number().int().min(1).max(100).default(50),
+      cursor: z.string().datetime({ offset: true }).optional()
+    }).parse(request.query);
+    const page = await store.listCreditLedger(userId, query.limit + 1, query.cursor);
+    const hasMore = page.length > query.limit;
+    const entries = hasMore ? page.slice(0, query.limit) : page;
+    response.json({
+      balance: await store.creditBalance(userId),
+      transactions: entries.map((entry) => ({
+        id: entry.id,
+        type: entry.entryType,
+        amount: entry.amount,
+        balance_after: entry.balanceAfter ?? null,
+        reference: entry.reference ?? null,
+        note: entry.note ?? null,
+        created_at: entry.createdAt
+      })),
+      next_cursor: hasMore ? entries[entries.length - 1]?.createdAt ?? null : null
+    });
   });
 
   app.post("/api/iap/verify", requireAuth, async (request, response) => {

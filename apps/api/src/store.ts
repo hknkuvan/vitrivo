@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import postgres, { type Sql, type TransactionSql } from "postgres";
 import type { AppConfig } from "./config.js";
-import type { AuthIdentity, AuthProvider, AuthSession, CreditTransaction, EmailVerificationToken, ImageJob, PasswordResetToken, User } from "./domain.js";
+import type { AuthIdentity, AuthProvider, AuthSession, CreditLedgerEntry, CreditLedgerEntryType, CreditTransaction, EmailVerificationToken, ImageJob, PasswordResetToken, User } from "./domain.js";
 
 export interface Store {
   createUser(user: User): Promise<void>;
@@ -23,10 +23,22 @@ export interface Store {
   createEmailVerificationToken(token: EmailVerificationToken): Promise<void>;
   consumeEmailVerificationToken(tokenHash: string): Promise<string | undefined>;
   creditBalance(userId: string): Promise<number>;
-  addCredits(userId: string, amount: number): Promise<number>;
+  /** V10: yönetici/dev/script kredi ekler ve `admin_grant` (varsayılan) defter kaydı yazar. */
+  addCredits(userId: string, amount: number, ledger?: { entryType?: CreditLedgerEntryType; reference?: string; note?: string }): Promise<number>;
   consumeCredits(userId: string, amount: number): Promise<boolean>;
   grantPurchasedCredits(transaction: CreditTransaction): Promise<{ balance: number; credited: boolean }>;
   listCreditTransactions(userId: string): Promise<CreditTransaction[]>;
+  /**
+   * V10: iş geçmişinden bağımsız kredi defteri. Harcama/iade kayıtları ilgili
+   * balance mutasyonuyla aynı transaction'da yazılır; satın alma/hoş geldin/Apple
+   * iadesi `(entry_type, reference)` benzersiz indeksiyle idempotenttir.
+   */
+  listCreditLedger(userId: string, limit: number, beforeCreatedAt?: string): Promise<CreditLedgerEntry[]>;
+  /**
+   * V09: Apple imzalı iade/iptal bildirimi — krediyi düşer (0'ın altına inmez) ve tek
+   * `apple_refund` defter kaydı yazar. Aynı transaction_id ikinci kez işlenmez.
+   */
+  applyAppleRefund(userId: string, transactionId: string, credits: number, note: string): Promise<{ applied: boolean; balance: number }>;
   registerObject(objectKey: string, userId: string): Promise<void>;
   listObjectsForUser(userId: string): Promise<string[]>;
   ownsObject(objectKey: string, userId: string): Promise<boolean>;
@@ -104,7 +116,20 @@ export class MemoryStore implements Store {
   private readonly emailVerificationTokens = new Map<string, EmailVerificationToken & { usedAt?: string }>();
   private readonly authIdentities = new Map<string, AuthIdentity>();
   private readonly creditTransactions = new Map<string, CreditTransaction>();
+  private readonly creditLedger: CreditLedgerEntry[] = [];
   private readonly pushTokens = new Map<string, { userId: string; platform: string; language: string }>();
+
+  private appendLedger(userId: string, entryType: CreditLedgerEntryType, amount: number, reference?: string, note?: string) {
+    // Grant türlerinde (entry_type, reference) idempotent — Postgres benzersiz indeksiyle eşdeğer.
+    if (reference && (entryType === "purchase" || entryType === "welcome" || entryType === "apple_refund")) {
+      if (this.creditLedger.some((entry) => entry.entryType === entryType && entry.reference === reference)) return;
+    }
+    this.creditLedger.push({
+      id: randomUUID(), userId, entryType, amount, reference, note,
+      balanceAfter: this.credits.get(userId) ?? 0,
+      createdAt: new Date().toISOString()
+    });
+  }
   private readonly jobNotifications = new Set<string>();
 
   async createUser(user: User) {
@@ -216,9 +241,10 @@ export class MemoryStore implements Store {
     return this.credits.get(userId) ?? 0;
   }
 
-  async addCredits(userId: string, amount: number) {
+  async addCredits(userId: string, amount: number, ledger?: { entryType?: CreditLedgerEntryType; reference?: string; note?: string }) {
     const balance = (await this.creditBalance(userId)) + amount;
     this.credits.set(userId, balance);
+    if (amount !== 0) this.appendLedger(userId, ledger?.entryType ?? "admin_grant", amount, ledger?.reference, ledger?.note);
     return balance;
   }
 
@@ -234,13 +260,35 @@ export class MemoryStore implements Store {
       return { balance: await this.creditBalance(transaction.userId), credited: false };
     }
     this.creditTransactions.set(transaction.transactionId, transaction);
-    return { balance: await this.addCredits(transaction.userId, transaction.creditsAdded), credited: true };
+    // addCredits'i ATLAR (yoksa çift defter kaydı) — bakiyeyi doğrudan artırır, defterе purchase/welcome yazar.
+    const balance = (await this.creditBalance(transaction.userId)) + transaction.creditsAdded;
+    this.credits.set(transaction.userId, balance);
+    this.appendLedger(transaction.userId, transaction.productId === "welcome" ? "welcome" : "purchase", transaction.creditsAdded, transaction.transactionId, transaction.productId);
+    return { balance, credited: true };
   }
 
   async listCreditTransactions(userId: string) {
     return [...this.creditTransactions.values()]
       .filter((transaction) => transaction.userId === userId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  async listCreditLedger(userId: string, limit: number, beforeCreatedAt?: string) {
+    return this.creditLedger
+      .filter((entry) => entry.userId === userId && (!beforeCreatedAt || entry.createdAt < beforeCreatedAt))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
+      .slice(0, Math.max(0, limit));
+  }
+
+  async applyAppleRefund(userId: string, transactionId: string, credits: number, note: string) {
+    if (this.creditLedger.some((entry) => entry.entryType === "apple_refund" && entry.reference === transactionId)) {
+      return { applied: false, balance: await this.creditBalance(userId) };
+    }
+    const current = this.credits.get(userId) ?? 0;
+    const deducted = Math.min(current, Math.max(0, Math.round(credits)));
+    this.credits.set(userId, current - deducted);
+    this.appendLedger(userId, "apple_refund", -deducted, transactionId, note);
+    return { applied: true, balance: current - deducted };
   }
 
   async registerObject(objectKey: string, userId: string) {
@@ -337,6 +385,7 @@ export class MemoryStore implements Store {
     if (!job || job.creditCost < 1 || job.creditRefunded) return false;
     this.credits.set(job.userId, (this.credits.get(job.userId) ?? 0) + job.creditCost);
     this.jobs.set(jobId, { ...job, creditRefunded: true, updatedAt: new Date().toISOString() });
+    this.appendLedger(job.userId, "refund", job.creditCost, jobId);
     return true;
   }
 
@@ -346,6 +395,7 @@ export class MemoryStore implements Store {
     if (!job || refund < 1 || job.creditRefunded) return false;
     this.credits.set(job.userId, (this.credits.get(job.userId) ?? 0) + refund);
     this.jobs.set(jobId, { ...job, creditRefunded: true, updatedAt: new Date().toISOString() });
+    this.appendLedger(job.userId, "refund", refund, jobId);
     return true;
   }
 
@@ -360,12 +410,14 @@ export class MemoryStore implements Store {
   async consumeCreditsAndSaveJob(userId: string, amount: number, job: ImageJob) {
     if (!(await this.consumeCredits(userId, amount))) return false;
     await this.saveJob(job);
+    if (amount > 0) this.appendLedger(userId, "spend", -amount, job.id);
     return true;
   }
 
   async consumeCreditsAndSaveJobs(userId: string, amount: number, jobs: ImageJob[]) {
     if (!(await this.consumeCredits(userId, amount))) return false;
     for (const job of jobs) await this.saveJob(job);
+    if (amount > 0 && jobs[0]) this.appendLedger(userId, "spend", -amount, jobs[0].id, `batch:${jobs.length}`);
     return true;
   }
 
@@ -428,6 +480,7 @@ export class MemoryStore implements Store {
 }
 
 type UserRow = { id: string; email: string; password_hash: string | null; email_verified_at: Date | string | null; created_at: Date | string };
+type CreditLedgerRow = { id: string; user_id: string; entry_type: CreditLedgerEntryType; amount: number; balance_after: number | null; reference: string | null; note: string | null; created_at: Date | string };
 type AuthIdentityRow = { provider: AuthProvider; provider_subject: string; user_id: string; provider_email: string | null; created_at: Date | string; last_login_at: Date | string };
 type JobRow = {
   id: string;
@@ -592,13 +645,21 @@ export class PostgresStore implements Store {
     return rows[0]?.credit_balance ?? 0;
   }
 
-  async addCredits(userId: string, amount: number) {
-    const rows = await this.sql<Array<{ credit_balance: number }>>`
-      update app_users set credit_balance = credit_balance + ${amount}
-      where id = ${userId} returning credit_balance
-    `;
-    if (!rows[0]) throw new Error("Kullanıcı bulunamadı.");
-    return rows[0].credit_balance;
+  async addCredits(userId: string, amount: number, ledger?: { entryType?: CreditLedgerEntryType; reference?: string; note?: string }) {
+    return this.sql.begin(async (sql) => {
+      const rows = await sql<Array<{ credit_balance: number }>>`
+        update app_users set credit_balance = credit_balance + ${amount}
+        where id = ${userId} returning credit_balance
+      `;
+      if (!rows[0]) throw new Error("Kullanıcı bulunamadı.");
+      if (amount !== 0) {
+        await sql`
+          insert into credit_ledger (id, user_id, entry_type, amount, balance_after, reference, note)
+          values (${randomUUID()}, ${userId}, ${ledger?.entryType ?? "admin_grant"}, ${amount}, ${rows[0].credit_balance}, ${ledger?.reference ?? null}, ${ledger?.note ?? null})
+        `;
+      }
+      return rows[0].credit_balance;
+    });
   }
 
   async consumeCredits(userId: string, amount: number) {
@@ -618,7 +679,16 @@ export class PostgresStore implements Store {
         returning true as inserted
       `;
       if (inserted[0]?.inserted) {
-        await sql`update app_users set credit_balance = credit_balance + ${transaction.creditsAdded} where id = ${transaction.userId}`;
+        const bumped = await sql<Array<{ credit_balance: number }>>`
+          update app_users set credit_balance = credit_balance + ${transaction.creditsAdded}
+          where id = ${transaction.userId} returning credit_balance
+        `;
+        // V10: transaction dedup zaten tek kez geçtiği için ledger de tek kez yazılır.
+        await sql`
+          insert into credit_ledger (id, user_id, entry_type, amount, balance_after, reference, note)
+          values (${randomUUID()}, ${transaction.userId}, ${transaction.productId === "welcome" ? "welcome" : "purchase"},
+            ${transaction.creditsAdded}, ${bumped[0]?.credit_balance ?? null}, ${transaction.transactionId}, ${transaction.productId})
+        `;
       }
       const rows = await sql<Array<{ credit_balance: number }>>`
         select credit_balance from app_users where id = ${transaction.userId} limit 1
@@ -641,6 +711,45 @@ export class PostgresStore implements Store {
       creditsAdded: row.credits_added,
       createdAt: new Date(row.created_at).toISOString()
     }));
+  }
+
+  async listCreditLedger(userId: string, limit: number, beforeCreatedAt?: string) {
+    const rows = beforeCreatedAt
+      ? await this.sql<CreditLedgerRow[]>`
+          select id, user_id, entry_type, amount, balance_after, reference, note, created_at
+          from credit_ledger where user_id = ${userId} and created_at < ${beforeCreatedAt}
+          order by created_at desc, id desc limit ${limit}
+        `
+      : await this.sql<CreditLedgerRow[]>`
+          select id, user_id, entry_type, amount, balance_after, reference, note, created_at
+          from credit_ledger where user_id = ${userId}
+          order by created_at desc, id desc limit ${limit}
+        `;
+    return rows.map(mapCreditLedgerEntry);
+  }
+
+  async applyAppleRefund(userId: string, transactionId: string, credits: number, note: string) {
+    return this.sql.begin(async (sql) => {
+      const existing = await sql<Array<{ id: string }>>`
+        select id from credit_ledger where entry_type = 'apple_refund' and reference = ${transactionId} limit 1
+      `;
+      if (existing[0]) {
+        const current = await sql<Array<{ credit_balance: number }>>`select credit_balance from app_users where id = ${userId} limit 1`;
+        return { applied: false, balance: current[0]?.credit_balance ?? 0 };
+      }
+      const deduct = Math.max(0, Math.round(credits));
+      // Bakiye 0'ın altına inmez — tüketilmiş kredi negatif bakiyeye dönüşmez.
+      const rows = await sql<Array<{ credit_balance: number }>>`
+        update app_users set credit_balance = greatest(0, credit_balance - ${deduct})
+        where id = ${userId} returning credit_balance
+      `;
+      if (!rows[0]) return { applied: false, balance: 0 };
+      await sql`
+        insert into credit_ledger (id, user_id, entry_type, amount, balance_after, reference, note)
+        values (${randomUUID()}, ${userId}, 'apple_refund', ${-deduct}, ${rows[0].credit_balance}, ${transactionId}, ${note})
+      `;
+      return { applied: true, balance: rows[0].credit_balance };
+    });
   }
 
   async registerObject(objectKey: string, userId: string) {
@@ -720,6 +829,12 @@ export class PostgresStore implements Store {
         `;
         if (!rows[0]) throw new InsufficientCreditsError();
         await this.saveJob(job, sql);
+        if (amount > 0) {
+          await sql`
+            insert into credit_ledger (id, user_id, entry_type, amount, balance_after, reference)
+            values (${randomUUID()}, ${userId}, 'spend', ${-amount}, ${rows[0].credit_balance}, ${job.id})
+          `;
+        }
       });
       return true;
     } catch (error) {
@@ -738,6 +853,12 @@ export class PostgresStore implements Store {
         `;
         if (!rows[0]) throw new InsufficientCreditsError();
         for (const job of jobs) await this.saveJob(job, sql);
+        if (amount > 0 && jobs[0]) {
+          await sql`
+            insert into credit_ledger (id, user_id, entry_type, amount, balance_after, reference, note)
+            values (${randomUUID()}, ${userId}, 'spend', ${-amount}, ${rows[0].credit_balance}, ${jobs[0].id}, ${`batch:${jobs.length}`})
+          `;
+        }
       });
       return true;
     } catch (error) {
@@ -828,7 +949,11 @@ export class PostgresStore implements Store {
         returning user_id, credit_cost
       ), credited as (
         update app_users u set credit_balance = credit_balance + r.credit_cost
-        from refundable r where u.id = r.user_id returning u.id
+        from refundable r where u.id = r.user_id returning u.id as user_id, u.credit_balance
+      ), ledgered as (
+        insert into credit_ledger (id, user_id, entry_type, amount, balance_after, reference)
+        select gen_random_uuid(), c.user_id, 'refund', r.credit_cost, c.credit_balance, ${jobId}
+        from refundable r cross join credited c
       )
       select exists(select 1 from credited) as refunded
     `;
@@ -844,7 +969,11 @@ export class PostgresStore implements Store {
         returning user_id, least(${safeAmount}, credit_cost) as refund_amount
       ), credited as (
         update app_users u set credit_balance = credit_balance + r.refund_amount
-        from refundable r where u.id = r.user_id returning u.id
+        from refundable r where u.id = r.user_id returning u.id as user_id, u.credit_balance
+      ), ledgered as (
+        insert into credit_ledger (id, user_id, entry_type, amount, balance_after, reference)
+        select gen_random_uuid(), c.user_id, 'refund', r.refund_amount, c.credit_balance, ${jobId}
+        from refundable r cross join credited c
       )
       select exists(select 1 from credited) as refunded
     `;
@@ -963,6 +1092,19 @@ export class PostgresStore implements Store {
 export function createStore(config: AppConfig): Store {
   if (!config.DATABASE_URL) return new MemoryStore(config.DATA_RETENTION_DAYS);
   return new PostgresStore(postgres(config.DATABASE_URL, { ssl: "require", prepare: false, max: 10 }), config.DATA_RETENTION_DAYS);
+}
+
+function mapCreditLedgerEntry(row: CreditLedgerRow): CreditLedgerEntry {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    entryType: row.entry_type,
+    amount: row.amount,
+    balanceAfter: row.balance_after ?? undefined,
+    reference: row.reference ?? undefined,
+    note: row.note ?? undefined,
+    createdAt: new Date(row.created_at).toISOString()
+  };
 }
 
 function mapUser(row: UserRow): User {

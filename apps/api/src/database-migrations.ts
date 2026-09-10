@@ -13,7 +13,8 @@ export const DATABASE_MIGRATIONS = [
   "202609060008_ai_budget_ledger.sql",
   "202609080009_push_notifications.sql",
   "202609080010_placement_and_route_metadata.sql",
-  "202609080011_sales_pack_jobs.sql"
+  "202609080011_sales_pack_jobs.sql",
+  "202609100012_credit_ledger.sql"
 ] as const;
 
 function resolveMigrationsDirectory() {

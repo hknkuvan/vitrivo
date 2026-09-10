@@ -143,6 +143,22 @@ export type CreditTransaction = {
   createdAt: string;
 };
 
+/** V10: iş geçmişinden bağımsız, append-only kredi defteri kaydı. */
+export const creditLedgerEntryTypes = ["purchase", "welcome", "admin_grant", "spend", "refund", "apple_refund"] as const;
+export type CreditLedgerEntryType = (typeof creditLedgerEntryTypes)[number];
+export type CreditLedgerEntry = {
+  id: string;
+  userId: string;
+  entryType: CreditLedgerEntryType;
+  /** İşaretli: kredi eklenince +, harcanınca -. */
+  amount: number;
+  balanceAfter?: number;
+  /** job_id / Apple transaction_id / product_id. */
+  reference?: string;
+  note?: string;
+  createdAt: string;
+};
+
 export type AuthSession = {
   id: string;
   userId: string;
