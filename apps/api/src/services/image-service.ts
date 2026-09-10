@@ -446,11 +446,10 @@ export class ImageService {
     for (const key of sourceKeys) references.push(await this.storage.get(key));
 
     const assessment = await this.productIdentity.assess(references, category);
-    // Q04: Profesyonel Yeniden Çekim'de bile cam/şeffaf ambalaj/kritik yazı-logo ürünü
-    // Q03 (Kimliği Koru) rotasına gider — ama yalnız risk analizi GERÇEKTEN çalıştıysa
-    // (confident). Vision flaky ise professional degrade olmasın.
-    const criticalForcesPreserve = assessment.confident !== false && (assessment.transparentOrGlass || assessment.criticalTextOrLogo);
-    if ((!forceGenerative && assessment.route === "identity_preserved") || (forceGenerative && criticalForcesPreserve) || !this.productIdentity.available()) {
+    // The removed user-facing Preserve Identity workflow must never capture a paid
+    // Professional Reshoot. Professional requests always remain generative; risk
+    // signals strengthen the post-generation comparison and retry instead.
+    if (!forceGenerative && (assessment.route === "identity_preserved" || !this.productIdentity.available())) {
       logIdentityCheck({ jobId, route: "identity_preserved", attempts: 0, reasons: assessment.reasons, outcome: "identity_preserved_route" });
       return { kind: "identity_preserved", sourceKey: sourceKeys[0]!, reasons: assessment.reasons, generationAttempts: 0 };
     }

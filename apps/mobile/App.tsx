@@ -73,12 +73,9 @@ function VitrivoApp() {
   const [credits, setCredits] = useState(0);
   const [image, setImage] = useState<PickedImage>();
   const [uploadedObjectKey, setUploadedObjectKey] = useState<string>();
-  const [preparedCutoutKey, setPreparedCutoutKey] = useState<string>();
-  const [checkingCorrection, setCheckingCorrection] = useState(false);
-  const [freeCorrectionSuggested, setFreeCorrectionSuggested] = useState(false);
   const [quality, setQuality] = useState<QualityReport>();
   const [scene, setScene] = useState(scenes[0]);
-  const [renderMode, setRenderMode] = useState<ProductRenderMode>('hybrid');
+  const [renderMode, setRenderMode] = useState<ProductRenderMode>('perspective');
   const [resultURL, setResultURL] = useState<string>();
   const [resultURLs, setResultURLs] = useState<string[]>([]);
   const [resultLabels, setResultLabels] = useState<string[]>([]);
@@ -95,7 +92,7 @@ function VitrivoApp() {
   const [professionalReferenceKeys, setProfessionalReferenceKeys] = useState<string[]>([]);
   const [scanReport, setScanReport] = useState<ScanReport>();
   const [category, setCategory] = useState<ProductCategory>('auto');
-  const [packageKind, setPackageKind] = useState<PackageKind>('quick_listing');
+  const [packageKind, setPackageKind] = useState<PackageKind>('pro_reshoot');
   const [photoToolIntent, setPhotoToolIntent] = useState<PhotoToolIntent>('studio');
   const [visualizationMode, setVisualizationMode] = useState<VisualizationMode>('home');
   const [visualizationSubtype, setVisualizationSubtype] = useState<VisualizationSubtype>('seating');
@@ -166,10 +163,6 @@ function VitrivoApp() {
       setShowAuth(true);
     }
   }, [incomingAppUrl, token]);
-
-  useEffect(() => {
-    if (screen === 'scene' && image && token && packageKind === 'quick_listing' && photoToolIntent !== 'remove_background' && !preparedCutoutKey && !checkingCorrection) void prepareCutout();
-  }, [screen, image, token, packageKind, photoToolIntent]);
 
   const transitionDirection = SCREEN_DEPTH[screen] >= SCREEN_DEPTH[previousScreen.current] ? 1 : -1;
   useEffect(() => { previousScreen.current = screen; }, [screen]);
@@ -341,13 +334,14 @@ function VitrivoApp() {
 
   function openPhotoTool(intent: PhotoToolIntent, selectedScene?: Scene) {
     setPhotoToolIntent(intent);
-    setPackageKind(intent === 'professional_reshoot' ? 'pro_reshoot' : 'quick_listing');
+    const isWhiteBackground = intent === 'white_background' || intent === 'remove_background';
+    setPackageKind(isWhiteBackground ? 'quick_listing' : 'pro_reshoot');
     setResultKind(intent === 'remove_background' ? 'removal' : 'studio');
     if (selectedScene) setScene(selectedScene);
     else if (intent === 'white_background' || intent === 'remove_background') setScene(scenes[0]);
-    if (intent === 'professional_reshoot') {
+    if (!isWhiteBackground) {
       setRenderMode('perspective');
-      setScene(scenes[2]);
+      if (!selectedScene) setScene(scenes[2]);
     } else {
       setRenderMode('hybrid');
     }
@@ -478,8 +472,8 @@ function VitrivoApp() {
     const chosen = scanImages[0];
     const uploaded = uploadedScanImages[0];
     setProfessionalReferenceKeys(uploadedScanImages.map((item) => item.objectKey).slice(0, 3));
-    setImage(chosen); setUploadedObjectKey(uploaded?.objectKey); setQuality(uploaded?.quality); setPreparedCutoutKey(undefined);
-    setFreeCorrectionSuggested(false); setPackageKind(kind); setPhotoToolIntent(kind === 'pro_reshoot' ? 'professional_reshoot' : 'studio');
+    setImage(chosen); setUploadedObjectKey(uploaded?.objectKey); setQuality(uploaded?.quality);
+    setPackageKind(kind); setPhotoToolIntent(kind === 'quick_listing' ? 'remove_background' : 'professional_reshoot');
     if (kind === 'quick_listing') { setRenderMode('hybrid'); setScene(scenes[0]); }
     else if (kind === 'pro_reshoot') { setRenderMode('perspective'); setScene(scenes[2]); }
     else { setRenderMode('perspective'); setScene(scenes[2]); }
@@ -492,9 +486,11 @@ function VitrivoApp() {
     // Resetting every selection to quick_listing silently downgraded Professional
     // Reshoot to the cutout + hybrid compositor.
     setPhotoToolIntent(intent);
-    setPackageKind(intent === 'professional_reshoot' ? 'pro_reshoot' : 'quick_listing');
+    const isWhiteBackground = intent === 'white_background' || intent === 'remove_background';
+    setPackageKind(isWhiteBackground ? 'quick_listing' : 'pro_reshoot');
+    setRenderMode(isWhiteBackground ? 'hybrid' : 'perspective');
     setProfessionalReferenceKeys([]);
-    setUploadedObjectKey(undefined); setPreparedCutoutKey(undefined); setFreeCorrectionSuggested(false); setQuality(undefined);
+    setUploadedObjectKey(undefined); setQuality(undefined);
     setResultURL(undefined); setResultURLs([]); setResultLabels([]); setResultObjectKey(undefined); setResultCaption(undefined); setResultJobId(undefined);
     setScreen('scene');
   }
@@ -505,25 +501,6 @@ function VitrivoApp() {
     const upload = await uploadImage<{ object_key: string; quality: QualityReport }>(image, token);
     setUploadedObjectKey(upload.object_key); setQuality(upload.quality);
     return { objectKey: upload.object_key, quality: upload.quality };
-  }
-
-  /** Arka planı erkenden temizleyip önbelleğe alır; düz yüzey tespit edilirse ücretsiz düzeltme önerisini yakalar. */
-  async function prepareCutout() {
-    if (!image || !token || preparedCutoutKey) return;
-    setCheckingCorrection(true);
-    try {
-      const upload = await ensureUploaded();
-      const removal = await requestJSON<{ job_id: string }>('/api/images/remove-bg', { method: 'POST', body: JSON.stringify({ object_key: upload.objectKey }) }, token);
-      const removed = await waitForJob(removal.job_id, token);
-      if (!removed.bg_removed_object_key) return;
-      setPreparedCutoutKey(removed.bg_removed_object_key);
-      setBasicMode(removed.processing_mode === 'local-basic');
-      setFreeCorrectionSuggested(Boolean(removed.free_correction_suggested));
-    } catch {
-      /* Ön hazırlık başarısız oldu; Devam Et'e basıldığında processImage tekrar dener. */
-    } finally {
-      setActiveJobId(undefined); setCheckingCorrection(false);
-    }
   }
 
   async function processImage() {
@@ -558,25 +535,9 @@ function VitrivoApp() {
         await showSalesPack(await waitForSalesPack(pack.job_id, token), token);
         return;
       }
-      // A cutout prepared before switching modes must never replace the original
-      // reference for a professional reshoot (glass/text detail may already be lost).
-      let cutoutKey = renderMode === 'perspective' ? objectKey : preparedCutoutKey;
-      // Professional reshoot sends the original photo(s) to backend risk analysis.
-      // Segmenting first could destroy glass edges or critical label details before routing.
-      if (!cutoutKey && packageKind === 'pro_reshoot') {
-        cutoutKey = objectKey;
-      } else if (!cutoutKey) {
-        setStep(1); setBusy(l('Arka plan temizleniyor', 'Removing background'));
-        const removal = await requestJSON<{ job_id: string }>('/api/images/remove-bg', { method: 'POST', body: JSON.stringify({ object_key: objectKey }) }, token);
-        await saveActiveJob({ stage: 'remove', jobId: removal.job_id, sceneId: scene.id, renderMode, referenceObjectKeys });
-        const removed = await waitForJob(removal.job_id, token);
-        if (!removed.bg_removed_object_key) throw new Error(l('Arka plan sonucu alınamadı.', 'Could not retrieve the background removal result.'));
-        cutoutKey = removed.bg_removed_object_key;
-        setBasicMode(removed.processing_mode === 'local-basic');
-      }
       setStep(2); setBusy(l('Ürün sahneye yerleştiriliyor', 'Placing product in scene'));
-      const composition = await requestJSON<{ job_id: string }>('/api/images/compose', { method: 'POST', body: JSON.stringify({ bg_removed_object_key: cutoutKey, scene_id: scene.id, mode: renderMode, reference_object_keys: referenceObjectKeys, product_category: category }) }, token);
-      await saveActiveJob({ stage: 'compose', jobId: composition.job_id, sceneId: scene.id, renderMode, referenceObjectKeys, productCategory: category });
+      const composition = await requestJSON<{ job_id: string }>('/api/images/compose', { method: 'POST', body: JSON.stringify({ bg_removed_object_key: objectKey, scene_id: scene.id, mode: 'perspective', reference_object_keys: referenceObjectKeys, product_category: category }) }, token);
+      await saveActiveJob({ stage: 'compose', jobId: composition.job_id, sceneId: scene.id, renderMode: 'perspective', referenceObjectKeys, productCategory: category });
       const composed = await waitForJob(composition.job_id, token);
       await showCompletedJob(composed, token);
     } catch (error) {
@@ -823,7 +784,7 @@ function VitrivoApp() {
   if (token && screen === 'gallery') return <ScreenTransition key="gallery" direction={transitionDirection}><GalleryScreen token={token} credits={credits} onStudio={() => setScreen('upload')} onTools={() => setScreen('tools')} onAccount={() => setScreen('account')} onBuyCredits={() => setScreen('credits')} onOpen={(job: GalleryJob) => { if (!job.final_url || !job.result_object_key) return; setImage(undefined); setResultURL(job.final_url); setResultURLs([job.final_url]); setResultLabels([l('Galeri', 'Gallery')]); setResultObjectKey(job.result_object_key); setResultKeysByUrl({ [job.final_url]: job.result_object_key }); setResultCaption(undefined); setResultJobId(job.id); setResultKind(job.kind === 'remove_background' ? 'removal' : job.processing_mode?.startsWith('visualize:') ? 'visualization' : 'studio'); setScreen('result'); }} /></ScreenTransition>;
   if (token && screen === 'account') return <ScreenTransition key="account" direction={transitionDirection}><AccountScreen token={token} email={userEmail} credits={credits} busy={Boolean(busy)} hasPassword={authProfile.has_password} providers={authProfile.providers} onStudio={() => setScreen('upload')} onTools={() => setScreen('tools')} onGallery={() => setScreen('gallery')} onBuyCredits={() => setScreen('credits')} onLogout={logout} onDelete={deleteAccount} onDeleteSocial={deleteSocialAccount} /></ScreenTransition>;
   if (token && screen === 'batch') return <ScreenTransition key="batch" direction={transitionDirection}><BatchCatalogScreen token={token} credits={credits} scenes={scenes} onBack={() => setScreen('tools')} onBuyCredits={() => setScreen('credits')} onQueued={(jobIds, balance) => { setCredits(balance); Alert.alert(l('Katalog sıraya alındı', 'Catalog queued'), l(`${jobIds.length} ürün işleniyor. Sonuçları Galeri'de takip edebilirsiniz.`, `${jobIds.length} products are processing. Track them in Gallery.`)); setScreen('gallery'); }} /></ScreenTransition>;
-  if (screen === 'camera-guide') return <ScreenTransition key="camera-guide" direction={transitionDirection}><GuidedCameraScreen onBack={() => setScreen('tools')} onCaptured={(captured) => { setImage(captured); setUploadedObjectKey(undefined); setPreparedCutoutKey(undefined); setQuality(undefined); setPackageKind('quick_listing'); setScreen('scene'); }} /></ScreenTransition>;
+  if (screen === 'camera-guide') return <ScreenTransition key="camera-guide" direction={transitionDirection}><GuidedCameraScreen onBack={() => setScreen('tools')} onCaptured={(captured) => { setImage(captured); setUploadedObjectKey(undefined); setQuality(undefined); setPhotoToolIntent('professional_reshoot'); setRenderMode('perspective'); setPackageKind('pro_reshoot'); setScreen('scene'); }} /></ScreenTransition>;
   if (screen === 'tools') {
     const toolRow = (icon: React.ComponentProps<typeof Feather>['name'], title: string, subtitle: string, price: string, onPress: () => void, badge?: string) => !`${title} ${subtitle}`.toLocaleLowerCase().includes(toolSearch.trim().toLocaleLowerCase()) ? null : (
       <Pressable key={title} onPress={onPress} style={({ pressed }) => ({ minHeight: 76, flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.md, backgroundColor: palette.surface, borderBottomWidth: 1, borderBottomColor: palette.hairline, opacity: pressed ? 0.78 : 1 })}>
@@ -842,7 +803,6 @@ function VitrivoApp() {
         <View style={{ borderRadius: radius.lg, overflow: 'hidden', marginBottom: space.xl, ...shadow.card }}>
           {toolRow('scissors', l('Arka Planı Kaldır', 'Remove Background'), l('GPT Image 2 ile saf beyaz ürün görseli', 'Pure white product image with GPT Image 2'), l('1 Kredi', '1 Credit'), () => openPhotoTool('remove_background'))}
           {toolRow('layers', l('3’lü Satış Görseli', '3-Image Sales Pack'), l('Beyaz fon, lifestyle ve sıcak sahne', 'White, lifestyle and warm scenes'), l('5 Kredi', '5 Credits'), () => withAiConsent(() => { setScanImages([]); setUploadedScanImages([]); setScanReport(undefined); setScreen('scan'); }), l('ÖNERİLEN', 'PICK'))}
-          {toolRow('shield', l('Kimliği Koru', 'Preserve Identity'), l('Orijinal ürün piksellerini korur', 'Keeps the original product pixels'), l('1 Kredi', '1 Credit'), () => openPhotoTool('preserve_identity'))}
         </View>
 
         <T variant="headline" style={{ marginBottom: space.sm }}>{l('Stüdyo & Yeniden Çekim', 'Studio & Reshoot')}</T>
@@ -1015,7 +975,6 @@ function VitrivoApp() {
     const quickTools = [
       { icon: 'scissors' as const, title: l('Arka Planı Kaldır', 'Remove Background'), price: l('1 Kredi', '1 Credit'), action: () => openPhotoTool('remove_background') },
       { icon: 'layers' as const, title: l("3’lü Satış Paketi", '3-Image Sales Pack'), price: l('5 Kredi', '5 Credits'), featured: true, action: () => withAiConsent(() => { setScanImages([]); setUploadedScanImages([]); setScanReport(undefined); setScreen('scan'); }) },
-      { icon: 'shield' as const, title: l('Kimliği Koru', 'Preserve Identity'), price: l('1 Kredi', '1 Credit'), action: () => openPhotoTool('preserve_identity') },
       { icon: 'aperture' as const, title: l('Yeniden Çekim', 'Professional Reshoot'), price: l('3 Kredi', '3 Credits'), action: () => openPhotoTool('professional_reshoot') },
       { icon: 'camera' as const, title: l('Ürünü Tara', 'Scan Product'), price: l('5 Kredi', '5 Credits'), action: () => withAiConsent(() => { setScanImages([]); setUploadedScanImages([]); setScanReport(undefined); setScreen('scan'); }) },
     ];
@@ -1080,7 +1039,6 @@ function VitrivoApp() {
           </View>
         )}
         {image && <Card style={{ marginBottom: space.md }}><View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.md }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}><Feather name="zap" size={17} color={palette.accent} /><T variant="headline">{l('Fotoğraf Kalite Kontrolü', 'Photo Quality Check')}</T></View><T variant="caption" color={quality?.grade === 'retake' ? palette.danger : palette.success}>{quality ? quality.grade === 'retake' ? l('YENİDEN ÇEK', 'RETAKE') : l('HAZIR', 'READY') : l('BEKLİYOR', 'PENDING')}</T></View><View style={{ flexDirection: 'row', gap: space.sm }}>{[{ icon: 'maximize' as const, label: l('Çözünürlük', 'Resolution'), value: `${image.width}×${image.height}` }, { icon: 'sun' as const, label: l('Işıklandırma', 'Lighting'), value: !quality ? l('Bekliyor', 'Pending') : quality.grade === 'retake' ? l('Kontrol Et', 'Check') : l('Uygun', 'Usable') }, { icon: 'aperture' as const, label: l('En/Boy', 'Aspect'), value: `${(image.width / image.height).toFixed(2)}:1` }].map((metric) => <View key={metric.label} style={{ flex: 1, backgroundColor: palette.fill, borderRadius: radius.md, padding: space.sm, minHeight: 82 }}><Feather name={metric.icon} size={15} color={palette.accent} /><T variant="caption" color={palette.inkMuted} style={{ marginTop: 6 }}>{metric.label}</T><T variant="footnote" style={{ marginTop: 2 }}>{metric.value}</T></View>)}</View></Card>}
-        {checkingCorrection && <T variant="footnote" color={palette.inkMuted} style={{ marginBottom: space.md }}>{l('Görsel hazırlanıyor…', 'Preparing image…')}</T>}
         {image && Math.min(image.width, image.height) < 768 && !quality && (
           <Card style={{ marginBottom: space.md, backgroundColor: palette.accentSoft, borderColor: palette.accent }}>
             <T variant="footnote" color={palette.inkMuted}>{l('Bu fotoğrafın çözünürlüğü düşük. Logo ve küçük ürün detayları yumuşayabilir.', 'This photo has low resolution. Logos and small product details may appear soft.')}</T>
@@ -1105,24 +1063,13 @@ function VitrivoApp() {
         ) : (
           <>
             <T variant="caption" color={palette.inkMuted} style={{ marginBottom: space.sm }}>{l('ÜRÜNE NASIL DAVRANALIM?', 'HOW SHOULD WE HANDLE THE PRODUCT?')}</T>
-            {([
-              { mode: 'hybrid' as ProductRenderMode, title: l('Kimliği Koru', 'Preserve Identity'), text: l('Gerçek ürün, logo ve dokular aynen kalır. Çoğu ürün için önerilir.', 'Keeps the real product, logo, and textures intact. Recommended for most products.'), price: l('1 KREDİ', '1 CREDIT') },
-              { mode: 'perspective' as ProductRenderMode, title: l('Profesyonel Yeniden Çekim', 'Professional Reshoot'), text: l('Perspektif, kadraj, ışık ve mekânı ürün fotoğrafçısı gibi yeniden kurar. Tek fotoğrafta görünmeyen yeni bir yüz oluşturmaz.', 'Rebuilds perspective, framing, lighting, and setting like a product photographer. With one photo, it will not invent a new unseen side.'), price: l('3 KREDİ', '3 CREDITS') },
-            ]).map((m) => {
-              const on = renderMode === m.mode;
-              return (
-                <Pressable key={m.mode} onPress={() => { setRenderMode(m.mode); setPackageKind(m.mode === 'perspective' ? 'pro_reshoot' : 'quick_listing'); setPhotoToolIntent(m.mode === 'perspective' ? 'professional_reshoot' : 'preserve_identity'); }} style={{ borderRadius: radius.md, padding: space.lg, marginBottom: space.sm, flexDirection: 'row', alignItems: 'flex-start', gap: space.md, backgroundColor: on ? palette.accentSoft : palette.surface, borderWidth: on ? 1.5 : 1, borderColor: on ? palette.accent : palette.hairline }}>
-                  <Feather name={on ? 'check-circle' : 'circle'} size={20} color={on ? palette.accent : palette.inkFaint} style={{ marginTop: 2 }} />
-                  <View style={{ flex: 1 }}>
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: space.md }}>
-                      <T variant="headline" style={{ flex: 1 }}>{m.title}</T>
-                      <T variant="caption" color={palette.accent}>{m.price}</T>
-                    </View>
-                    <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.xs }}>{m.text}</T>
-                  </View>
-                </Pressable>
-              );
-            })}
+            <Card style={{ marginBottom: space.sm, backgroundColor: palette.accentSoft, borderColor: palette.accent }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: space.md }}>
+                <T variant="headline" style={{ flex: 1 }}>{l('Profesyonel Yeniden Çekim', 'Professional Reshoot')}</T>
+                <T variant="caption" color={palette.accent}>{l('3 KREDİ', '3 CREDITS')}</T>
+              </View>
+              <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.xs }}>{l('Orijinal fotoğraf doğrudan GPT Image 2 ile yeniden çekilir; arka plan kesme veya hibrit yapıştırma kullanılmaz.', 'The original photo is re-shot directly with GPT Image 2; no background cutout or hybrid compositing is used.')}</T>
+            </Card>
             <T variant="caption" color={palette.inkMuted} style={{ marginTop: space.md, marginBottom: space.sm }}>{l('SAHNE', 'SCENE')}</T>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.md }}>
               {scenes.map((item) => {
