@@ -78,7 +78,7 @@ describe("V05 — günlük USD bütçe kapağı, iş sayısı kapağından bağ�
       settle: async (_id, usd) => { settled.push(usd); },
       release: async () => {}
     };
-    const config = readConfig({ NODE_ENV: "test", IMAGE_AI_PROVIDER: "openai", IMAGE_COMPOSITION_MODE: "openai", OPENAI_API_KEY: "test-key" });
+    const config = readConfig({ NODE_ENV: "test", IMAGE_AI_PROVIDER: "openai", OPENAI_API_KEY: "test-key" });
     const service = new ImageService(config, undefined, new SceneGenerationService(config, fakeFetch), storage, analyzer, guard);
 
     const result = await service.composeProfessional("shoe.png", "white_studio", "user", [], "fashion");

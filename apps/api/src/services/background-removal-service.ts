@@ -64,7 +64,7 @@ export class BackgroundRemovalService {
   }
 
   /**
-   * Q01: kullanıcıya sunulan "gerçek şeffaf arka plan" sözleşmesi ve Kimliği Koru /
+   * Q01: kullanıcıya sunulan "gerçek şeffaf arka plan" sözleşmesi ve katalog /
    * yerleştirme için gereken dahili alfa kesimi bu tek giriş noktasından geçer.
    * Sağlayıcı yoksa açıkça `BACKGROUND_PROVIDER_NOT_CONFIGURED` (503) fırlatır —
    * asla `local-basic`/`local-ai` ya da üretken modele sessizce düşmez.

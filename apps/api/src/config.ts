@@ -11,13 +11,6 @@ const schema = z.object({
   OPENAI_MODEL: z.string().default("gpt-4.1-mini"),
   PRODUCT_IDENTITY_MIN_SCORE: z.coerce.number().min(70).max(98).default(84),
   /**
-   * V31: bütün üretken fotoğraf modları tek motorda — OpenAI `gpt-image-2`, sabit
-   * `quality=medium`. Model/kalite artık yapılandırılamaz; FLUX/BFL ve Azure MAI
-   * çalışma zamanı yolları kaldırıldı. `IMAGE_COMPOSITION_MODE` yalnız "Kimliği Koru"
-   * (piksel-kilitli kompozit) ile tam üretken hat arasında seçim yapar.
-   */
-  IMAGE_COMPOSITION_MODE: z.enum(["auto", "hybrid", "openai", "local"]).default("auto"),
-  /**
    * Q05: Kıyafet Deneme yayın kapısı. "beta" = açık ama "görsel önizleme (beta)" etiketiyle
    * (varsayılan); "on" = 10 örnek kör QA ≥%90 sonrası genel; "off" = 503 (kapalı).
    */

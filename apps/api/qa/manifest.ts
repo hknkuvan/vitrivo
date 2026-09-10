@@ -54,21 +54,11 @@ export const QA_MODES: QaModeSpec[] = [
     recommendedGate: "on"
   },
   {
-    id: "identity_preserved",
-    label: "Kimliği Koru",
-    covers: "Q03",
-    scored: ["ürün pikselleri kaynakla aynı (OCR/logo/renk/geometri)", "zemin teması + gölge", "ikinci nesne yok"],
-    contractChecks: ["üretken çağrıya ürün pikseli girmez", "kesim başarısız → hata/iade, generative fallback yok"],
-    requiresLiveSamples: true,
-    humanAcceptThreshold: 0.9,
-    recommendedGate: "on"
-  },
-  {
     id: "professional_reshoot",
     label: "Profesyonel Yeniden Çekim",
     covers: "Q04",
     scored: ["logo/OCR", "siluet/parça sayısı", "renk", "malzeme", "perspektif"],
-    contractChecks: ["tek/yakın-kopya referans → açı kilitli", "cam/logo kritik → Kimliği Koru'ya rota", "en fazla 2 ücretli üretim, sonra iade"],
+    contractChecks: ["tek/yakın-kopya referans → açı kilitli", "cam/logo kritik → sıkı kimlik karşılaştırması", "en fazla 2 ücretli üretim, sonra iade"],
     requiresLiveSamples: true,
     humanAcceptThreshold: 0.9,
     recommendedGate: "on"

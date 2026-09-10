@@ -43,7 +43,7 @@ describe("V03 — üretimden sonraki geçici depolama hatası ücretli üretimi 
       assess: async () => ({ route: "generative", productKind: "shoe", transparentOrGlass: false, criticalTextOrLogo: false, reasons: [] }),
       compare: async () => passed
     };
-    const config = readConfig({ NODE_ENV: "test", IMAGE_AI_PROVIDER: "openai", IMAGE_COMPOSITION_MODE: "openai", OPENAI_API_KEY: "test-key" });
+    const config = readConfig({ NODE_ENV: "test", IMAGE_AI_PROVIDER: "openai", OPENAI_API_KEY: "test-key" });
     const service = new ImageService(config, undefined, new SceneGenerationService(config, fakeFetch), storage, analyzer);
 
     const result = await service.composeProfessional("shoe.png", "white_studio", "user", [], "fashion");
@@ -65,7 +65,7 @@ describe("V03 — üretimden sonraki geçici depolama hatası ücretli üretimi 
       assess: async () => ({ route: "generative", productKind: "shoe", transparentOrGlass: false, criticalTextOrLogo: false, reasons: [] }),
       compare: async () => passed
     };
-    const config = readConfig({ NODE_ENV: "test", IMAGE_AI_PROVIDER: "openai", IMAGE_COMPOSITION_MODE: "openai", OPENAI_API_KEY: "test-key" });
+    const config = readConfig({ NODE_ENV: "test", IMAGE_AI_PROVIDER: "openai", OPENAI_API_KEY: "test-key" });
     const service = new ImageService(config, undefined, new SceneGenerationService(config, fakeFetch), storage, analyzer);
 
     await expect(service.composeProfessional("shoe.png", "white_studio", "user", [], "fashion")).rejects.toThrow(/R2/);

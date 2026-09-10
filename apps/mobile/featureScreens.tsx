@@ -9,10 +9,11 @@ import { Button, Card, Option, Screen, ScreenHeader, T } from './ui';
 import { requestJSON, uploadImage, type PickedImage, type QualityReport, type Scene } from './lib';
 
 export function BatchCatalogScreen({ token, credits, scenes, onBack, onQueued, onBuyCredits }: { token: string; credits: number; scenes: Scene[]; onBack: () => void; onQueued: (jobIds: string[], balance: number) => void; onBuyCredits: () => void }) {
+  const creditsPerItem = 3;
   const [items, setItems] = useState<PickedImage[]>([]); const [sceneId, setSceneId] = useState<Scene['id']>('white_studio'); const [busy, setBusy] = useState(false);
   async function choose() { const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, selectionLimit: 6, orderedSelection: true, quality: 0.9 }); if (!result.canceled) setItems(result.assets.slice(0, 6).map((asset) => ({ uri: asset.uri, fileName: asset.fileName ?? `urun-${Date.now()}.jpg`, mimeType: asset.mimeType ?? 'image/jpeg', width: asset.width, height: asset.height }))); }
   async function start() {
-    if (credits < items.length) return onBuyCredits();
+    if (credits < items.length * creditsPerItem) return onBuyCredits();
     setBusy(true);
     try {
       const keys: string[] = [];
@@ -21,7 +22,7 @@ export function BatchCatalogScreen({ token, credits, scenes, onBack, onQueued, o
       onQueued(response.job_ids, response.balance);
     } catch (error) { Alert.alert(l('Toplu işlem başlatılamadı', 'Could not start batch'), error instanceof Error ? error.message : String(error)); } finally { setBusy(false); }
   }
-  return <Screen footer={<Button title={items.length ? l(`${items.length} Ürünü İşle · ${items.length} Kredi`, `Process ${items.length} Items · ${items.length} Credits`) : l('Fotoğraf Seç', 'Choose Photos')} onPress={items.length ? () => void start() : () => void choose()} loading={busy} />}>
+  return <Screen footer={<Button title={items.length ? l(`${items.length} Ürünü İşle · ${items.length * creditsPerItem} Kredi`, `Process ${items.length} Items · ${items.length * creditsPerItem} Credits`) : l('Fotoğraf Seç', 'Choose Photos')} onPress={items.length ? () => void start() : () => void choose()} loading={busy} />}>
     <ScreenHeader title={l('Toplu Katalog Üretimi', 'Batch Catalog Production')} subtitle={l('En fazla 6 ürünü aynı sahnede sıraya alın. Her ürün ayrı işlenir.', 'Queue up to 6 products in one scene. Each item is processed separately.')} onBack={onBack} />
     <Card style={{ flexDirection: 'row', gap: space.md, backgroundColor: palette.accentSoft, borderColor: 'transparent', marginBottom: space.md }}><View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: palette.accent, alignItems: 'center', justifyContent: 'center' }}><Feather name="layers" size={18} color="#FFF" /></View><View style={{ flex: 1 }}><T variant="caption" color={palette.accent}>{l('ATÖLYE STUDIO PRO · TOPLU RENDER', 'ATELIER STUDIO PRO · BATCH RENDER')}</T><T variant="headline" style={{ marginTop: 3 }}>{l('Sezonluk Katalog Modu', 'Seasonal Catalog Mode')}</T><T variant="footnote" color={palette.inkMuted}>{l('Tek sahne temasını tüm ürünlere tutarlı biçimde uygular.', 'Applies one scene theme consistently to every product.')}</T></View></Card>
     <Pressable onPress={() => void choose()} style={{ minHeight: 150, borderRadius: radius.lg, backgroundColor: palette.fill, alignItems: 'center', justifyContent: 'center', gap: space.sm }}><Feather name="plus" size={24} color={palette.accent} /><T variant="callout">{l('Ürün Fotoğraflarını Seç', 'Select Product Photos')}</T><T variant="footnote" color={palette.inkMuted}>{items.length}/6</T></Pressable>

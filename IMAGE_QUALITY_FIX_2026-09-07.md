@@ -20,9 +20,9 @@ Mevcut karşılaştırıcıya **aynı fotoğrafı iki kere** göndererek arıza 
 - Aynı fotoğraf: önce 1/100 ve ret; sonra **100/100 ve kabul**.
 - Tuzluk yerine farklı kupa: **0/100, severe_mismatch=true, ret**.
 - Aynı tuzlukla profesyonel akış: **tek GPT Image 2 Medium üretimi, 90/100 kabul**, üretim ve değerlendirme toplam **126.6 saniye**. Bütçe rezervasyonu mevcut veritabanı/günlük limit üzerinden yapıldı; kullanıcı bakiyesinden test kredisi düşülmedi.
-- Görsel: `apps/api/qa-output/live-diagnosis/fixed-professional.png` (yerel ve gitignored). Önceki hibrit çıktı ve kaynak aynı dizinde. Görseller depoya/build'e eklenmedi.
+- Görsel: `apps/api/qa-output/live-diagnosis/fixed-professional.png` (yerel ve gitignored). Önceki tanı çıktısı ve kaynak aynı dizinde. Görseller depoya/build'e eklenmedi.
 - **Railway anahtarıyla tam çözünürlük remove.bg çağrısı BACKGROUND_PROVIDER_QUOTA_EXCEEDED döndü.** Kullanılabilir ücretli HD kredi olmadan full kesim doğrulanamaz/çalışamaz. Satın alma yapılmadı. Eski ücretsiz preview'nun büyütülmesi gerçek çözünürlük çözümü değildir.
-- Kimliği Koru hâlâ kaynak ürün pikselleriyle kompozisyon yapar; kötü kaynak ışığını veya camın içindeki eski ortam yansımalarını profesyonel yeniden çekim gibi onaramaz.
+- Eski yerel ürün-yapıştırma akışı kaldırıldı; profesyonel yeniden çekim doğrudan GPT Image 2 hattında çalışır.
 - Bütün modlar için gerçek insan kabul oranı ölçülmedi. Tek tuzluk testi “tüm ürünlerde kusursuz” kanıtı değildir. Kıyafet/takı/ev/araç gerçek veri seti testi ve gecikme optimizasyonu kalır.
 
 Test komutu: `npm test --workspace apps/api` — 22 dosyada 116 test geçti. `vitest.config.ts` test .env izolasyonunu ve aynı storage klasörünü silen entegrasyon testlerinin sıralı çalışmasını varsayılan yapar. API build/typecheck ve mobil typecheck de çalıştırıldı.

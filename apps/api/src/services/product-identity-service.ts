@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { AppConfig } from "../config.js";
 import type { VisualizationMode, VisualizationSubtype } from "../domain.js";
 
-export type ProductIdentityRoute = "identity_preserved" | "generative";
+export type ProductIdentityRoute = "strict_validation" | "generative";
 export type ProductKind = "shoe" | "furniture" | "simple_accessory" | "other";
 
 export type ProductRiskAssessment = {
@@ -142,7 +142,7 @@ export class ProductIdentityService implements ProductIdentityAnalyzer {
       };
     } catch (error) {
       console.warn("Ürün kimlik risk analizi başarısız; güvenli rota seçildi:", error instanceof Error ? error.message : error);
-      return conservativeAssessment("Ürün riski doğrulanamadığı için Kimliği Koru seçildi.");
+      return conservativeAssessment("Ürün riski doğrulanamadığı için sıkı kimlik doğrulaması seçildi.");
     }
   }
 
@@ -312,7 +312,7 @@ export class ProductIdentityService implements ProductIdentityAnalyzer {
 
 export function chooseProductIdentityRoute(productKind: ProductKind, transparentOrGlass: boolean, criticalTextOrLogo: boolean): ProductIdentityRoute {
   const allowed = productKind === "shoe" || productKind === "furniture" || productKind === "simple_accessory";
-  return allowed && !transparentOrGlass && !criticalTextOrLogo ? "generative" : "identity_preserved";
+  return allowed && !transparentOrGlass && !criticalTextOrLogo ? "generative" : "strict_validation";
 }
 
 export function identityScoresPass(
@@ -329,7 +329,7 @@ export function identityScoresPass(
 }
 
 function conservativeAssessment(reason: string): ProductRiskAssessment {
-  return { route: "identity_preserved", productKind: "other", transparentOrGlass: false, criticalTextOrLogo: true, reasons: [reason], confident: false };
+  return { route: "strict_validation", productKind: "other", transparentOrGlass: false, criticalTextOrLogo: true, reasons: [reason], confident: false };
 }
 
 function failedComparison(reason: string): ProductIdentityComparison {

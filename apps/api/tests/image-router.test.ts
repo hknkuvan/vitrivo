@@ -10,7 +10,6 @@ import {
 
 const GENERATIVE_KEYS = [
   "background_remove",
-  "identity_lock",
   "professional_reshoot",
   "clothing_try_on",
   "placement_jewelry",

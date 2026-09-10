@@ -97,7 +97,6 @@ describe("Q02 — HTTP: reddedilen girdide iş oluşmaz, kredi hareket etmez", (
     STORAGE_MODE: "local",
     GLOBAL_RATE_LIMIT_PER_MINUTE: 1000,
     AUTH_RATE_LIMIT_PER_MINUTE: 1000,
-    IMAGE_COMPOSITION_MODE: "local",
     BACKGROUND_REMOVAL_MODE: "local-basic",
     WELCOME_CREDIT_AMOUNT: 0
   });

@@ -41,11 +41,11 @@ describe("kimlik kontrolü gözlemlenebilirliği ve maliyet sınırı", () => {
       assess: async () => ({ route: "generative", productKind: "shoe", transparentOrGlass: false, criticalTextOrLogo: false, reasons: [] }),
       compare: async () => failed
     };
-    const config = readConfig({ NODE_ENV: "test", IMAGE_AI_PROVIDER: "openai", IMAGE_COMPOSITION_MODE: "openai", OPENAI_API_KEY: "test-key" });
+    const config = readConfig({ NODE_ENV: "test", IMAGE_AI_PROVIDER: "openai", OPENAI_API_KEY: "test-key" });
     const service = new ImageService(config, undefined, new SceneGenerationService(config, fakeFetch), storage, analyzer);
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => undefined);
 
-    // Hakan kararı: ikinci kimlik hatasında artık Kimliği Koru'ya sessiz düşmüyor, hata fırlatıp iade ediyor.
+    // İkinci kimlik hatasında sonuç gizlenir, hata fırlatılır ve kredi iade edilir.
     await expect(service.composeProfessional("source.png", "white_studio", "user-1", [], "fashion", "job-abc-123")).rejects.toThrow(/kimliği yeterince korunamadı/);
 
     const identityLogs = logSpy.mock.calls
@@ -82,7 +82,7 @@ describe("kimlik kontrolü gözlemlenebilirliği ve maliyet sınırı", () => {
       assess: async () => ({ route: "generative", productKind: "shoe", transparentOrGlass: false, criticalTextOrLogo: false, reasons: [] }),
       compare: async () => failed // her karşılaştırma başarısız — worker'ın ekstra üretim yapmadığını kanıtlar
     };
-    const config = readConfig({ NODE_ENV: "test", IMAGE_AI_PROVIDER: "openai", IMAGE_COMPOSITION_MODE: "openai", OPENAI_API_KEY: "test-key" });
+    const config = readConfig({ NODE_ENV: "test", IMAGE_AI_PROVIDER: "openai", OPENAI_API_KEY: "test-key" });
     const imageService = new ImageService(config, undefined, new SceneGenerationService(config, fakeFetch), storage, analyzer);
     const store = new MemoryStore();
     await store.createUser({ id: "u1", email: "worker-test@example.com", createdAt: new Date().toISOString() });

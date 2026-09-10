@@ -58,7 +58,7 @@ export interface Store {
   reserveBudget(provider: string, operation: string, estimatedUsd: number, dailyCapUsd: number): Promise<{ reserved: boolean; reservationId?: string }>;
   /** Gerçek kullanım biliniyorsa rezervasyonu kesin tutara uzlaştırır (fazlası günlük toplamdan düşer). */
   settleBudget(reservationId: string, actualUsd: number): Promise<void>;
-  /** Hiç ücretli çağrı yapılmadıysa (ör. identity_preserved rotası) rezervasyonu tamamen serbest bırakır. */
+  /** Ücretli çağrı başlamadan iş kesildiyse rezervasyonu tamamen serbest bırakır. */
   releaseBudget(reservationId: string): Promise<void>;
   /** Deletes object-ownership rows past their retention window and terminal jobs older than it. R2/local file bytes are not touched here — R2 lifecycle rules handle those. */
   purgeExpired(): Promise<{ objectsDeleted: number; jobsDeleted: number }>;

@@ -46,17 +46,11 @@ npm run build
 npm audit --omit=dev
 ```
 
-`apps/api/.env` dosyası hazırdır. `BACKGROUND_REMOVAL_MODE=auto` önce düz fonları ücretsiz yerel
-algoritmayla işler; karmaşık arka planlarda `FAL_KEY` varsa BiRefNet v2 kullanır. Auto modu artık
-PhotoRoom'u kendiliğinden seçmez; PhotoRoom yalnızca bilinçli olarak `BACKGROUND_REMOVAL_MODE=photoroom`
-ayarlandığında çağrılır. Böylece bitmiş bir PhotoRoom kotasına yanlışlıkla istek gönderilmez.
-`OPENAI_API_KEY` Türkçe ilan metnini yapay zekâyla üretmek için isteğe bağlıdır; boşken yerel şablon çalışır.
-Anahtar bulunduğunda standart üretim hibrit çalışır: `gpt-image-2` yalnızca düşük maliyetli arka planı
-üretir, gerçek ürün kesiti gölgeyle birlikte sahneye kodla yerleştirilir. `POST /api/images/compose`
-isteğinde `mode=hybrid` 1 kredi, `mode=perspective` tam AI düzenlemesi 3 kredi kullanır.
-Tam AI kalitesi `OPENAI_IMAGE_QUALITY=medium`, hibrit arka plan kalitesi
-`OPENAI_BACKGROUND_QUALITY=low` ile ayarlanır. Ücretsiz yerel kompozisyona dönmek için
-`IMAGE_COMPOSITION_MODE=local` kullanılabilir.
+`apps/api/.env` dosyası hazırdır. Beyaz fon işlemi `gpt-image-2` low, profesyonel yeniden çekim
+ve gerçek hayatta gör modları `gpt-image-2` medium kullanır. `POST /api/images/compose` yalnız
+profesyonel üretim kabul eder ve 3 kredi tüketir; düşük kaliteli yerel kompozisyon veya sessiz
+sağlayıcı fallback'i yoktur. Gerçek şeffaf PNG gerektiğinde ayrı `transparent` akışı yalnızca
+yapılandırılmış remove.bg veya PhotoRoom segmentasyon sağlayıcısını kullanır.
 
 Tam AI (`perspective`) sonucu üretildikten sonra `POST /api/images/angle-variant`
 (`scene_id`, `angle: three_quarter_left | high_angle | close_up`) ile 1 krediye ek kamera

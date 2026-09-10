@@ -56,7 +56,7 @@ describe("profesyonel çekim güvenli yönlendirmesi", () => {
       assess: async () => ({ route: "generative", productKind: "shoe", transparentOrGlass: false, criticalTextOrLogo: false, reasons: [] }),
       compare: async () => comparisons.shift()!
     };
-    const config = readConfig({ NODE_ENV: "test", IMAGE_AI_PROVIDER: "openai", IMAGE_COMPOSITION_MODE: "openai", OPENAI_API_KEY: "test-key" });
+    const config = readConfig({ NODE_ENV: "test", IMAGE_AI_PROVIDER: "openai", OPENAI_API_KEY: "test-key" });
     const service = new ImageService(config, undefined, new SceneGenerationService(config, fakeFetch), storage, analyzer);
 
     const result = await service.composeProfessional("source.png", "white_studio", "user", [], "fashion");
@@ -78,7 +78,7 @@ describe("profesyonel çekim güvenli yönlendirmesi", () => {
     }) as typeof fetch;
     const analyzer: ProductIdentityAnalyzer = {
       available: () => true,
-      assess: async () => ({ route: "identity_preserved", productKind: "other", transparentOrGlass: true, criticalTextOrLogo: true, reasons: ["glass", "logo"], confident: true }),
+      assess: async () => ({ route: "strict_validation", productKind: "other", transparentOrGlass: true, criticalTextOrLogo: true, reasons: ["glass", "logo"], confident: true }),
       compare: async () => passed
     };
     const config = readConfig({ NODE_ENV: "test", OPENAI_API_KEY: "test-key" });
@@ -102,7 +102,7 @@ describe("profesyonel çekim güvenli yönlendirmesi", () => {
     }) as typeof fetch;
     const analyzer: ProductIdentityAnalyzer = {
       available: () => true,
-      assess: async () => ({ route: "identity_preserved", productKind: "other", transparentOrGlass: true, criticalTextOrLogo: true, reasons: ["fallback"], confident: false }),
+      assess: async () => ({ route: "strict_validation", productKind: "other", transparentOrGlass: true, criticalTextOrLogo: true, reasons: ["fallback"], confident: false }),
       compare: async () => passed
     };
     const config = readConfig({ NODE_ENV: "test", OPENAI_API_KEY: "test-key" });

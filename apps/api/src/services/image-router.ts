@@ -15,7 +15,6 @@ export const ROUTE_TABLE_VERSION = "2026-09-08-r5";
 export type RouteKey =
   | "background_remove"
   | "background_cutout"
-  | "identity_lock"
   | "professional_reshoot"
   | "clothing_try_on"
   | "placement_jewelry"
@@ -41,7 +40,6 @@ const TABLE: Record<RouteKey, Omit<ResolvedRoute, "key">> = {
   // Dahili sahne kompoziti için gereken alfa kesimi ayrı ve üretken olmayan rotada kalır.
   background_remove: { provider: "openai", model: "gpt-image-2", beta: false },
   background_cutout: { provider: "removebg", model: "removebg-product", beta: false },
-  identity_lock: { ...GENERATIVE, beta: false },
   professional_reshoot: { ...GENERATIVE, beta: false },
   clothing_try_on: { ...GENERATIVE, beta: true },
   placement_jewelry: { ...GENERATIVE, beta: false },

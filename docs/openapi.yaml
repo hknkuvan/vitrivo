@@ -227,7 +227,7 @@ paths:
   /images/compose:
     post:
       security: [{ bearerAuth: [] }]
-      summary: Ürünü hibrit veya perspektif modunda seçilen sahneye yerleştirir
+      summary: Ürünü GPT Image 2 ile seçilen sahnede profesyonel olarak yeniden çeker
       requestBody:
         required: true
         content:
@@ -240,9 +240,9 @@ paths:
                 scene_id: { $ref: '#/components/schemas/SceneId' }
                 mode:
                   type: string
-                  enum: [hybrid, perspective]
-                  default: hybrid
-                  description: Hibrit mod 1, tam AI perspektif modu 3 kredi tüketir.
+                  enum: [perspective]
+                  default: perspective
+                  description: Profesyonel GPT Image 2 Medium üretimi 3 kredi tüketir.
       responses:
         '202': { description: Oluşturulan görsel URL'si }
         '402': { description: Kredi yetersiz }

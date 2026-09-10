@@ -75,30 +75,6 @@ describe("SceneGenerationService — V31: tek motor gpt-image-2, sabit quality=m
     ).rejects.toMatchObject({ code: "CLOTHING_TRYON_PROVIDER_NOT_CONFIGURED", statusCode: 503 });
   });
 
-  it("hibrit mod için ürünsüz arka planı sabit medium kalitede ister", async () => {
-    const generated = await sharp({ create: { width: 1024, height: 1024, channels: 3, background: "#dfdfdf" } }).png().toBuffer();
-    let capturedBody: Record<string, unknown> | undefined;
-    let capturedUrl = "";
-    const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
-      capturedUrl = String(url);
-      capturedBody = JSON.parse(String(init?.body));
-      return new Response(JSON.stringify({ data: [{ b64_json: generated.toString("base64") }] }), {
-        status: 200,
-        headers: { "content-type": "application/json" }
-      });
-    }) as typeof fetch;
-    const config = readConfig({ NODE_ENV: "test", OPENAI_API_KEY: "test-key", IMAGE_COMPOSITION_MODE: "hybrid" });
-
-    const result = await new SceneGenerationService(config, fakeFetch).generateBackground("white_studio");
-
-    expect(capturedUrl).toContain("/v1/images/generations");
-    expect(capturedBody?.model).toBe("gpt-image-2");
-    expect(capturedBody?.quality).toBe("medium");
-    expect(capturedBody?.size).toBe("1024x1024");
-    expect(String(capturedBody?.prompt)).toContain("no product");
-    expect((await sharp(result).metadata()).width).toBe(1024);
-  });
-
   it("GPT-Image-2 sahne düzenlemesini medium kalite ve ürün koruma talimatıyla gönderir", async () => {
     const generated = await sharp({ create: { width: 1024, height: 1024, channels: 3, background: "white" } }).png().toBuffer();
     let capturedForm: FormData | undefined;
@@ -109,7 +85,7 @@ describe("SceneGenerationService — V31: tek motor gpt-image-2, sabit quality=m
         headers: { "content-type": "application/json" }
       });
     }) as typeof fetch;
-    const config = readConfig({ NODE_ENV: "test", OPENAI_API_KEY: "test-key", IMAGE_COMPOSITION_MODE: "openai" });
+    const config = readConfig({ NODE_ENV: "test", OPENAI_API_KEY: "test-key" });
     const product = await sharp({ create: { width: 300, height: 400, channels: 4, background: "#2878c8" } }).png().toBuffer();
     const result = await new SceneGenerationService(config, fakeFetch).generate(product, "wood_table");
 
@@ -130,7 +106,7 @@ describe("SceneGenerationService — V31: tek motor gpt-image-2, sabit quality=m
       capturedForm = init?.body as FormData;
       return new Response(JSON.stringify({ data: [{ b64_json: generated.toString("base64") }] }), { status: 200 });
     }) as typeof fetch;
-    const config = readConfig({ NODE_ENV: "test", OPENAI_API_KEY: "test-key", IMAGE_COMPOSITION_MODE: "openai" });
+    const config = readConfig({ NODE_ENV: "test", OPENAI_API_KEY: "test-key" });
     const references = await Promise.all(["#d22f4f", "#2f5fd2", "#2fa265"].map((background) =>
       sharp({ create: { width: 700, height: 900, channels: 3, background } }).jpeg().toBuffer()
     ));
@@ -169,7 +145,7 @@ describe("SceneGenerationService — V31: tek motor gpt-image-2, sabit quality=m
         headers: { "content-type": "application/json" }
       });
     }) as typeof fetch;
-    const config = readConfig({ NODE_ENV: "test", OPENAI_API_KEY: "test-key", IMAGE_COMPOSITION_MODE: "openai" });
+    const config = readConfig({ NODE_ENV: "test", OPENAI_API_KEY: "test-key" });
     const hero = await sharp({ create: { width: 1024, height: 1024, channels: 4, background: "#2878c8" } }).png().toBuffer();
     const result = await new SceneGenerationService(config, fakeFetch).generateAngleVariant(hero, "white_studio", "three_quarter_left");
 

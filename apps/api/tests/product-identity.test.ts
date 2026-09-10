@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { chooseProductIdentityRoute, identityScoresPass } from "../src/services/product-identity-service.js";
 
 describe("ürün kimliği güvenlik kuralları", () => {
-  it("cam, şeffaf veya kritik yazılı ürünleri Kimliği Koru rotasına alır", () => {
-    expect(chooseProductIdentityRoute("simple_accessory", true, false)).toBe("identity_preserved");
-    expect(chooseProductIdentityRoute("shoe", false, true)).toBe("identity_preserved");
-    expect(chooseProductIdentityRoute("other", false, false)).toBe("identity_preserved");
+  it("cam, şeffaf veya kritik yazılı ürünleri sıkı doğrulama rotasına alır", () => {
+    expect(chooseProductIdentityRoute("simple_accessory", true, false)).toBe("strict_validation");
+    expect(chooseProductIdentityRoute("shoe", false, true)).toBe("strict_validation");
+    expect(chooseProductIdentityRoute("other", false, false)).toBe("strict_validation");
   });
 
   it("yalnızca güvenli ayakkabı, mobilya ve sade aksesuarda üretken rotaya izin verir", () => {

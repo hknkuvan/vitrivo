@@ -83,7 +83,7 @@ function VitrivoApp() {
   const [resultKeysByUrl, setResultKeysByUrl] = useState<Record<string, string>>({});
   const [resultView, setResultView] = useState<'compare' | 'after' | 'variants'>('compare');
   const [basicMode, setBasicMode] = useState(false);
-  const [compositionMode, setCompositionMode] = useState<'hybrid' | 'openai' | 'local'>('local');
+  const [compositionMode, setCompositionMode] = useState<'openai' | 'local'>('local');
   const [busy, setBusy] = useState<string>();
   const [step, setStep] = useState(0);
   const [activeJobId, setActiveJobId] = useState<string>();
@@ -343,7 +343,7 @@ function VitrivoApp() {
       setRenderMode('perspective');
       if (!selectedScene) setScene(scenes[2]);
     } else {
-      setRenderMode('hybrid');
+      setRenderMode('background_white');
     }
     withAiConsent(() => chooseImageSource(intent));
   }
@@ -474,7 +474,7 @@ function VitrivoApp() {
     setProfessionalReferenceKeys(uploadedScanImages.map((item) => item.objectKey).slice(0, 3));
     setImage(chosen); setUploadedObjectKey(uploaded?.objectKey); setQuality(uploaded?.quality);
     setPackageKind(kind); setPhotoToolIntent(kind === 'quick_listing' ? 'remove_background' : 'professional_reshoot');
-    if (kind === 'quick_listing') { setRenderMode('hybrid'); setScene(scenes[0]); }
+    if (kind === 'quick_listing') { setRenderMode('background_white'); setScene(scenes[0]); }
     else if (kind === 'pro_reshoot') { setRenderMode('perspective'); setScene(scenes[2]); }
     else { setRenderMode('perspective'); setScene(scenes[2]); }
     setResultURL(undefined); setResultURLs([]); setResultLabels([]); setResultObjectKey(undefined); setResultCaption(undefined); setScreen('scene');
@@ -483,12 +483,11 @@ function VitrivoApp() {
   function acceptImage(asset: ImagePicker.ImagePickerAsset, intent: PhotoToolIntent = photoToolIntent) {
     setImage(toPickedImage(asset));
     // Keep the route selected before opening the native camera/library picker.
-    // Resetting every selection to quick_listing silently downgraded Professional
-    // Reshoot to the cutout + hybrid compositor.
+    // Resetting every selection to quick_listing silently downgraded Professional Reshoot.
     setPhotoToolIntent(intent);
     const isWhiteBackground = intent === 'white_background' || intent === 'remove_background';
     setPackageKind(isWhiteBackground ? 'quick_listing' : 'pro_reshoot');
-    setRenderMode(isWhiteBackground ? 'hybrid' : 'perspective');
+    setRenderMode(isWhiteBackground ? 'background_white' : 'perspective');
     setProfessionalReferenceKeys([]);
     setUploadedObjectKey(undefined); setQuality(undefined);
     setResultURL(undefined); setResultURLs([]); setResultLabels([]); setResultObjectKey(undefined); setResultCaption(undefined); setResultJobId(undefined);
@@ -579,7 +578,7 @@ function VitrivoApp() {
     setResultCaption(caption);
     setResultJobId(job.id);
     setResultKind(caption ? 'visualization' : 'studio');
-    setCompositionMode(job.processing_mode === 'openai' ? 'openai' : job.processing_mode === 'hybrid' ? 'hybrid' : 'local');
+    setCompositionMode(job.processing_mode === 'openai' ? 'openai' : 'local');
     setCredits((await requestJSON<{ balance: number }>('/api/credits', {}, authToken)).balance);
     setScreen('result'); setActiveJobId(undefined);
     await SecureStore.deleteItemAsync(ACTIVE_JOB_KEY);
@@ -647,7 +646,7 @@ function VitrivoApp() {
     let active: ActiveJob | undefined;
     try {
       active = JSON.parse(raw) as ActiveJob;
-      const resumedRenderMode = active.renderMode ?? 'hybrid';
+      const resumedRenderMode = active.renderMode === 'perspective' ? 'perspective' : 'background_white';
       setRenderMode(resumedRenderMode);
       if (active.sceneId) setScene(scenes.find((item) => item.id === active!.sceneId) ?? scenes[0]);
       const isVisualization = active.stage === 'visualize';
@@ -813,7 +812,7 @@ function VitrivoApp() {
 
         <T variant="headline" style={{ marginBottom: space.sm }}>{l('Katalog & Marka', 'Catalog & Brand')}</T>
         <View style={{ borderRadius: radius.lg, overflow: 'hidden', marginBottom: space.xl, ...shadow.card }}>
-          {toolRow('copy', l('Toplu Katalog', 'Batch Catalog'), l('6 ürüne kadar aynı sahnede sıraya alın', 'Queue up to 6 products in one scene'), l('Ürün başı 1', '1 per item'), () => token ? withAiConsent(() => setScreen('batch')) : openAuthentication('tools'))}
+          {toolRow('copy', l('Toplu Katalog', 'Batch Catalog'), l('6 ürüne kadar aynı sahnede profesyonel üretim', 'Professional production for up to 6 products in one scene'), l('Ürün başı 3', '3 per item'), () => token ? withAiConsent(() => setScreen('batch')) : openAuthentication('tools'))}
           {toolRow('camera', l('Çekim Rehberi', 'Camera Guide'), l('Kadraj çizgileriyle daha doğru fotoğraf çekin', 'Capture better photos with framing guides'), l('Ücretsiz', 'Free'), () => setScreen('camera-guide'))}
         </View>
 
@@ -1068,7 +1067,7 @@ function VitrivoApp() {
                 <T variant="headline" style={{ flex: 1 }}>{l('Profesyonel Yeniden Çekim', 'Professional Reshoot')}</T>
                 <T variant="caption" color={palette.accent}>{l('3 KREDİ', '3 CREDITS')}</T>
               </View>
-              <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.xs }}>{l('Orijinal fotoğraf doğrudan GPT Image 2 ile yeniden çekilir; arka plan kesme veya hibrit yapıştırma kullanılmaz.', 'The original photo is re-shot directly with GPT Image 2; no background cutout or hybrid compositing is used.')}</T>
+              <T variant="footnote" color={palette.inkMuted} style={{ marginTop: space.xs }}>{l('Orijinal fotoğraf doğrudan GPT Image 2 ile profesyonel olarak yeniden çekilir.', 'The original photo is professionally re-shot directly with GPT Image 2.')}</T>
             </Card>
             <T variant="caption" color={palette.inkMuted} style={{ marginTop: space.md, marginBottom: space.sm }}>{l('SAHNE', 'SCENE')}</T>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.md }}>

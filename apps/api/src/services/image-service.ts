@@ -1,10 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import sharp from "sharp";
 import type { AppConfig } from "../config.js";
-import type { AngleVariant, CompositionStrategy, SceneId, VisualizationMode, VisualizationSubtype } from "../domain.js";
+import type { AngleVariant, SceneId, VisualizationMode, VisualizationSubtype } from "../domain.js";
 import { BackgroundRemovalService, SEGMENTATION_VERSION } from "./background-removal-service.js";
 import { ROUTE_TABLE_VERSION, estimateRouteCostUsd, resolveRoute, routeForVisualization } from "./image-router.js";
-import { HybridCompositionService } from "./hybrid-composition-service.js";
 import { ImageQualityService } from "./image-quality-service.js";
 import { PerspectiveCorrectionService, type PerspectivePoint } from "./perspective-correction-service.js";
 import { SceneGenerationService, type OpenAiQuality } from "./scene-generation-service.js";
@@ -59,7 +58,7 @@ function logIdentityCheck(entry: {
   placementScore?: number;
   reasons?: string[];
   evaluationAvailable?: boolean;
-  outcome: "identity_preserved_route" | "identity_preserved_fallback" | "generated" | "rejected";
+  outcome: "generated" | "rejected";
 }) {
   console.log(JSON.stringify({
     event: "product_identity_check",
@@ -76,24 +75,15 @@ function logIdentityCheck(entry: {
   }));
 }
 
-const sceneBackgrounds: Record<SceneId, string> = {
-  white_studio: `<svg width="1200" height="1200"><rect width="1200" height="1200" fill="#fff"/></svg>`,
-  wood_table: `<svg width="1200" height="1200"><defs><linearGradient id="g" y2="1"><stop stop-color="#efe3d2"/><stop offset=".62" stop-color="#e5d2b7"/><stop offset=".63" stop-color="#a9794f"/><stop offset="1" stop-color="#7a5032"/></linearGradient></defs><rect width="1200" height="1200" fill="url(#g)"/></svg>`,
-  lifestyle_indoor: `<svg width="1200" height="1200"><defs><linearGradient id="g"><stop stop-color="#f3eadf"/><stop offset="1" stop-color="#d8e2d4"/></linearGradient><filter id="b"><feGaussianBlur stdDeviation="30"/></filter></defs><rect width="1200" height="1200" fill="url(#g)"/><circle cx="950" cy="250" r="150" fill="#8da786" opacity=".55" filter="url(#b)"/><rect x="100" y="760" width="1000" height="300" rx="60" fill="#d0bda6" opacity=".75"/></svg>`,
-  outdoor: `<svg width="1200" height="1200"><defs><linearGradient id="g" y2="1"><stop stop-color="#bfe3ff"/><stop offset=".55" stop-color="#eaf7ff"/><stop offset=".56" stop-color="#a8cc83"/><stop offset="1" stop-color="#648d52"/></linearGradient><filter id="b"><feGaussianBlur stdDeviation="20"/></filter></defs><rect width="1200" height="1200" fill="url(#g)"/><circle cx="180" cy="180" r="90" fill="#fff4b3" opacity=".85" filter="url(#b)"/></svg>`
-};
-
 export class ImageService {
   private readonly backgroundRemoval: BackgroundRemovalService;
   private readonly sceneGeneration: SceneGenerationService;
-  private readonly hybridComposition = new HybridCompositionService();
   private readonly imageQuality = new ImageQualityService();
   private readonly perspectiveCorrection = new PerspectiveCorrectionService();
   private readonly shapeAnalysis = new ShapeAnalysisService();
   private readonly inputGate = new InputGateService();
   private readonly productIdentity: ProductIdentityAnalyzer;
   private readonly storage: ObjectStorage;
-  private readonly backgroundRequests = new Map<SceneId, Promise<Buffer>>();
 
   constructor(
     private readonly config: AppConfig,
@@ -375,48 +365,9 @@ export class ImageService {
     return { objectKey: outputKey };
   }
 
-  async compose(objectKey: string, sceneId: SceneId, userId = "anonymous", strategy: CompositionStrategy = "hybrid", referenceObjectKeys: string[] = [], jobId?: string) {
-    const input = await this.storage.get(objectKey);
-    const activeMode = this.sceneGeneration.activeMode();
-    if (activeMode !== "local" && (strategy === "perspective" || activeMode === "openai")) {
-      // Professional mode uses the original multi-angle photos. The cutout is only
-      // a fallback for older clients and must not replace richer identity references.
-      // V01: bu dal her koşulda (IMAGE_COMPOSITION_MODE=openai dahil) composeProfessional
-      // ile aynı kimlik koruma hattından geçer — sağlayıcı ayarı güvenlik rotasını atlayamaz.
-      const sourceKeys = referenceObjectKeys.length > 0 ? referenceObjectKeys.slice(0, 3) : [objectKey];
-      const guarded = await this.generateWithIdentityGuard(sourceKeys, sceneId, "auto", jobId);
-      if (guarded.kind === "identity_preserved") {
-        return this.composeIdentityPreserved(guarded.sourceKey, sceneId, userId, guarded.reasons);
-      }
-      const outputKey = this.objectKey(userId, `${randomUUID()}-${sceneId}-ai.png`);
-      await this.putGeneratedOutput(outputKey, guarded.buffer, "image/png");
-      return {
-        objectKey: outputKey, mode: "openai" as const, provider: "openai" as const, model: "gpt-image-2", quality: "medium" as const,
-        qualityNotice: `Kimlik kontrolü geçti: %${Math.round(guarded.identityScore)}.`, identityScore: guarded.identityScore
-      };
-    }
-
-    if (activeMode === "hybrid") {
-      return this.composeIdentityPreserved(objectKey, sceneId, userId, []);
-    }
-
-    const outputKey = this.objectKey(userId, `${randomUUID()}-${sceneId}.jpg`);
-    const output = await this.composeLocally(input, sceneId);
-    await this.storage.put(outputKey, output, "image/jpeg");
-    return { objectKey: outputKey, mode: "local" as const };
-  }
-
   async composeProfessional(objectKey: string, sceneId: SceneId, userId = "anonymous", referenceObjectKeys: string[] = [], category = "auto", jobId?: string, quality: OpenAiQuality = "medium") {
     const sourceKeys = referenceObjectKeys.length > 0 ? referenceObjectKeys.slice(0, 3) : [objectKey];
-    // Professional Reshoot must remain a real GPT image edit. Risk assessment still
-    // strengthens post-generation identity validation, but must not silently turn
-    // this paid mode into the pixel-composite "Kimliği Koru" route.
-    const guarded = await this.generateWithIdentityGuard(sourceKeys, sceneId, category, jobId, quality, true);
-    if (guarded.kind === "identity_preserved") {
-      // Q04: cam/yazı/logo kritik ürün Kimliği Koru'ya yönlendirildi.
-      const preserved = await this.composeIdentityPreserved(guarded.sourceKey, sceneId, userId, guarded.reasons, quality);
-      return { ...preserved, route: "identity_preserved", routeVersion: ROUTE_TABLE_VERSION, attempts: 0 as const };
-    }
+    const guarded = await this.generateWithIdentityGuard(sourceKeys, sceneId, category, jobId, quality);
     const outputKey = this.objectKey(userId, `${randomUUID()}-${sceneId}-identity-checked.png`);
     await this.putGeneratedOutput(outputKey, guarded.buffer, "image/png");
     return {
@@ -433,27 +384,14 @@ export class ImageService {
     };
   }
 
-  /**
-   * V01/V03 ortak kimlik-koruma hattı: `compose()`'un üretken dalı ve `composeProfessional`
-   * BUNU çağırır — sağlayıcı ayarı (`IMAGE_COMPOSITION_MODE=openai` dahil) bu kontrolü atlayamaz.
-   * En fazla 2 ücretli üretim + karşılaştırma denemesi yapar (bkz. logIdentityCheck).
-   */
-  private async generateWithIdentityGuard(sourceKeys: string[], sceneId: SceneId, category: string, jobId?: string, quality: OpenAiQuality = "medium", forceGenerative = false): Promise<
-    | { kind: "identity_preserved"; sourceKey: string; reasons: string[]; generationAttempts: number }
-    | { kind: "generated"; buffer: Buffer; identityScore: number; generationAttempts: number }
+  /** En fazla iki GPT üretimi yapar; başarısız kimlik eşleşmesinde sonucu gizleyip kredi iadesini tetikler. */
+  private async generateWithIdentityGuard(sourceKeys: string[], sceneId: SceneId, category: string, jobId?: string, quality: OpenAiQuality = "medium"): Promise<
+    { buffer: Buffer; identityScore: number; generationAttempts: number }
   > {
     const references: Buffer[] = [];
     for (const key of sourceKeys) references.push(await this.storage.get(key));
 
     const assessment = await this.productIdentity.assess(references, category);
-    // The removed user-facing Preserve Identity workflow must never capture a paid
-    // Professional Reshoot. Professional requests always remain generative; risk
-    // signals strengthen the post-generation comparison and retry instead.
-    if (!forceGenerative && (assessment.route === "identity_preserved" || !this.productIdentity.available())) {
-      logIdentityCheck({ jobId, route: "identity_preserved", attempts: 0, reasons: assessment.reasons, outcome: "identity_preserved_route" });
-      return { kind: "identity_preserved", sourceKey: sourceKeys[0]!, reasons: assessment.reasons, generationAttempts: 0 };
-    }
-
     // Q04: yakın-kopya referanslar açı kilidini AÇMAZ — gerçek açı değişimi ancak
     // birbirinden yeterince farklı 2+ referansla desteklenir.
     const distinctReferences = await distinctReferenceCount(references);
@@ -476,13 +414,13 @@ export class ImageService {
 
     if (!comparison.passed) {
       // Hakan kararı: otomatik kimlik karşılaştırması ikinci denemede de başarısız olursa
-      // sonucu göstermek yerine krediyi iade et — eski "Kimliği Koru'ya sessiz düş" davranışı kaldırıldı.
+      // sonucu göstermek yerine krediyi iade et; başarısız görsel kullanıcıya sızmaz.
       logIdentityCheck({ jobId, route: assessment.route, attempts, identityScore: comparison.overallScore, reasons: comparison.reasons, outcome: "rejected" });
       throw new IdentityValidationError("Ürün kimliği yeterince korunamadı; sonuç gösterilmedi ve kredi iade edildi.");
     }
 
     logIdentityCheck({ jobId, route: assessment.route, attempts, identityScore: comparison.overallScore, outcome: "generated" });
-    return { kind: "generated", buffer: generated, identityScore: comparison.overallScore, generationAttempts: attempts };
+    return { buffer: generated, identityScore: comparison.overallScore, generationAttempts: attempts };
   }
 
   /**
@@ -653,91 +591,9 @@ export class ImageService {
     };
   }
 
-  private async composeLocally(input: Buffer, sceneId: SceneId) {
-    const product = await sharp(input)
-      .trim({ background: { r: 0, g: 0, b: 0, alpha: 0 }, threshold: 8 })
-      .resize(680, 680, { fit: "inside", withoutEnlargement: true })
-      .png()
-      .toBuffer();
-    const meta = await sharp(product).metadata();
-    const left = Math.round((1200 - (meta.width ?? 680)) / 2);
-    const top = Math.round(650 - (meta.height ?? 680) / 2);
-    const shadow = Buffer.from(`<svg width="700" height="160"><defs><filter id="b"><feGaussianBlur stdDeviation="28"/></filter></defs><ellipse cx="350" cy="80" rx="260" ry="45" fill="#000" opacity=".22" filter="url(#b)"/></svg>`);
-    return sharp(Buffer.from(sceneBackgrounds[sceneId]))
-      .composite([
-        { input: shadow, left: 250, top: 850 },
-        { input: product, left, top: Math.max(120, top) }
-      ])
-      .jpeg({ quality: 90 })
-      .toBuffer();
-  }
-
   private assertIdentityEvaluation(comparison: { evaluationAvailable?: boolean }) {
     if (comparison.evaluationAvailable === false) {
       throw new IdentityValidationError("Sonucun kimlik kontrolü tamamlanamadı; yeniden üretim yapılmadı ve kredi iade edildi.");
-    }
-  }
-
-  /**
-   * "Kimliği Koru": ürün pikselleri hiçbir AI çağrısına girmez, yalnız arka plan gpt-image-2 ile
-   * üretilip (`hybridBackground`) yerelde (Sharp) kompoze edilir — açı/geometri/logo yapı gereği
-   * asla değişmez. Bu yüzden LLM kimlik karşılaştırması gerekmez (karşılaştırılacak bir "sürüklenme"
-   * fiziksel olarak mümkün değil); metadata yine de provider/model/kalite kaydeder.
-   */
-  private async composeIdentityPreserved(sourceObjectKey: string, sceneId: SceneId, userId: string, reasons: string[], quality: OpenAiQuality = "medium") {
-    const source = await this.storage.get(sourceObjectKey);
-    const metadata = await sharp(source).metadata();
-    let cutout = source;
-    let cutoutObjectKey: string | undefined;
-    // An RGBA screenshot can be completely opaque; merely having an alpha channel
-    // does not prove the background has been removed.
-    const hasTransparency = metadata.hasAlpha && (await sharp(source).stats()).channels.at(-1)!.min < 250;
-    if (!hasTransparency) {
-      // Q03: doğrulanmış alfa kesimi. Segmentasyon sağlayıcısı varsa yalnız onun
-      // (assertCutoutQuality'den geçen) çıktısını kullan; kesim başarısızsa hata
-      // yukarı fırlar (worker kredi iade eder) — ASLA üretken fallback yok.
-      const removed = this.backgroundRemoval.supportsAlphaCutout()
-        ? await this.createTransparentCutout(sourceObjectKey, userId)
-        : await this.removeBackground(sourceObjectKey, userId);
-      cutoutObjectKey = removed.objectKey;
-      cutout = await this.storage.get(removed.objectKey);
-    }
-    const background = await this.hybridBackground(sceneId, quality);
-    const output = await this.hybridComposition.compose(cutout, background, sceneId);
-    const outputKey = this.objectKey(userId, `${randomUUID()}-${sceneId}-identity-preserved.png`);
-    await this.storage.put(outputKey, output, "image/png");
-    return {
-      objectKey: outputKey,
-      mode: "hybrid" as const,
-      provider: sceneId === "white_studio" ? "local" as const : "openai" as const,
-      model: sceneId === "white_studio" ? undefined : "gpt-image-2",
-      quality: sceneId === "white_studio" ? undefined : quality,
-      intermediateObjectKey: cutoutObjectKey,
-      qualityNotice: reasons.filter(Boolean).slice(0, 3).join(" ") || "Ürün pikselleri Kimliği Koru yöntemiyle korundu."
-    };
-  }
-
-  /**
-   * "Kimliği Koru" sahnesi. Ürün pikselleri bu çağrıya hiç girmez — yalnızca boş ortam üretilir,
-   * çağıran onu lokal olarak (Sharp ile) ürünün üzerine kompoze eder. HER ZAMAN gpt-image-2
-   * `quality=medium` kullanır (`identityLockScene`); başka modele düşmez.
-   */
-  private async hybridBackground(sceneId: SceneId, quality: OpenAiQuality = "medium") {
-    if (sceneId === "white_studio") {
-      return sharp({ create: { width: 1024, height: 1024, channels: 3, background: "#ffffff" } }).png().toBuffer();
-    }
-    const cacheKey = `system/scenes/identity-lock-v2-gpt-image-2-${quality}-${sceneId}.png`;
-    try {
-      return await this.storage.get(cacheKey);
-    } catch {
-      const pending = this.backgroundRequests.get(sceneId);
-      if (pending) return pending;
-      const request = this.sceneGeneration.identityLockScene(sceneId, quality).then(async (background) => {
-        await this.storage.put(cacheKey, background, "image/png");
-        return background;
-      }).finally(() => this.backgroundRequests.delete(sceneId));
-      this.backgroundRequests.set(sceneId, request);
-      return request;
     }
   }
 

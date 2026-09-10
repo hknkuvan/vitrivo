@@ -5,7 +5,6 @@ import { readConfig } from "../src/config.js";
 import type { ImageJob } from "../src/domain.js";
 import { ImageJobWorker } from "../src/job-worker.js";
 import { ImageService } from "../src/services/image-service.js";
-import { BackgroundRemovalService } from "../src/services/background-removal-service.js";
 import type { ObjectStorage } from "../src/services/object-storage.js";
 import type { ProductIdentityAnalyzer, ProductIdentityComparison } from "../src/services/product-identity-service.js";
 import { SceneGenerationService } from "../src/services/scene-generation-service.js";
@@ -31,7 +30,7 @@ const failed: ProductIdentityComparison = {
 
 function sleep(ms: number) { return new Promise((resolve) => setTimeout(resolve, ms)); }
 
-describe("Kimliği Koru + Profesyonel Yeniden Çekim — zorunlu gpt-image-2", () => {
+describe("Beyaz Fon + Profesyonel Yeniden Çekim — zorunlu gpt-image-2", () => {
   it("Arka Planı Kaldır: onaylı sıkı promptla gpt-image-2 low ve opak beyaz PNG ister", async () => {
     const source = await sharp({ create: { width: 500, height: 500, channels: 3, background: "#ccaa88" } }).jpeg().toBuffer();
     const generated = await sharp({ create: { width: 1024, height: 1024, channels: 3, background: "#ffffff" } }).png().toBuffer();
@@ -92,53 +91,6 @@ describe("Kimliği Koru + Profesyonel Yeniden Çekim — zorunlu gpt-image-2", (
     expect(finalJob?.creditRefunded).toBe(true);
     expect(await store.creditBalance("u-white")).toBe(1);
     expect(providerCalls).toBe(1);
-  });
-
-  it("opaque RGBA is segmented instead of pasting the entire original background", async () => {
-    const source = await sharp({create:{width:500,height:500,channels:4,background:'white'}}).png().toBuffer();
-    const cutout = await sharp({create:{width:500,height:500,channels:4,background:{r:0,g:0,b:0,alpha:0}}})
-      .composite([{input:Buffer.from('<svg width="200" height="300"><rect width="200" height="300" fill="red"/></svg>'),left:150,top:100}]).png().toBuffer();
-    const config = readConfig({NODE_ENV:'test',IMAGE_COMPOSITION_MODE:'hybrid',BACKGROUND_REMOVAL_MODE:'removebg',REMOVE_BG_API_KEY:'test'});
-    let cuts = 0;
-    const removal = new BackgroundRemovalService(config,(async()=>{cuts++;return new Response(cutout,{status:200});}) as typeof fetch);
-    const storage = new MemoryStorage();storage.objects.set('opaque.png',source);
-    const result = await new ImageService(config,removal,undefined,storage).compose('opaque.png','white_studio');
-    expect(cuts).toBe(1);
-    expect(result.mode).toBe('hybrid');
-  });
-  it("Kimliği Koru: sahne gpt-image-2 images/generations ile üretilir, model/OpenAI dışında hiçbir çağrı yapılmaz", async () => {
-    const source = await sharp({ create: { width: 500, height: 500, channels: 4, background: {r:0,g:0,b:0,alpha:0} } }).composite([{input:Buffer.from('<svg width="240" height="320"><rect width="240" height="320" fill="#3355cc"/></svg>'),left:130,top:90}]).png().toBuffer();
-    const scene = await sharp({ create: { width: 1024, height: 1024, channels: 3, background: "#eeeeee" } }).png().toBuffer();
-    const storage = new MemoryStorage(); storage.objects.set("product.png", source);
-    const requests: { url: string; body: unknown }[] = [];
-    const fakeFetch = (async (url: string, init: RequestInit) => {
-      requests.push({ url: String(url), body: init.body });
-      return new Response(JSON.stringify({ data: [{ b64_json: scene.toString("base64") }] }), { status: 200 });
-    }) as typeof fetch;
-    const config = readConfig({ NODE_ENV: "test", IMAGE_AI_PROVIDER: "bfl", BFL_API_KEY: "unused-bfl-key", IMAGE_COMPOSITION_MODE: "hybrid", OPENAI_API_KEY: "test-key" });
-    const service = new ImageService(config, undefined, new SceneGenerationService(config, fakeFetch), storage);
-
-    const result = await service.compose("product.png", "wood_table", "user", "hybrid", []);
-
-    expect(requests).toHaveLength(1);
-    expect(requests[0]!.url).toBe("https://api.openai.com/v1/images/generations");
-    const payload = JSON.parse(String(requests[0]!.body));
-    expect(payload.model).toBe("gpt-image-2");
-    expect(result.mode).toBe("hybrid");
-    expect((result as { provider?: string }).provider).toBe("openai");
-    expect((result as { model?: string }).model).toBe("gpt-image-2");
-  });
-
-  it("Kimliği Koru: OpenAI yapılandırılmadıysa BFL yapılandırılmış olsa bile sessizce ona düşmez, 503 verir", async () => {
-    const source = await sharp({ create: { width: 500, height: 500, channels: 4, background: {r:0,g:0,b:0,alpha:0} } }).composite([{input:Buffer.from('<svg width="240" height="320"><rect width="240" height="320" fill="#3355cc"/></svg>'),left:130,top:90}]).png().toBuffer();
-    const storage = new MemoryStorage(); storage.objects.set("product.png", source);
-    let generationCalls = 0;
-    const fakeFetch = (async () => { generationCalls += 1; throw new Error("must never call any provider"); }) as typeof fetch;
-    const config = readConfig({ NODE_ENV: "test", IMAGE_AI_PROVIDER: "bfl", BFL_API_KEY: "would-silently-be-used-before", IMAGE_COMPOSITION_MODE: "hybrid", OPENAI_API_KEY: undefined });
-    const service = new ImageService(config, undefined, new SceneGenerationService(config, fakeFetch), storage);
-
-    await expect(service.compose("product.png", "wood_table", "user", "hybrid", [])).rejects.toMatchObject({ statusCode: 503, code: "IDENTITY_LOCK_PROVIDER_NOT_CONFIGURED" });
-    expect(generationCalls).toBe(0);
   });
 
   it("Profesyonel Yeniden Çekim: gpt-image-2 Images Edit API'sini çağırır, provider/model/quality metadata döner", async () => {

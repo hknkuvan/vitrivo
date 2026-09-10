@@ -46,7 +46,7 @@ const copySchema = z.object({
 const composeSchema = z.object({
   bg_removed_object_key: z.string().min(1),
   scene_id: z.enum(sceneIds),
-  mode: z.enum(["hybrid", "perspective"]).default("hybrid"),
+  mode: z.literal("perspective").default("perspective"),
   reference_object_keys: z.array(z.string().min(1)).max(3).default([]),
   product_category: z.enum(["auto", "fashion", "cosmetics", "food", "jewelry", "home", "vehicle", "other"]).default("auto"),
   // V31: kabul ediliyor ama artık yok sayılıyor — tüm üretken modlar sabit quality=medium.
@@ -549,13 +549,13 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
   app.post("/api/images/compose", requireAuth, async (request, response) => {
     const input = composeSchema.parse(request.body);
     const userId = (request as AuthenticatedRequest).userId;
-    const creditCost = input.mode === "perspective" ? 3 : 1;
-    const referenceObjectKeys = input.mode === "perspective" ? [...new Set(input.reference_object_keys)] : [];
-    if (input.mode === "perspective" && imageService.compositionMode() === "local") {
+    const creditCost = 3;
+    const referenceObjectKeys = [...new Set(input.reference_object_keys)];
+    if (imageService.compositionMode() === "local") {
       return response.status(503).json({ error: "AI açı kurtarma için görsel sağlayıcısı yapılandırılmamış.", code: "IMAGE_PROVIDER_NOT_CONFIGURED" });
     }
     // Q08: Profesyonel Yeniden Çekim yayın kapısı.
-    if (input.mode === "perspective" && modeGate(config, "professional") === "off") {
+    if (modeGate(config, "professional") === "off") {
       return response.status(503).json({ error: "Profesyonel Yeniden Çekim şu anda kapalı.", code: "PROFESSIONAL_DISABLED" });
     }
     if (await dailyLimitReached(store, userId, config.AI_JOB_LIMIT_PER_DAY)) return response.status(429).json({ error: "Günlük yapay zekâ işlem sınırına ulaştınız.", code: "DAILY_AI_LIMIT" });
@@ -572,7 +572,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
       kind: "compose", status: "pending", attempts: 0, maxAttempts: 3,
       cancellationRequested: false, creditCost, creditRefunded: false,
       // V31: kalite tek değer (medium). Eski istemciden gelen premium_quality yok sayılır.
-      processingMode: input.mode === "perspective" ? `perspective:${input.product_category}:medium` : input.mode,
+      processingMode: `perspective:${input.product_category}:medium`,
       createdAt: now, updatedAt: now
     }))) return response.status(402).json({ error: `Bu işlem için en az ${creditCost} kredi gerekiyor.`, code: "INSUFFICIENT_CREDITS" });
     if (workerEnabled) jobWorker.wake();
@@ -588,12 +588,15 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     if (await globalDailyLimitExceededBy(store, config.AI_GLOBAL_JOB_LIMIT_PER_DAY, objectKeys.length)) return response.status(503).json({ error: "Sistem geneli günlük AI kapasitesine ulaşıldı, lütfen daha sonra tekrar deneyin.", code: "AI_CAPACITY_REACHED" });
     const ownership = await Promise.all(objectKeys.map((key) => store.ownsObject(key, userId)));
     if (ownership.some((owned) => !owned)) return response.status(404).json({ error: "Ürün fotoğraflarından biri bulunamadı." });
-    const creditCost = objectKeys.length;
+    // Every catalog item now uses the same full GPT Image 2 Medium professional
+    // pipeline as a single reshoot; the removed one-credit local compositor is
+    // no longer available.
+    const creditCost = objectKeys.length * 3;
     const now = new Date().toISOString();
     const jobs: ImageJob[] = objectKeys.map((objectKey) => ({
       id: randomUUID(), userId, objectKey, sceneId: input.scene_id, kind: "compose", status: "pending",
-      attempts: 0, maxAttempts: 3, cancellationRequested: false, creditCost: 1, creditRefunded: false,
-      processingMode: "hybrid:batch", createdAt: now, updatedAt: now
+      attempts: 0, maxAttempts: 3, cancellationRequested: false, creditCost: 3, creditRefunded: false,
+      processingMode: "perspective:auto:medium", createdAt: now, updatedAt: now
     }));
     // V04: kredi düşümü + tüm iş kayıtları tek transaction'da — kısmi kaydedip sonra iade etme deseni yerine tümü ya da hiçbiri.
     if (!(await store.consumeCreditsAndSaveJobs(userId, creditCost, jobs))) {

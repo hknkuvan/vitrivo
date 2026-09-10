@@ -39,7 +39,7 @@ describe("Q08 — QA manifesti", () => {
   it("sürümlü ve Q01–Q07'yi kapsar; her mod ≥%90 eşik", () => {
     expect(QA_MANIFEST_VERSION).toMatch(/^\d{4}-\d{2}-\d{2}/);
     const covered = new Set(QA_MODES.map((mode) => mode.covers));
-    for (const q of ["Q01", "Q02", "Q03", "Q04", "Q05", "Q06", "Q07"]) expect(covered.has(q)).toBe(true);
+    for (const q of ["Q01", "Q02", "Q04", "Q05", "Q06", "Q07"]) expect(covered.has(q)).toBe(true);
     for (const mode of QA_MODES) {
       expect(mode.humanAcceptThreshold).toBeGreaterThanOrEqual(0.9);
       expect(mode.contractChecks.length).toBeGreaterThan(0);
@@ -53,7 +53,7 @@ describe("Q08 — HTTP yayın kapısı", () => {
     NODE_ENV: "test" as const, JWT_SECRET: "test-secret-at-least-sixteen", DATABASE_URL: undefined,
     OPENAI_API_KEY: "test-key", REQUIRE_EMAIL_VERIFICATION: false, STORAGE_MODE: "local" as const,
     GLOBAL_RATE_LIMIT_PER_MINUTE: 1000, AUTH_RATE_LIMIT_PER_MINUTE: 1000,
-    IMAGE_COMPOSITION_MODE: "openai" as const, BACKGROUND_REMOVAL_MODE: "local-basic" as const, WELCOME_CREDIT_AMOUNT: 0
+    BACKGROUND_REMOVAL_MODE: "local-basic" as const, WELCOME_CREDIT_AMOUNT: 0
   };
   const photo = (w = 900, h = 900) => sharp({ create: { width: w, height: h, channels: 3, background: "#9aa3af" } })
     .composite([{ input: Buffer.from(`<svg width="${w}" height="${h}">${Array.from({ length: 50 }, (_v, i) => `<rect x="${(i * 131) % (w - 40)}" y="${(i * 91) % (h - 40)}" width="40" height="52" fill="${i % 2 ? "#1f2937" : "#eee"}"/>`).join("")}</svg>`) }])
@@ -111,16 +111,14 @@ describe("Q08 — iş telemetrisi", () => {
       sceneId: "white_studio", kind: "sales_pack", status: "pending", attempts: 0, maxAttempts: 3,
       cancellationRequested: false, creditCost: 5, creditRefunded: false, processingMode: "sales_pack:auto",
       stages: [
-        { key: "hero", status: "pending", attempts: 0 }, { key: "isolate", status: "pending", attempts: 0 },
+        { key: "hero", status: "pending", attempts: 0 },
         { key: "scene_lifestyle", status: "pending", attempts: 0 }, { key: "scene_warm", status: "pending", attempts: 0 }
       ],
       createdAt: now, updatedAt: now
     };
     await store.consumeCreditsAndSaveJob("u1", 5, job);
     const images = {
-      async composeProfessional() { return { objectKey: "users/u1/hero.png", mode: "openai", route: "professional_reshoot" }; },
-      async removeBackground() { return { objectKey: "users/u1/cut.png", mode: "local-basic" }; },
-      async compose(_k: string, sceneId: string) { return { objectKey: `users/u1/${sceneId}.png`, mode: "hybrid" }; },
+      async composeProfessional(_key: string, sceneId: string) { return { objectKey: `users/u1/${sceneId}.png`, mode: "openai", route: "professional_reshoot" }; },
       async delete() {}
     } as unknown as ImageService;
 

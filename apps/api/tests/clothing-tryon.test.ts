@@ -106,7 +106,6 @@ describe("Q05 — HTTP yayın kapısı", () => {
     STORAGE_MODE: "local" as const,
     GLOBAL_RATE_LIMIT_PER_MINUTE: 1000,
     AUTH_RATE_LIMIT_PER_MINUTE: 1000,
-    IMAGE_COMPOSITION_MODE: "local" as const,
     BACKGROUND_REMOVAL_MODE: "local-basic" as const,
     WELCOME_CREDIT_AMOUNT: 0
   };

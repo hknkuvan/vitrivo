@@ -7,25 +7,21 @@ import type { ImageService } from "../src/services/image-service.js";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-type Calls = { hero: number; isolate: number; scenes: string[] };
+type Calls = { hero: number; scenes: string[] };
 
 /** Aşama başına deterministik kontrol için sahte ImageService. */
 function fakeImages(opts: { heroFails?: boolean; failScene?: string } = {}): { images: ImageService; calls: Calls } {
-  const calls: Calls = { hero: 0, isolate: 0, scenes: [] };
+  const calls: Calls = { hero: 0, scenes: [] };
   const images = {
-    async composeProfessional() {
-      calls.hero += 1;
-      if (opts.heroFails) throw new Error("hero üretilemedi");
-      return { objectKey: "users/u1/hero.png", mode: "openai", route: "professional_reshoot" };
-    },
-    async removeBackground() {
-      calls.isolate += 1;
-      return { objectKey: "users/u1/cutout.png", mode: "local-basic" };
-    },
-    async compose(_key: string, sceneId: string) {
+    async composeProfessional(_key: string, sceneId: string) {
+      if (sceneId === "white_studio") {
+        calls.hero += 1;
+        if (opts.heroFails) throw new Error("hero üretilemedi");
+        return { objectKey: "users/u1/hero.png", mode: "openai", route: "professional_reshoot" };
+      }
       calls.scenes.push(sceneId);
       if (opts.failScene === sceneId) throw new Error(`sahne ${sceneId} üretilemedi`);
-      return { objectKey: `users/u1/${sceneId}.png`, mode: "hybrid" };
+      return { objectKey: `users/u1/${sceneId}.png`, mode: "openai", route: "professional_reshoot" };
     },
     async delete() {}
   } as unknown as ImageService;
@@ -59,7 +55,7 @@ async function run(store: MemoryStore, images: ImageService, jobId: string) {
 }
 
 describe("Q07 — dayanıklı üçlü satış paketi", () => {
-  it("tam koşu: 4 aşama tamamlanır, hero 1 kez üretilir, 5 kredi tek düşer", async () => {
+  it("tam koşu: 3 üretken aşama tamamlanır, hero 1 kez üretilir, 5 kredi tek düşer", async () => {
     const store = new MemoryStore();
     const job = await seed(store);
     const { images, calls } = fakeImages();
@@ -68,7 +64,6 @@ describe("Q07 — dayanıklı üçlü satış paketi", () => {
     expect(done.status).toBe("completed");
     expect(done.stages?.every((s) => s.status === "completed")).toBe(true);
     expect(calls.hero).toBe(1);
-    expect(calls.isolate).toBe(1);
     expect(calls.scenes.sort()).toEqual(["lifestyle_indoor", "wood_table"]);
     expect(done.resultObjectKey).toBe("users/u1/hero.png");
     expect(await store.creditBalance("u1")).toBe(0);

@@ -3,7 +3,7 @@ import type { AppConfig } from "../config.js";
 import type { AngleVariant, PlacementTarget, SceneId, VisualizationMode, VisualizationSubtype } from "../domain.js";
 import { GPT_IMAGE_2_ESTIMATED_USD } from "./pricing.js";
 
-export type CompositionMode = "hybrid" | "openai" | "local";
+export type CompositionMode = "openai" | "local";
 /** Q08: prompt sürümü — telemetride route/model/quality ile birlikte kaydedilir. */
 export const PROMPT_VERSION = "2026-09-08-q";
 export type ProfessionalGenerationOptions = {
@@ -45,13 +45,6 @@ const scenePrompts: Record<SceneId, string> = {
   wood_table: "Place the product on a premium warm oak tabletop in a refined artisan studio. Use soft directional window light, a neutral blurred wall, restrained natural styling, and a realistic contact shadow.",
   lifestyle_indoor: "Place the product as the hero object in an elegant minimal contemporary interior with warm neutral materials, soft daylight, shallow depth of field, and believable premium lifestyle context.",
   outdoor: "Place the product in a refined outdoor editorial setting on a pale stone surface, with natural daylight, subtle greenery in soft bokeh, fresh colors, and a realistic grounded shadow."
-};
-
-const emptyScenePrompts: Record<SceneId, string> = {
-  white_studio: "An empty seamless warm-white professional photo studio with a subtle light-gray floor sweep and large softbox lighting.",
-  wood_table: "An empty premium warm oak tabletop in a refined artisan studio, with soft directional window light and a neutral blurred wall.",
-  lifestyle_indoor: "An empty product display surface in an elegant minimal contemporary interior with warm neutral materials, soft daylight, and shallow depth of field.",
-  outdoor: "An empty pale stone product pedestal in a refined outdoor editorial setting with natural daylight and subtle greenery in soft bokeh."
 };
 
 const angleVariantPrompts: Record<AngleVariant, string> = {
@@ -138,7 +131,7 @@ export function visualizationOutputSize(width: number, height: number): string {
   return `${Math.min(w, h * 3)}x${Math.min(h, w * 3)}`;
 }
 
-type Operation = "generate" | "generateBackground" | "generateAngleVariant" | "visualize" | "identityLockGenerate" | "professionalReshootGenerate" | "whiteBackgroundEdit";
+type Operation = "generate" | "generateAngleVariant" | "visualize" | "professionalReshootGenerate" | "whiteBackgroundEdit";
 
 export class SceneGenerationService {
   constructor(
@@ -147,10 +140,7 @@ export class SceneGenerationService {
   ) {}
 
   activeMode(): CompositionMode {
-    if (this.config.IMAGE_COMPOSITION_MODE === "local") return "local";
-    if (this.config.IMAGE_COMPOSITION_MODE === "openai") return "openai";
-    if (this.config.IMAGE_COMPOSITION_MODE === "hybrid") return "hybrid";
-    return this.config.OPENAI_API_KEY ? "hybrid" : "local";
+    return this.config.OPENAI_API_KEY ? "openai" : "local";
   }
 
   /**
@@ -187,32 +177,6 @@ export class SceneGenerationService {
       signal: AbortSignal.timeout(180_000)
     });
     return this.readImage(response, "whiteBackgroundEdit", "low");
-  }
-
-  async generateBackground(sceneId: SceneId) {
-    this.assertConfigured();
-    const prompt = [
-      "Create one photorealistic premium ecommerce background plate with no product and no foreground subject.",
-      emptyScenePrompts[sceneId],
-      "Keep the central 65 percent of the frame empty and visually calm so a real isolated product can be composited there later.",
-      "Use believable perspective, a clear horizontal support surface around the lower third, coherent studio lighting, and natural depth.",
-      "The final image must look like a finished catalog photograph, never a behind-the-scenes studio setup. Keep all softboxes, lamps, light stands, tripods, reflectors, cables, cameras, and other photography equipment outside the frame.",
-      "Do not include products, people, hands, text, logos, packaging, floating objects, borders, collage, watermark, or UI. Square composition."
-    ].join(" ");
-
-    const response = await this.request("https://api.openai.com/v1/images/generations", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${this.config.OPENAI_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: OPENAI_IMAGE_MODEL,
-        prompt,
-        quality: FIXED_IMAGE_QUALITY,
-        size: "1024x1024",
-        output_format: "png"
-      }),
-      signal: AbortSignal.timeout(180_000)
-    });
-    return this.readImage(response, "generateBackground");
   }
 
   async generate(products: Buffer | Buffer[], sceneId: SceneId, options: ProfessionalGenerationOptions = {}) {
@@ -316,31 +280,6 @@ export class SceneGenerationService {
       signal: AbortSignal.timeout(180_000)
     });
     return this.readImage(response, "generateAngleVariant");
-  }
-
-  /**
-   * "Kimliği Koru" — ürüne özgü, boş profesyonel stüdyo sahnesi üretir. Ürün pikselleri BU
-   * çağrıya hiç girmez (yalnızca sahne/arka plan üretilir, kompoze etme çağıranın işi) — bu
-   * yüzden ürünün açısı/geometrisi/logosu yapı gereği asla değişmez. HER ZAMAN gpt-image-2
-   * `quality=medium` kullanır; anahtar yoksa açıkça 503 döner.
-   */
-  async identityLockScene(sceneId: SceneId, _quality: OpenAiQuality = FIXED_IMAGE_QUALITY) {
-    if (!this.config.OPENAI_API_KEY) {
-      throw new SceneGenerationError("Kimliği Koru için OpenAI (gpt-image-2) yapılandırılmamış.", 503, "IDENTITY_LOCK_PROVIDER_NOT_CONFIGURED");
-    }
-    const response = await this.request("https://api.openai.com/v1/images/generations", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${this.config.OPENAI_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: OPENAI_IMAGE_MODEL,
-        prompt: ["Create an EMPTY photorealistic commercial product photography background plate. No reference image is attached and no product is to be invented.", emptyScenePrompts[sceneId], "The central 65 percent must be empty. Use a continuous supporting surface in the foreground with subtle frontal perspective; no raised pedestal, objects or occluders in the central placement area. Soft natural light. Do not show studio equipment, text, logos, people, products, borders or watermarks."].join(" "),
-        quality: FIXED_IMAGE_QUALITY,
-        size: "1024x1024",
-        output_format: "png"
-      }),
-      signal: AbortSignal.timeout(180_000)
-    });
-    return this.readImage(response, "identityLockGenerate");
   }
 
   /**

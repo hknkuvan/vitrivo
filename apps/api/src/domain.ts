@@ -1,7 +1,5 @@
 export const sceneIds = ["white_studio", "wood_table", "lifestyle_indoor", "outdoor"] as const;
 export type SceneId = (typeof sceneIds)[number];
-export type CompositionStrategy = "hybrid" | "perspective";
-
 export const visualizationModes = ["clothing", "jewelry", "home", "vehicle"] as const;
 export type VisualizationMode = (typeof visualizationModes)[number];
 
@@ -89,7 +87,7 @@ export type EmailVerificationToken = {
 };
 
 /** Q07: sunucu-yönetimli üçlü satış paketinin dayanıklı alt aşamaları. */
-export const packStageKeys = ["hero", "isolate", "scene_lifestyle", "scene_warm"] as const;
+export const packStageKeys = ["hero", "scene_lifestyle", "scene_warm"] as const;
 export type PackStageKey = (typeof packStageKeys)[number];
 export type PackStage = {
   key: PackStageKey;
@@ -100,7 +98,7 @@ export type PackStage = {
   error?: string;
 };
 export const PACK_STAGE_MAX_ATTEMPTS = 2;
-/** Kullanıcıya teslim edilen görsel sayısı (isolate ara adımdır, sayılmaz). */
+/** Kullanıcıya teslim edilen üç üretken satış görseli. */
 export const PACK_DELIVERABLE_STAGES: PackStageKey[] = ["hero", "scene_lifestyle", "scene_warm"];
 
 export type ImageJob = {

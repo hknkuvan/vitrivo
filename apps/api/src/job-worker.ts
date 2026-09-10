@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   parseVisualizationProcessingMode, packStageKeys, PACK_DELIVERABLE_STAGES, PACK_STAGE_MAX_ATTEMPTS,
-  type CompositionStrategy, type ImageJob, type PackStage, type PackStageKey
+  type ImageJob, type PackStage, type PackStageKey
 } from "./domain.js";
 import { BudgetExceededError, IdentityValidationError, type ImageService } from "./services/image-service.js";
 import { BackgroundRemovalError } from "./services/background-removal-service.js";
@@ -28,7 +28,6 @@ const PERMANENT_SCENE_CODES = new Set([
   "INVALID_CONTEXT_ASPECT_RATIO",
   "CLOTHING_TRYON_PROVIDER_NOT_CONFIGURED",
   "PLACEMENT_PROVIDER_NOT_CONFIGURED",
-  "IDENTITY_LOCK_PROVIDER_NOT_CONFIGURED",
   "PROFESSIONAL_RESHOOT_PROVIDER_NOT_CONFIGURED",
   "IMAGE_PROVIDER_AUTH_FAILED",
   "IMAGE_PROVIDER_QUOTA_EXCEEDED",
@@ -275,22 +274,15 @@ export class ImageJobWorker {
         return;
       }
 
-      let compositionObjectKey = job.objectKey;
-      if (job.processingMode === "hybrid:batch") {
-        const cutout = await this.images.removeBackground(job.objectKey, job.userId);
-        compositionObjectKey = cutout.objectKey;
-        await this.store.registerObject(cutout.objectKey, job.userId);
-        await this.store.saveJob({ ...job, bgRemovedObjectKey: cutout.objectKey, updatedAt: new Date().toISOString() });
-      }
       const professional = job.processingMode?.startsWith("perspective") ?? false;
-      const strategy: CompositionStrategy = professional ? "perspective" : "hybrid";
+      if (!professional) {
+        throw new IdentityValidationError("Eski hibrit ürün yerleştirme modu kaldırıldı. Kredi otomatik iade edildi.");
+      }
       const modeParts = job.processingMode?.split(":") ?? [];
-      const category = professional ? modeParts[1] ?? "auto" : "auto";
+      const category = modeParts[1] ?? "auto";
       // V31: kalite tek değer. Eski `perspective:<cat>:high` iş kayıtları da medium işlenir.
       const quality: OpenAiQuality = "medium";
-      const result = professional
-        ? await this.images.composeProfessional(compositionObjectKey, job.sceneId, job.userId, job.referenceObjectKeys ?? [], category, job.id, quality)
-        : await this.images.compose(compositionObjectKey, job.sceneId, job.userId, strategy, job.referenceObjectKeys ?? [], job.id);
+      const result = await this.images.composeProfessional(job.objectKey, job.sceneId, job.userId, job.referenceObjectKeys ?? [], category, job.id, quality);
       if ((await this.store.getJob(job.id))?.cancellationRequested) {
         await this.images.delete(result.objectKey);
         return void await this.cancel(job);
@@ -308,7 +300,7 @@ export class ImageJobWorker {
       await this.store.registerObject(result.objectKey, job.userId);
       await this.store.saveJob({
         ...job,
-        bgRemovedObjectKey: intermediateObjectKey ?? (compositionObjectKey === job.objectKey ? job.bgRemovedObjectKey : compositionObjectKey),
+        bgRemovedObjectKey: intermediateObjectKey ?? job.bgRemovedObjectKey,
         resultObjectKey: result.objectKey,
         processingMode: result.mode,
         route: resultRoute,
@@ -409,15 +401,13 @@ export class ImageJobWorker {
       }
       if (await cancelled()) return void await this.cancelPack(job, stages);
 
-      const cutout = await runStage("isolate", async () => ({ objectKey: (await this.images.removeBackground(hero, job.userId, "local-basic")).objectKey }));
-
       let lifestyle: string | undefined;
       let warm: string | undefined;
-      if (cutout && !(await cancelled())) {
-        lifestyle = await runStage("scene_lifestyle", async () => ({ objectKey: (await this.images.compose(cutout, "lifestyle_indoor", job.userId, "hybrid", [], job.id)).objectKey }));
+      if (!(await cancelled())) {
+        lifestyle = await runStage("scene_lifestyle", async () => ({ objectKey: (await this.images.composeProfessional(hero, "lifestyle_indoor", job.userId, [], category, job.id)).objectKey }));
       }
-      if (cutout && !(await cancelled())) {
-        warm = await runStage("scene_warm", async () => ({ objectKey: (await this.images.compose(cutout, "wood_table", job.userId, "hybrid", [], job.id)).objectKey }));
+      if (!(await cancelled())) {
+        warm = await runStage("scene_warm", async () => ({ objectKey: (await this.images.composeProfessional(hero, "wood_table", job.userId, [], category, job.id)).objectKey }));
       }
 
       const delivered = [hero, lifestyle, warm].filter((value): value is string => Boolean(value));

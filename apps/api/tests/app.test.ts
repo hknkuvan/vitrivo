@@ -18,7 +18,6 @@ const config = readConfig({
   STORAGE_MODE: "local",
   GLOBAL_RATE_LIMIT_PER_MINUTE: 1000,
   AUTH_RATE_LIMIT_PER_MINUTE: 1000,
-  IMAGE_COMPOSITION_MODE: "local",
   BACKGROUND_REMOVAL_MODE: "local-basic",
   WELCOME_CREDIT_AMOUNT: 0 // bu dosyadaki bakiye varsayımları hoş geldin kredisinden bağımsız — o davranış tests/welcome-credit.test.ts'de.
 });
@@ -167,12 +166,15 @@ describe("MVP API", () => {
   });
 
   it("kredisiz kompozisyonu reddeder", async () => {
-    const response = await request(app).post("/api/images/compose").set("Authorization", `Bearer ${token}`).send({ bg_removed_object_key: "olmayan.png", scene_id: "white_studio" });
+    const isolated = createApp({ config: readConfig({ ...config, OPENAI_API_KEY: "test-key" }), startWorker: false });
+    const signup = await signupAndVerify(isolated.app, "no-credit-compose@example.com");
+    const response = await request(isolated.app).post("/api/images/compose").set("Authorization", `Bearer ${signup.accessToken}`).send({ bg_removed_object_key: "olmayan.png", scene_id: "white_studio" });
     expect(response.status).toBe(402);
+    isolated.jobWorker.stop();
   });
 
   it("başka kullanıcıya ait profesyonel çekim referansını kredi harcamadan reddeder", async () => {
-    const isolated = createApp({ config: readConfig({ ...config, IMAGE_COMPOSITION_MODE: "openai", OPENAI_API_KEY: "test-key" }), startWorker: false });
+    const isolated = createApp({ config: readConfig({ ...config, OPENAI_API_KEY: "test-key" }), startWorker: false });
     const owner = await signupAndVerify(isolated.app, "reference-owner@example.com");
     const attacker = await signupAndVerify(isolated.app, "reference-attacker@example.com");
     await request(isolated.app).post("/api/dev/credits").set("Authorization", `Bearer ${attacker.accessToken}`).send({ amount: 3 }).expect(200);
@@ -192,7 +194,7 @@ describe("MVP API", () => {
   });
 
   it("gerçek hayatta gör işinde iki görselin sahipliğini doğrular ve yalnız geçerli istekte 3 kredi tüketir", async () => {
-    const isolated = createApp({ config: readConfig({ ...config, IMAGE_COMPOSITION_MODE: "openai", OPENAI_API_KEY: "test-key" }), startWorker: false });
+    const isolated = createApp({ config: readConfig({ ...config, OPENAI_API_KEY: "test-key" }), startWorker: false });
     const owner = await signupAndVerify(isolated.app, "visual-owner@example.com");
     const user = await signupAndVerify(isolated.app, "visual-user@example.com");
     const auth = { Authorization: `Bearer ${user.accessToken}` };
@@ -216,7 +218,7 @@ describe("MVP API", () => {
     isolated.jobWorker.stop();
   });
 
-  it("görseli yükler, arka plan adımından geçirir ve yerel sahne üretir", async () => {
+  it("görseli yükler, arka plan adımını işler ve sağlayıcısız profesyonel üretime sessiz yerel fallback yapmaz", async () => {
     await request(app).post("/api/dev/credits").set("Authorization", `Bearer ${token}`).send({ amount: 2 }).expect(200);
     const image = await sharp({ create: { width: 1000, height: 1000, channels: 4, background: "#ffffff" } })
       .composite([{ input: Buffer.from('<svg width="520" height="640"><rect x="20" y="20" width="480" height="600" rx="60" fill="#d92f5a"/></svg>'), left: 240, top: 180 }])
@@ -242,16 +244,12 @@ describe("MVP API", () => {
       expect.objectContaining({ id: remove.body.job_id, kind: "remove_background", result_object_key: removed.body.bg_removed_object_key })
     ]));
     const compose = await request(app).post("/api/images/compose").set("Authorization", `Bearer ${token}`).send({ bg_removed_object_key: removed.body.bg_removed_object_key, scene_id: "wood_table" });
-    expect(compose.status).toBe(202);
-    const composed = await waitForJob(compose.body.job_id);
-    expect(composed.body.status).toBe("completed");
-    expect(composed.body.final_url).toContain("/storage/");
-    expect(compose.body.balance).toBe(1);
-    expect(composed.body.processing_mode).toBe("local");
+    expect(compose.status).toBe(503);
+    expect(compose.body.code).toBe("IMAGE_PROVIDER_NOT_CONFIGURED");
   }, 15_000);
 
   it("premium perspektif işinin üç kredisini iptalde bir kez iade eder", async () => {
-    const isolated = createApp({ config: readConfig({ ...config, IMAGE_COMPOSITION_MODE: "openai", OPENAI_API_KEY: "test-key" }), startWorker: false });
+    const isolated = createApp({ config: readConfig({ ...config, OPENAI_API_KEY: "test-key" }), startWorker: false });
     const signup = await signupAndVerify(isolated.app, "cancel@example.com");
     const cancelToken = signup.accessToken;
     await request(isolated.app).post("/api/dev/credits").set("Authorization", `Bearer ${cancelToken}`).send({ amount: 3 }).expect(200);
@@ -273,7 +271,7 @@ describe("MVP API", () => {
   });
 
   it("açı varyasyonu isteği 1 kredi tüketir ve angle_variant iş kaydı oluşturur", async () => {
-    const isolated = createApp({ config: readConfig({ ...config, IMAGE_COMPOSITION_MODE: "openai", OPENAI_API_KEY: "test-key" }), startWorker: false });
+    const isolated = createApp({ config: readConfig({ ...config, OPENAI_API_KEY: "test-key" }), startWorker: false });
     const signup = await signupAndVerify(isolated.app, "angle@example.com");
     const angleToken = signup.accessToken;
     await request(isolated.app).post("/api/dev/credits").set("Authorization", `Bearer ${angleToken}`).send({ amount: 1 }).expect(200);
@@ -293,7 +291,7 @@ describe("MVP API", () => {
   });
 
   it("gerçek açı değişimini iki referans olmadan ve kredi harcamadan reddeder", async () => {
-    const isolated = createApp({ config: readConfig({ ...config, IMAGE_COMPOSITION_MODE: "openai", OPENAI_API_KEY: "test-key" }), startWorker: false });
+    const isolated = createApp({ config: readConfig({ ...config, OPENAI_API_KEY: "test-key" }), startWorker: false });
     const signup = await signupAndVerify(isolated.app, "angle-guard@example.com");
     const auth = { Authorization: `Bearer ${signup.accessToken}` };
     await request(isolated.app).post("/api/dev/credits").set(auth).send({ amount: 1 }).expect(200);
@@ -338,7 +336,7 @@ describe("MVP API", () => {
     const isolated = createApp({ config, startWorker: false });
     const signup = await signupAndVerify(isolated.app, "batch@example.com");
     const auth = { Authorization: `Bearer ${signup.accessToken}` };
-    await request(isolated.app).post("/api/dev/credits").set(auth).send({ amount: 2 }).expect(200);
+    await request(isolated.app).post("/api/dev/credits").set(auth).send({ amount: 6 }).expect(200);
     const keys: string[] = [];
     for (const color of ["#b32e58", "#3458c9"]) {
       const image = await sharp({ create: { width: 128, height: 128, channels: 3, background: color } }).png().toBuffer();
@@ -350,7 +348,7 @@ describe("MVP API", () => {
     expect(batch.body.balance).toBe(0);
     for (const jobId of batch.body.job_ids) {
       const job = await request(isolated.app).get(`/api/images/${jobId}`).set(auth).expect(200);
-      expect(job.body).toMatchObject({ status: "pending", processing_mode: "hybrid:batch", credit_refunded: false });
+      expect(job.body).toMatchObject({ status: "pending", processing_mode: "perspective:auto:medium", credit_refunded: false });
     }
     isolated.jobWorker.stop();
   });
