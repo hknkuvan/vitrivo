@@ -99,6 +99,12 @@ export interface Store {
   beginIdempotent(userId: string, key: string, path: string): Promise<{ fresh: true } | { fresh: false; pending: boolean; status?: number; body?: unknown }>;
   finishIdempotent(userId: string, key: string, status: number, body: unknown): Promise<void>;
   abortIdempotent(userId: string, key: string): Promise<void>;
+  /**
+   * V24: parmak izi (normalize e-posta/subject SHA-256'sı) başına ömür boyu tek
+   * hoş geldin kredisi. İlk çağrıda true (kayıt eklendi) — kredi verilir; hesap
+   * silinip aynı kimlikle yeniden açılırsa false döner.
+   */
+  claimWelcomeGrant(fingerprint: string): Promise<boolean>;
 }
 
 export type PushToken = { token: string; language: string };
@@ -411,6 +417,14 @@ export class MemoryStore implements Store {
   async abortIdempotent(userId: string, key: string) {
     const mapKey = `${userId}:${key}`;
     if (this.idempotency.get(mapKey)?.status === undefined) this.idempotency.delete(mapKey);
+  }
+
+  private readonly welcomeGrants = new Set<string>();
+
+  async claimWelcomeGrant(fingerprint: string) {
+    if (this.welcomeGrants.has(fingerprint)) return false;
+    this.welcomeGrants.add(fingerprint);
+    return true;
   }
 
   async requestJobCancellation(jobId: string, userId: string) {
@@ -1134,6 +1148,15 @@ export class PostgresStore implements Store {
     await this.sql`
       delete from idempotency_keys where user_id = ${userId} and idempotency_key = ${key} and response_status is null
     `;
+  }
+
+  async claimWelcomeGrant(fingerprint: string) {
+    const rows = await this.sql<Array<{ fingerprint: string }>>`
+      insert into welcome_grants (fingerprint) values (${fingerprint})
+      on conflict (fingerprint) do nothing
+      returning fingerprint
+    `;
+    return Boolean(rows[0]);
   }
 
   async reserveBudget(provider: string, operation: string, estimatedUsd: number, dailyCapUsd: number) {

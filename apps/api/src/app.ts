@@ -238,7 +238,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
       await store.deleteUser(user.id);
       throw error;
     }
-    await grantWelcomeCredit(store, config, user.id);
+    await grantWelcomeCredit(store, config, user.id, welcomeFingerprint("email", normalizeEmailForFingerprint(input.email)));
     if (!config.REQUIRE_EMAIL_VERIFICATION) {
       await store.markEmailVerified(user.id);
       return response.status(201).json({
@@ -275,7 +275,11 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
       if (!user) {
         user = { id: randomUUID(), email: verified.email, emailVerifiedAt: new Date().toISOString(), createdAt: new Date().toISOString() };
         await store.createUser(user);
-        await grantWelcomeCredit(store, config, user.id);
+        // E-posta varsa e-posta parmak izi (signup yoluyla birleşir); yoksa sağlayıcı subject'i.
+        const welcomeFp = verified.email
+          ? welcomeFingerprint("email", normalizeEmailForFingerprint(verified.email))
+          : welcomeFingerprint(verified.provider, verified.subject);
+        await grantWelcomeCredit(store, config, user.id, welcomeFp);
       } else if (!user.emailVerifiedAt) {
         await store.markEmailVerified(user.id);
         user = { ...user, emailVerifiedAt: new Date().toISOString() };
@@ -950,13 +954,32 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
   return { app, store, jobWorker };
 }
 
-/** İdempotent: `welcome:<userId>` transaction_id'si sayesinde aynı kullanıcıya iki kez kredi eklenmez (grantPurchasedCredits'in mevcut unique-conflict korumasını kullanır). */
-async function grantWelcomeCredit(store: Store, config: AppConfig, userId: string) {
+/**
+ * V24: parmak izi başına ömür boyu tek hoş geldin kredisi. `welcome:<userId>`
+ * dedup'ı aynı hesapta çift krediyi önler; `claimWelcomeGrant(fingerprint)` ise
+ * hesap silinip aynı e-posta / sosyal kimlikle yeniden açılmasını da kapatır.
+ */
+async function grantWelcomeCredit(store: Store, config: AppConfig, userId: string, fingerprint: string) {
   if (config.WELCOME_CREDIT_AMOUNT <= 0) return;
+  if (!(await store.claimWelcomeGrant(fingerprint))) return;
   await store.grantPurchasedCredits({
     id: randomUUID(), userId, productId: "welcome", transactionId: `welcome:${userId}`,
     creditsAdded: config.WELCOME_CREDIT_AMOUNT, createdAt: new Date().toISOString()
   });
+}
+
+/** V24: gmail nokta/`+alias` varyantlarını tek kimliğe indirger; ham e-posta saklanmaz (SHA-256). */
+function normalizeEmailForFingerprint(email: string): string {
+  const [local, domain] = email.toLowerCase().trim().split("@");
+  if (!domain) return email.toLowerCase().trim();
+  const canonicalDomain = domain === "googlemail.com" ? "gmail.com" : domain;
+  const base = (local ?? "").split("+")[0]!;
+  const localPart = canonicalDomain === "gmail.com" ? base.replace(/\./g, "") : base;
+  return `${localPart}@${canonicalDomain}`;
+}
+
+function welcomeFingerprint(kind: "email" | "apple" | "google", value: string): string {
+  return createHash("sha256").update(`welcome:${kind}:${value}`).digest("hex");
 }
 
 /**
