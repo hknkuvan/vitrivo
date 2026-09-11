@@ -17,6 +17,8 @@ Codex ve Claude'un ortak çalışma panosu. **Codex plan yazar, Claude kod yazar
 
 ### 2026-09-11 — ÖNCELİKLİ ÜRÜN KALİTESİ KUYRUĞU: TR/EN, hata metinleri, galeri, hesap ve güncel dokümanlar
 
+**DURUM (2026-09-11):** Hakan'ın bu turdaki açık talebiyle L01–L05 doğrudan Codex tarafından tamamlandı. Runtime değişiklikleri `a6b1628`, güncel doküman temizliği `384a602`. Dil seçimi reaktif ve SecureStore'da kalıcı; API/job hataları kararlı kodlarla mobilde TR/EN gösteriliyor; yeni işler için 480 px WebP galeri thumbnail'ı ve doğru filtre boş durumları var; sahte görünüm satırı kaldırıldı ve sürüm native config'ten okunuyor. Eski galeri kayıtları thumbnail yoksa tam görsele kontrollü fallback yapar. Migration: `202609110016_job_error_codes_and_thumbnails.sql`. API 245/245 test, API build, mobil typecheck ve Expo Doctor 18/18 geçti. Railway deploy, push ve EAS/TestFlight build yapılmadı.
+
 **Claude için sıra ve kapsam:** Aşağıdaki `L01`→`L05` maddeleri sırayla, ayrı commit'lerle uygulanacak. Daha önce tamamlanan görsel model/prompt/routing işleri değiştirilmeyecek. Railway deploy ve EAS/TestFlight build yalnız Hakan açıkça isterse yapılacak. Her adımda ilgili testler, mobil typecheck ve gerektiğinde API testleri çalıştırılacak.
 
 - **L01 — TR/EN dil sistemini çalışma anında değiştirilebilir ve kalıcı hale getir** (Claude; mobil).
