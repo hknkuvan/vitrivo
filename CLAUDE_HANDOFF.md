@@ -1,9 +1,19 @@
-# Vitrivo — devir notu (2026-09-01, akşam güncelleme)
+# Vitrivo — devir notu
+
+## CURRENT TRUTH / GÜNCEL GERÇEK — 2026-09-11
+
+- Repo `main`; canlı API yalnız Railway: `https://vitrivo-api-production.up.railway.app`.
+- Aktif görsel runtime: OpenAI `gpt-image-2` (beyaz fon low; üretken modlar medium), şeffaf kesim için yapılandırmaya göre remove.bg veya PhotoRoom. Fal/FASHN/BFL/FLUX/Azure MAI/Render aktif değildir.
+- Build #35 App Store Connect'te bulunuyor; bu dosyadaki daha eski build/Render anlatımları tarihsel kayıttır. Hakan istemeden deploy, EAS build veya submit yapılmaz.
+- TR/EN kalıcı uygulama içi dil seçimi, kod tabanlı hata yerelleştirme, galeri thumbnail hattı ve doğru galeri boş durumları 2026-09-11 çalışma dalında hazırlanmıştır; migration `202609110016_job_error_codes_and_thumbnails.sql` uygulanmadan yeni backend alanları canlı sayılmaz.
+- App Store gönderimi ertelendi. İnceleme parolası, telefon, API anahtarları ve banka bilgileri bu repoya yazılmaz.
+
+## TARİHSEL DEVİR KAYDI — aşağıdaki eski durum güncel talimat değildir
 
 ## Proje
 - Repo: `C:\Users\Hakan KUVAN\Documents\ChatGPT\developer-ios` · GitHub `hknkuvan/vitrivo` / `main`
 - **Son commit: `43d19b0`** (Photoroom redesign: 5 ekran bitti, foundation + 5 ekran push'lu)
-- Canlı API: `https://vitrivo-api-production.up.railway.app` (Railway Hobby, 2026-09-07'de Render'dan taşındı; `railway.json` config-as-code). Eski Render servisi `srv-daal582d0e5s73de5f00` — Railway URL'li build App Store'a çıkınca silinecek.
+- Canlı API: `https://vitrivo-api-production.up.railway.app` (Railway Hobby, `railway.json` config-as-code).
 - Expo: `@hakankuvan1/vitrivo` · EAS project `e9ca5e8b-2822-4992-bff0-84a261e0ef1f`
 - Bundle: `com.hakankuvan.vitrivo` · ASC app id `6807395380` · Team `PGF7YFS63A` (Individual)
 - Apple ID: `hakankuvan@hotmail.com` (EAS'te `hakankuvan148@gmail.com` önbellekte kalmıştı; build sırasında hotmail ile giriş yapıldı)

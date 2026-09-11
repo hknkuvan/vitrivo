@@ -1,5 +1,14 @@
 # Vitrivo — AI Ürün Fotoğrafı
 
+## Güncel çalışma gerçeği (2026-09-11)
+
+- Backend Railway'de çalışır; `main` push otomatik deploy tetikler.
+- Beyaz Fon `gpt-image-2` low; profesyonel ve görselleştirme modları `gpt-image-2` medium kullanır.
+- Gerçek şeffaf PNG yalnız yapılandırılmış remove.bg/PhotoRoom hattından gelir.
+- Fal, FASHN, BFL/FLUX, Azure MAI ve Render aktif runtime değildir.
+- Mobil Türkçe/İngilizceyi cihazdan başlatır ve hesap ekranındaki seçimi SecureStore'da kalıcı tutar.
+- Hakan açıkça istemeden Railway deploy veya EAS/TestFlight build alınmaz.
+
 Türk butik ve küçük e-ticaret satıcıları için ürün fotoğrafını hazır sahnelere yerleştiren ve Türkçe ilan açıklaması üreten iOS MVP'si.
 
 Üretim API adresi: `https://vitrivo-api-production.up.railway.app` (Railway; `main`'e push → otomatik deploy, ayarlar `railway.json`)
@@ -14,13 +23,10 @@ Türk butik ve küçük e-ticaret satıcıları için ürün fotoğrafını haz�
 - JPEG/PNG yükleme (12 MB sınırı)
 - Yüklemede çözünürlük, bulanıklık, pozlama ve kontrast kalite kontrolü; sorunlu çekimlerde kullanıcı uyarısı
 - Kullanılabilir fotoğraflarda sunucu tarafında güvenli yön düzeltme, hafif pozlama ve keskinlik iyileştirmesi
-- Kutu, kitap, telefon ve tablo gibi düz yüzeyler için kredi harcamayan dört-köşe perspektif düzeltme
-- Arka planı silinen görsel otomatik şekil analizinden geçer; düz yüzey tespit edilirse ücretsiz perspektif düzeltme önerilir (`free_correction_suggested`)
-- Anahtarsız çalışan gerçek yerel arka plan silme (düz/tek renkli fonlar)
-- PhotoRoom anahtarı varsa karmaşık fotoğraflar için üretim kalitesinde arka plan silme
+- Beyaz fon ve ayrı gerçek şeffaf kesim sözleşmeleri
+- remove.bg veya PhotoRoom yapılandırılmışsa üretim kalitesinde alfa kesimi
 - Beyaz stüdyo, ahşap masa, ev yaşamı ve açık hava kompozisyonları
-- OpenAI `gpt-image-2` veya Azure `MAI-Image-2.5-Flash` ile açı, perspektif, ışık ve gölge uyumlu üretken sahneler
-- OpenAI API anahtarı varsa `gpt-4.1-mini` ile, yoksa yerel şablonla Türkçe açıklama
+- OpenAI `gpt-image-2` ile profesyonel çekim ve görselleştirme modları
 - Expo/React Native kayıt, stüdyo, sonuç, paylaşım ve kredi paketi ekranları
 - StoreKit ürün kataloğu iskeleti (gerçek ödeme güvenli sunucu doğrulaması tamamlanana kadar kapalı)
 - Keychain'de oturum saklama
@@ -59,11 +65,6 @@ alır; sahne, ışık ve renk sabit tutulup yalnızca kamera açısı değiştir
 tarafları icat edilmez. Her AI çağrısının sağlayıcıdan dönen gerçek token kullanımı
 `image_ai_usage` etiketiyle loglanır; kalite/maliyet kararları tahmine değil bu veriye dayanır.
 
-Azure MAI kullanmak için Foundry deployment oluşturulduktan sonra yalnızca sunucuda
-`IMAGE_AI_PROVIDER=azure-mai`, `AZURE_MAI_ENDPOINT=https://RESOURCE_NAME.services.ai.azure.com`,
-`AZURE_MAI_API_KEY` ve `AZURE_MAI_DEPLOYMENT` ayarlanır. Endpoint `/openai/v1` ile değil,
-kaynağın `services.ai.azure.com` kök adresiyle verilmelidir. `auto` modu bu üç Azure değeri
-doluysa Azure MAI'yi, değilse OpenAI'yi seçer.
 Anahtarları mobil uygulamanın içine, sohbete veya Git'e koymayın.
 
 ## Üyelik ve sosyal giriş ayarları

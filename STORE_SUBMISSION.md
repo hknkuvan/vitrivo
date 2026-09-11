@@ -1,37 +1,23 @@
 # Vitrivo — App Store Connect 1.0 Gönderim Paketi
 
-Build: `968c0717-e21d-428b-8130-138d933f6b35` — **ESKİ.** Aşağıdaki uyumluluk düzeltmelerinden sonra `eas build` ile YENİ bir production build al ve onu gönder.
-Apple app id: `6807395380` · Bundle: `com.hakankuvan.vitrivo` · Team: `PGF7YFS63A` (Individual)
+## CURRENT TRUTH / GÜNCEL GERÇEK — 2026-09-11
 
----
+- Canlı API yalnız Railway: `https://vitrivo-api-production.up.railway.app`.
+- Aktif görsel sağlayıcıları: OpenAI (`gpt-image-2`), remove.bg ve PhotoRoom. Fal, FASHN, BFL/FLUX, Azure MAI ve Render aktif runtime değildir.
+- Beyaz Fon: OpenAI `gpt-image-2` low ile opak saf beyaz e-ticaret çıktısı. Şeffaf PNG: yalnız yapılandırılmış remove.bg/PhotoRoom segmentasyonu sağlayıcısı.
+- Profesyonel Yeniden Çekim ile kıyafet/takı/ev/araç görselleştirmeleri: OpenAI `gpt-image-2` medium.
+- App Store Connect'e yüklenmiş güncel referans build: **#35**, EAS ID `5198fe56-ab20-44db-8a81-7d2fc54c59a9`. Yeni kod değişiklikleri için Hakan istemeden build/submit yapılmaz.
+- App Privacy yayımlandı; İngilizce ve Türkçe metadata girildi. Uygulama henüz review/yayın için gönderilmeyecek.
+- Apple app id: `6807395380` · Bundle: `com.hakankuvan.vitrivo` · Team: `PGF7YFS63A` (Individual).
 
-## 0. 2026-09-03 uyumluluk düzeltmeleri (kod tarafı — yeni build şart)
-
-- **Üçüncü taraf AI rıza ekranı** (Guideline 5.1.2(i), Kasım 2025 zorunlu): ilk fotoğraf akışından önce `AiDisclosureScreen` gösteriliyor; sağlayıcıları adıyla belirtiyor (OpenAI, Microsoft Azure OpenAI, Black Forest Labs, remove.bg, fal.ai, Photoroom) ve açık onay alıyor. Onay `SecureStore`'da saklanıyor.
-- **Gizlilik Politikası** artık bu sağlayıcıları açıkça sayıyor (`/privacy` — Railway deploy'u ile canlıya çıkar).
-- **Hesap silme** (5.1.1(v)): depolama silme hatası artık hesap silmeyi bloke etmiyor (`Promise.allSettled`).
-- **Tasarım:** kalıcı çerçeve (TopBar/BottomNav/Launch) beyaz + `#5B4BFF` tasarım sistemine taşındı; özel font yüklemesi kaldırıldı (daha hızlı açılış).
-
-**YENİ BUILD HAZIR (2026-09-03, Claude aldı):**
-- Build ID `30d2525a-d35b-4c7d-8fba-6f01a9e16ce4` · version 1.0.0 · **build number 10** · commit `167b599` · status **finished**
-- IPA: https://expo.dev/artifacts/eas/kEnIn9fXqlxyiaGZNa3_8lc8t6x0tOR2fKSZSbJAMPw.ipa
-- Konsol: https://expo.dev/accounts/hakankuvan1/projects/vitrivo/builds/30d2525a-d35b-4c7d-8fba-6f01a9e16ce4
-
-**Sıradaki adım — App Store Connect'e gönder (bu komut Claude'da izin engeline takıldı, sen çalıştır):**
-```
-cd apps/mobile
-npx eas-cli submit --platform ios --id 30d2525a-d35b-4c7d-8fba-6f01a9e16ce4 --non-interactive
-```
-ASC API key EAS'te kayıtlı, ekstra giriş istemez. TestFlight'a düşünce §1'den devam et.
-
-**Backend deploy (Railway):** `main`'e her push Railway'de otomatik deploy tetikler (`railway.json`, healthcheck `/health`). Eski TestFlight build'leri hâlâ `onrender.com`'a baktığı için Railway URL'li yeni build App Store'a çıkmadan Render servisini silme.
+Bu bölüm güncel operasyon kaynağıdır. Aşağıdaki maddeler gönderim zamanı kullanılacak kontrol listesidir.
 
 ---
 
 ## 1. Build işlenince (TestFlight)
 - App Store Connect → Vitrivo → TestFlight: build "Ready to Test" olunca
 - Export Compliance: `app.json`'da `usesNonExemptEncryption: false` var → bu build'de sorarsa **"No"** de, sonraki build'lerde hiç sormaz.
-- App Store sekmesi → "1.0 Prepare for Submission" → **Build** bölümünden `968c...` build'ini seç.
+- App Store sekmesi → "1.0 Prepare for Submission" → **Build** bölümünde o gün kullanılacak en yeni doğrulanmış build'i seç.
 
 ---
 
@@ -51,13 +37,13 @@ Toplanan veriler (backend Supabase + R2):
 - **Tracking (ATT):** Yok. Üçüncü taraf reklam/analitik SDK yok.
 - **Data used to track you:** Hiçbiri.
 - Her veri için "Data linked to you" = Evet, "Used for tracking" = Hayır.
-- **Üçüncü taraf paylaşımı:** "Kullanıcı içeriği — ürün fotoğrafları" ve "Ürün kullanımı" verileri, işleme için üçüncü taraf AI sağlayıcılarına (OpenAI, Microsoft Azure OpenAI, Black Forest Labs, remove.bg, fal.ai, Photoroom) aktarılır. Apple bu veriler için "shared with third parties" sorusuna **Evet** işaretlenmeli; amaç yine yalnızca **App Functionality**. Uygulama içi rıza ekranı bu paylaşımdan önce açık onay alır (5.1.2(i)).
+- **Üçüncü taraf paylaşımı:** Kullanıcı fotoğrafları seçilen işleme göre OpenAI, remove.bg veya PhotoRoom'a aktarılabilir. Amaç yalnız **App Functionality**; uygulama içi rıza ekranı bu paylaşımdan önce açık onay alır.
 
 ---
 
 ## 3. App Store listeleme metni
 
-### Türkçe (birincil dil: Türkçe)
+### Türkçe yerelleştirme
 - **Ad:** Vitrivo
 - **Alt başlık (30 karakter):** Yapay zekâ ürün fotoğrafı
 - **Anahtar kelimeler (100 karakter):**
@@ -161,8 +147,8 @@ Review notes hazır. Ürünler "Ready to Submit" olunca sürümle birlikte revie
     ```
   - Not: "Credits were granted to the review account manually; in-app purchases can also be tested via the sandbox."
 - **Review Notes'a ekle (AI açıklaması için):**
-  > "On first launch the app shows a consent screen naming the third-party AI providers (OpenAI, Microsoft Azure OpenAI, Black Forest Labs, remove.bg, fal.ai, Photoroom) that process uploaded photos for background removal, scene generation, and virtual try-on. Photos are only sent after the user taps 'I Agree'. No personal identifiers (name, email, payment) are sent to these providers. See Privacy Policy → 'Third-party AI processing'."
-- **Content Rights:** "No"
+  > "Before the first photo workflow, the app shows a consent screen naming the third-party providers (OpenAI, remove.bg, and Photoroom) that may process uploaded photos for the selected feature. Photos are sent only after the user agrees. Account and payment details are not sent to these image providers."
+- **Content Rights:** App Store Connect'teki güncel yanıt **Yes**.
 - **Age Rating:** anket → muhtemelen 4+
 - **Kategori:** Primary = Photo & Video, Secondary = Business
 
@@ -175,7 +161,7 @@ Review notes hazır. Ürünler "Ready to Submit" olunca sürümle birlikte revie
 ---
 
 ## 8. Lansmandan SONRA (1.0'ı bloke etmez)
-- [ ] Arayüz metinlerini TR/EN yerelleştirme (App.tsx, ~250 string; cihaz dili default + Hesabım'da seçim)
-- [ ] Push notification: "görselin hazır" (expo-notifications)
+- [x] Arayüz metinlerini TR/EN yerelleştirme; uygulama içi kalıcı dil seçimi
+- [x] Push notification: "görselin hazır" (expo-notifications; gerçek cihaz teslim testi yayın öncesi yapılacak)
 - [ ] Crash monitoring: Sentry (DSN gerekir)
 - [ ] Custom scene prompt özelliği
