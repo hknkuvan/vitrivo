@@ -88,6 +88,7 @@ describe("Beyaz Fon + Profesyonel Yeniden Çekim — zorunlu gpt-image-2", () =>
     }
 
     expect(finalJob?.status).toBe("failed");
+    expect(finalJob?.errorCode).toBe("IMAGE_PROVIDER_AUTH_FAILED");
     expect(finalJob?.creditRefunded).toBe(true);
     expect(await store.creditBalance("u-white")).toBe(1);
     expect(providerCalls).toBe(1);

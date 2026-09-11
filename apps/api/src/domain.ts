@@ -108,6 +108,7 @@ export type ImageJob = {
   referenceObjectKeys?: string[];
   bgRemovedObjectKey?: string;
   resultObjectKey?: string;
+  thumbnailObjectKey?: string;
   finalUrl?: string;
   sceneId?: SceneId;
   angleVariant?: AngleVariant;
@@ -130,6 +131,7 @@ export type ImageJob = {
   qualityNotice?: string;
   freeCorrectionSuggested?: boolean;
   error?: string;
+  errorCode?: string;
   createdAt: string;
   updatedAt: string;
 };

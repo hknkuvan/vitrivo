@@ -7,6 +7,7 @@ import * as Notifications from 'expo-notifications';
 import { type ComponentProps } from 'react';
 import { Animated, Pressable, type ImageSourcePropType } from 'react-native';
 import { appLanguage, l } from './localization';
+import { VitrivoApiError } from './errorMessages';
 
 export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'https://vitrivo-api-production.up.railway.app';
 export const TOKEN_KEY = 'vitrivo.access-token';
@@ -16,7 +17,7 @@ export const ONBOARDING_KEY = 'vitrivo.onboarding-v1';
 export const PUSH_TOKEN_KEY = 'vitrivo.push-token';
 
 /** Photoroom tarzı ilk açılış anketi — yanıtlar yalnızca cihazda tutulur. */
-export const ONBOARDING_STEPS: { key: string; question: string; options: string[] }[] = [
+export const getOnboardingSteps = (): { key: string; question: string; options: string[] }[] => [
   {
     key: 'source',
     question: l('Vitrivo’yu nereden duydunuz?', 'Where did you hear about Vitrivo?'),
@@ -66,13 +67,13 @@ export type VisualizationSubtype = 'top' | 'bottom' | 'dress' | 'outerwear' | 'e
 export type VisualizationOption = { id: VisualizationMode; title: string; description: string; icon: FeatherIconName; itemLabel: string; contextLabel: string; contextHint: string; subtypes: { id: VisualizationSubtype; label: string }[] };
 export type Scene = { id: 'white_studio' | 'wood_table' | 'lifestyle_indoor' | 'outdoor'; title: string; description: string; image: ImageSourcePropType };
 export type PackStageProgress = { key: 'hero' | 'scene_lifestyle' | 'scene_warm'; status: 'pending' | 'in_progress' | 'completed' | 'failed'; attempts: number; url?: string };
-export type JobStatus = { id: string; status: 'pending' | 'processing' | 'completed' | 'failed' | 'cancelled'; bg_removed_object_key?: string; bg_removed_url?: string; final_url?: string; context_url?: string; result_object_key?: string; free_correction_suggested?: boolean; processing_mode?: string; quality_notice?: string; error?: string; stages?: PackStageProgress[] };
+export type JobStatus = { id: string; status: 'pending' | 'processing' | 'completed' | 'failed' | 'cancelled'; bg_removed_object_key?: string; bg_removed_url?: string; final_url?: string; thumbnail_url?: string; context_url?: string; result_object_key?: string; free_correction_suggested?: boolean; processing_mode?: string; quality_notice?: string; error?: string; error_code?: string; stages?: PackStageProgress[] };
 export type ActiveJob = { stage: 'remove' | 'remove-only' | 'compose' | 'visualize' | 'sales-pack'; jobId: string; sceneId?: Scene['id']; renderMode?: ProductRenderMode; referenceObjectKeys?: string[]; productCategory?: ProductCategory; visualizationMode?: VisualizationMode; visualizationSubtype?: VisualizationSubtype };
 export type ProductCategory = 'auto' | 'fashion' | 'cosmetics' | 'food' | 'jewelry' | 'home' | 'vehicle' | 'other';
 export type PackageKind = 'quick_listing' | 'pro_reshoot' | 'complete_listing';
 export type UploadedScanImage = PickedImage & { objectKey: string; quality: QualityReport };
 export type ScanReport = { readiness: 'ready' | 'limited' | 'retake'; coverage_score: number; quality_score: number; fidelity_score: number; recommendations: string[]; packages: { id: PackageKind; title: string; credits: number; outputs: string[]; fidelity_mode: string }[] };
-export type GalleryJob = { id: string; kind: string; status: string; scene_id?: string; final_url?: string; result_object_key?: string; processing_mode?: string; quality_notice?: string; error?: string; credit_cost: number; credit_refunded: boolean; created_at: string };
+export type GalleryJob = { id: string; kind: string; status: string; scene_id?: string; final_url?: string; thumbnail_url?: string; result_object_key?: string; processing_mode?: string; quality_notice?: string; error?: string; error_code?: string; credit_cost: number; credit_refunded: boolean; created_at: string };
 // V10: bağımsız kredi defteri kayıt türleri.
 export type CreditHistoryItem = { id: string; type: 'purchase' | 'welcome' | 'admin_grant' | 'spend' | 'refund' | 'apple_refund'; amount: number; balance_after?: number | null; reference?: string | null; note?: string | null; created_at: string };
 export type FeatherIconName = ComponentProps<typeof Feather>['name'];
@@ -119,9 +120,9 @@ export function qualityIssueMessage(issue: QualityIssue) {
   return messages[issue.code] ?? issue.message;
 }
 
-export const angleLabels: Record<AngleVariant, string> = { three_quarter_left: l('Sol 3/4 Açı', 'Left 3/4 Angle'), high_angle: l('Üstten Açı', 'High Angle'), close_up: l('Yakın Çekim', 'Close-up') };
-export const scanRoles = [l('Ön görünüş', 'Front view'), l('45° açı', '45° angle'), l('Logo / detay', 'Logo / detail')];
-export const categories: { id: ProductCategory; label: string }[] = [{ id: 'auto', label: l('Otomatik', 'Auto') }, { id: 'fashion', label: l('Moda', 'Fashion') }, { id: 'cosmetics', label: l('Kozmetik', 'Cosmetics') }, { id: 'food', label: l('Gıda', 'Food') }, { id: 'jewelry', label: l('Takı', 'Jewelry') }, { id: 'home', label: l('Ev & Yaşam', 'Home & Living') }, { id: 'vehicle', label: l('Araç', 'Vehicle') }, { id: 'other', label: l('Diğer', 'Other') }];
+export const getAngleLabels = (): Record<AngleVariant, string> => ({ three_quarter_left: l('Sol 3/4 Açı', 'Left 3/4 Angle'), high_angle: l('Üstten Açı', 'High Angle'), close_up: l('Yakın Çekim', 'Close-up') });
+export const getScanRoles = () => [l('Ön görünüş', 'Front view'), l('45° açı', '45° angle'), l('Logo / detay', 'Logo / detail')];
+export const getCategories = (): { id: ProductCategory; label: string }[] => [{ id: 'auto', label: l('Otomatik', 'Auto') }, { id: 'fashion', label: l('Moda', 'Fashion') }, { id: 'cosmetics', label: l('Kozmetik', 'Cosmetics') }, { id: 'food', label: l('Gıda', 'Food') }, { id: 'jewelry', label: l('Takı', 'Jewelry') }, { id: 'home', label: l('Ev & Yaşam', 'Home & Living') }, { id: 'vehicle', label: l('Araç', 'Vehicle') }, { id: 'other', label: l('Diğer', 'Other') }];
 /**
  * Q06: alt-türden türetilen yerleştirme hedefi. Serbest sürüklemeli seçici gelene kadar
  * geleneksel/güvenli varsayılanlar — backend bunu doğrular ve prompt'a taşır.
@@ -142,7 +143,7 @@ export function placementTargetFor(mode: VisualizationMode, subtype: Visualizati
   return { region: { x: 0.28, y: 0.24, width: 0.44, height: 0.6 }, surface: 'body' };
 }
 
-export const visualizationOptions: VisualizationOption[] = [
+export const getVisualizationOptions = (): VisualizationOption[] => [
   { id: 'clothing', icon: 'user', title: l('Kıyafet Deneme', 'Clothing Try-On'), description: l('Kıyafeti kendi fotoğrafınızda AI ile önizleyin (beta) — beden/ölçü garantisi değildir.', 'AI preview of a garment on your own photo (beta) — not a size or fit guarantee.'), itemLabel: l('Kıyafet fotoğrafı', 'Garment photo'), contextLabel: l('Kendi fotoğrafınız', 'Your photo'), contextHint: l('Tek kişi, doğal poz ve tercihen 2:3 tam boy/üç çeyrek fotoğraf kullanın; kollar ve giyilecek bölge kapanmasın. Kıyafeti temiz fonda, önü net ve askısız çekin.', 'Use one person in a natural 2:3 full-body or three-quarter photo; keep arms and the target area visible. Photograph the garment front-on, without a hanger, against a clean background.'), subtypes: [{ id: 'top', label: l('Üst', 'Top') }, { id: 'bottom', label: l('Alt', 'Bottom') }, { id: 'dress', label: l('Elbise', 'Dress') }, { id: 'outerwear', label: l('Dış giyim', 'Outerwear') }] },
   { id: 'jewelry', icon: 'circle', title: l('Takı Deneme', 'Jewelry Try-On'), description: l('Takıyı doğru ölçü ve bölgede üzerinizde görün.', 'Preview jewelry on the correct body area.'), itemLabel: l('Takı fotoğrafı', 'Jewelry photo'), contextLabel: l('Takılacak bölge', 'Target body area'), contextHint: l('Kulak, boyun, bilek veya el yakın ve net görünsün.', 'Show the ear, neck, wrist, or hand clearly and close-up.'), subtypes: [{ id: 'earring', label: l('Küpe', 'Earring') }, { id: 'necklace', label: l('Kolye', 'Necklace') }, { id: 'bracelet', label: l('Bileklik', 'Bracelet') }, { id: 'ring', label: l('Yüzük', 'Ring') }] },
   { id: 'home', icon: 'home', title: l('Ev & Yaşam', 'Home & Living'), description: l('Mobilya ve aksesuarı gerçek odanızda görün.', 'Place furniture and decor in your real room.'), itemLabel: l('Ürün fotoğrafı', 'Item photo'), contextLabel: l('Oda / yer fotoğrafı', 'Room / space photo'), contextHint: l('Yerleştirilecek boş alanı geniş açıyla ve iyi ışıkta çekin.', 'Photograph the available space in good light with a wide view.'), subtypes: [{ id: 'seating', label: l('Koltuk / sandalye', 'Seating') }, { id: 'table', label: l('Masa', 'Table') }, { id: 'lighting', label: l('Aydınlatma', 'Lighting') }, { id: 'rug', label: l('Halı', 'Rug') }, { id: 'wall_art', label: l('Duvar ürünü', 'Wall art') }, { id: 'decor', label: l('Aksesuar', 'Decor') }] },
@@ -155,7 +156,7 @@ export const CREDIT_AMOUNTS: Record<(typeof CREDIT_PRODUCT_IDS)[number], number>
   'com.hakankuvan.vitrivo.credits.100': 100,
 };
 
-export const scenes: Scene[] = [
+export const getScenes = (): Scene[] => [
   { id: 'white_studio', title: l('Beyaz Stüdyo', 'White Studio'), description: l('Ayakkabı ve aksesuarlar için ideal. Saf ve odaklanmış.', 'Ideal for shoes and accessories. Clean and focused.'), image: require('./assets/scenes/white-studio.jpg') },
   { id: 'wood_table', title: l('Ahşap Masa', 'Wood Table'), description: l('Doğal dokular, sıcak ve organik hissiyat.', 'Natural textures with a warm, organic feel.'), image: require('./assets/scenes/wood-table.jpg') },
   { id: 'lifestyle_indoor', title: l('Lifestyle İç Mekân', 'Indoor Lifestyle'), description: l('Günlük yaşam konsepti, rahat ve modern.', 'A relaxed, modern everyday setting.'), image: require('./assets/scenes/lifestyle-indoor.jpg') },
@@ -187,7 +188,7 @@ export async function requestJSON<T>(path: string, options: RequestInit = {}, to
     clearTimeout(timer);
   }
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error ?? l(`Sunucu hatası (${response.status})`, `Server error (${response.status})`));
+  if (!response.ok) throw new VitrivoApiError(data.error_code ?? data.code ?? `HTTP_${response.status}`, response.status, data.error);
   return data as T;
 }
 

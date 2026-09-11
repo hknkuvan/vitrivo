@@ -239,9 +239,10 @@ describe("MVP API", () => {
     const removed = await waitForJob(remove.body.job_id);
     expect(removed.body.status, removed.body.error).toBe("completed");
     expect(removed.body.processing_mode).toBe("local-basic");
+    expect(removed.body.thumbnail_url).toContain("/storage/");
     const removalGallery = await request(app).get("/api/images").set("Authorization", `Bearer ${token}`).expect(200);
     expect(removalGallery.body.jobs).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: remove.body.job_id, kind: "remove_background", result_object_key: removed.body.bg_removed_object_key })
+      expect.objectContaining({ id: remove.body.job_id, kind: "remove_background", result_object_key: removed.body.bg_removed_object_key, thumbnail_url: expect.stringContaining("/storage/") })
     ]));
     const compose = await request(app).post("/api/images/compose").set("Authorization", `Bearer ${token}`).send({ bg_removed_object_key: removed.body.bg_removed_object_key, scene_id: "wood_table" });
     expect(compose.status).toBe(503);

@@ -1,11 +1,48 @@
+import * as SecureStore from 'expo-secure-store';
 import { getLocales } from 'expo-localization';
+import { useSyncExternalStore } from 'react';
 
 export type AppLanguage = 'tr' | 'en';
 
-const deviceLocale = getLocales()[0];
+const LANGUAGE_KEY = 'vitrivo.language';
+const listeners = new Set<() => void>();
+const deviceLanguage = (): AppLanguage => getLocales()[0]?.languageCode === 'tr' ? 'tr' : 'en';
 
-export const appLanguage: AppLanguage = deviceLocale?.languageCode === 'tr' ? 'tr' : 'en';
-export const appLocale = appLanguage === 'tr' ? 'tr-TR' : 'en-US';
+export let appLanguage: AppLanguage = deviceLanguage();
+
+function emitLanguageChange() {
+  listeners.forEach((listener) => listener());
+}
+
+export async function initializeAppLanguage() {
+  const saved = await SecureStore.getItemAsync(LANGUAGE_KEY).catch(() => null);
+  const next = saved === 'tr' || saved === 'en' ? saved : deviceLanguage();
+  if (next !== appLanguage) {
+    appLanguage = next;
+    emitLanguageChange();
+  }
+  return next;
+}
+
+export async function setAppLanguage(language: AppLanguage) {
+  if (language !== appLanguage) {
+    appLanguage = language;
+    emitLanguageChange();
+  }
+  await SecureStore.setItemAsync(LANGUAGE_KEY, language);
+}
+
+export function useAppLanguage() {
+  return useSyncExternalStore(
+    (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
+    () => appLanguage,
+    () => appLanguage,
+  );
+}
+
+export function getAppLocale() {
+  return appLanguage === 'tr' ? 'tr-TR' : 'en-US';
+}
 
 /**
  * Keeps short UI copy beside the component that owns it while still providing
@@ -16,5 +53,5 @@ export function l(turkish: string, english: string) {
 }
 
 export function formatLocalDate(value: string | number | Date) {
-  return new Date(value).toLocaleDateString(appLocale);
+  return new Date(value).toLocaleDateString(getAppLocale());
 }

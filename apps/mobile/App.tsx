@@ -11,7 +11,7 @@ import { useFonts } from 'expo-font';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Alert, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { appLanguage, l } from './localization';
+import { appLanguage, initializeAppLanguage, l, useAppLanguage } from './localization';
 import { fonts, layout, palette, radius, shadow, space } from './theme';
 import { C, s } from './legacyStyles';
 import { Shell, BottomNav, showError } from './legacyUi';
@@ -19,7 +19,7 @@ import { BeforeAfterSlider, Button, Card, IconButton, ScreenHeader, T, ToolTile 
 import * as Notifications from 'expo-notifications';
 import {
   API_URL, API_HOST, TOKEN_KEY, ACTIVE_JOB_KEY, AI_CONSENT_KEY, ONBOARDING_KEY, PUSH_TOKEN_KEY, GOOGLE_SIGN_IN_ENABLED, SCREEN_DEPTH,
-  qualityIssueMessage, angleLabels, scanRoles, categories, visualizationOptions, CREDIT_PRODUCT_IDS, CREDIT_AMOUNTS, scenes,
+  qualityIssueMessage, getAngleLabels, getScanRoles, getCategories, getVisualizationOptions, CREDIT_PRODUCT_IDS, CREDIT_AMOUNTS, getScenes,
   requestJSON, uploadImage, requestSocialCredential, registerForPushNotifications, unregisterPushNotifications, placementTargetFor, contentKey,
 } from './lib';
 import {
@@ -28,6 +28,7 @@ import {
 } from './screens';
 import { BatchCatalogScreen, GuidedCameraScreen } from './featureScreens';
 import { canCompareBeforeAfter, isSuccessfulDownload, resolveSignupOutcome } from './authFlow';
+import { localizeErrorCode } from './errorMessages';
 import type {
   Screen, SocialProvider, AuthProfile, PickedImage, QualityReport,
   ProductRenderMode, AngleVariant, Scene, JobStatus, ActiveJob, ProductCategory,
@@ -57,6 +58,12 @@ export default function App() {
 }
 
 function VitrivoApp() {
+  const activeLanguage = useAppLanguage();
+  const scenes = getScenes();
+  const visualizationOptions = getVisualizationOptions();
+  const categories = getCategories();
+  const scanRoles = getScanRoles();
+  const angleLabels = getAngleLabels();
   const incomingAppUrl = Linking.useURL();
   const [screen, setScreen] = useState<Screen>('upload');
   const [launchVisible, setLaunchVisible] = useState(true);
@@ -74,7 +81,7 @@ function VitrivoApp() {
   const [image, setImage] = useState<PickedImage>();
   const [uploadedObjectKey, setUploadedObjectKey] = useState<string>();
   const [quality, setQuality] = useState<QualityReport>();
-  const [scene, setScene] = useState(scenes[0]);
+  const [scene, setScene] = useState(() => getScenes()[0]);
   const [renderMode, setRenderMode] = useState<ProductRenderMode>('perspective');
   const [resultURL, setResultURL] = useState<string>();
   const [resultURLs, setResultURLs] = useState<string[]>([]);
@@ -108,6 +115,11 @@ function VitrivoApp() {
   const canProcess = useMemo(() => Boolean(image && !busy && (!token || credits >= requiredCredits)), [image, token, credits, requiredCredits, busy]);
 
   useEffect(() => {
+    setScene((current) => getScenes().find((item) => item.id === current.id) ?? getScenes()[0]);
+  }, [activeLanguage]);
+
+  useEffect(() => {
+    void initializeAppLanguage();
     void (async () => {
       try {
         const savedToken = await SecureStore.getItemAsync(TOKEN_KEY);
@@ -557,7 +569,7 @@ function VitrivoApp() {
     for (let attempt = 0; attempt < 180; attempt += 1) {
       const job = await requestJSON<JobStatus>(`/api/images/${jobId}`, {}, authToken);
       if (job.status === 'completed') return job;
-      if (job.status === 'failed') throw new Error(job.error ?? l('Yapay zekâ işlemi başarısız oldu. Krediniz iade edildi.', 'The AI job failed. Your credit was refunded.'));
+      if (job.status === 'failed') throw new Error(localizeErrorCode(job.error_code, job.error));
       if (job.status === 'cancelled') throw new Error(l('İşlem iptal edildi. Harcanan kredi iade edildi.', 'The job was cancelled and the credit was refunded.'));
       await new Promise((resolve) => setTimeout(resolve, 1_000));
     }
@@ -610,7 +622,7 @@ function VitrivoApp() {
       setStep(Math.min(3, done + 1));
       setBusy(l(`Satış paketi hazırlanıyor (${Math.min(done + 1, 3)}/3)`, `Preparing sales pack (${Math.min(done + 1, 3)}/3)`));
       if (job.status === 'completed') return job;
-      if (job.status === 'failed') throw new Error(job.error ?? l('Satış paketi üretilemedi. Krediniz iade edildi.', 'The sales pack could not be created. Your credits were refunded.'));
+      if (job.status === 'failed') throw new Error(localizeErrorCode(job.error_code, job.error));
       if (job.status === 'cancelled') throw new Error(l('İşlem iptal edildi. Harcanan kredi iade edildi.', 'The job was cancelled and the credit was refunded.'));
       await new Promise((resolve) => setTimeout(resolve, 1_500));
     }

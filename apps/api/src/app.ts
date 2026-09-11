@@ -781,6 +781,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     const userId = (request as AuthenticatedRequest).userId;
     if (!job || job.userId !== userId) return response.status(404).json({ error: "Görsel işi bulunamadı." });
     const finalUrl = job.resultObjectKey ? await imageService.publicUrl(job.resultObjectKey) : job.finalUrl;
+    const thumbnailUrl = job.thumbnailObjectKey ? await imageService.publicUrl(job.thumbnailObjectKey) : undefined;
     const bgRemovedUrl = job.bgRemovedObjectKey ? await imageService.publicUrl(job.bgRemovedObjectKey) : undefined;
     const contextUrl = job.processingMode?.startsWith("visualize:") && job.referenceObjectKeys?.[0]
       ? await imageService.publicUrl(job.referenceObjectKeys[0])
@@ -788,7 +789,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     response.json({
       id: job.id, kind: job.kind, status: job.status, attempts: job.attempts, max_attempts: job.maxAttempts,
       scene_id: job.sceneId, angle: job.angleVariant, bg_removed_object_key: job.bgRemovedObjectKey, bg_removed_url: bgRemovedUrl,
-      final_url: finalUrl, result_object_key: job.resultObjectKey, processing_mode: job.processingMode, quality_notice: job.qualityNotice,
+      final_url: finalUrl, thumbnail_url: thumbnailUrl, result_object_key: job.resultObjectKey, processing_mode: job.processingMode, quality_notice: job.qualityNotice,
       reference_count: job.referenceObjectKeys?.length ?? 0,
       context_url: contextUrl,
       // Q07: sunucu-yönetimli satış paketi aşama ilerlemesi + tamamlanan aşama URL'leri.
@@ -802,7 +803,7 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
         : undefined,
       free_correction_suggested: job.freeCorrectionSuggested,
       cancellation_requested: job.cancellationRequested, credit_refunded: job.creditRefunded,
-      error: job.error, created_at: job.createdAt, updated_at: job.updatedAt
+      error: job.error ? safeApiError(job.errorCode) : undefined, error_code: job.errorCode, created_at: job.createdAt, updated_at: job.updatedAt
     });
   });
 
@@ -830,8 +831,9 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
       jobs: await Promise.all(visibleJobs.map(async (job) => ({
         id: job.id, kind: job.kind, status: job.status, scene_id: job.sceneId,
         final_url: job.resultObjectKey ? await imageService.publicUrl(job.resultObjectKey) : job.kind === "remove_background" && job.bgRemovedObjectKey ? await imageService.publicUrl(job.bgRemovedObjectKey) : job.finalUrl,
+        thumbnail_url: job.thumbnailObjectKey ? await imageService.publicUrl(job.thumbnailObjectKey) : undefined,
         result_object_key: job.resultObjectKey ?? (job.kind === "remove_background" ? job.bgRemovedObjectKey : undefined),
-        processing_mode: job.processingMode, quality_notice: job.qualityNotice, error: job.error, credit_cost: job.creditCost,
+        processing_mode: job.processingMode, quality_notice: job.qualityNotice, error: job.error ? safeApiError(job.errorCode) : undefined, error_code: job.errorCode, credit_cost: job.creditCost,
         credit_refunded: job.creditRefunded, created_at: job.createdAt, updated_at: job.updatedAt
       }))),
       next_cursor: nextCursor
@@ -938,12 +940,12 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
   }
 
   app.use((error: unknown, request: Request, response: Response, _next: NextFunction) => {
-    if (error instanceof z.ZodError) return response.status(400).json({ error: "Geçersiz istek.", details: error.issues });
-    if (error instanceof BackgroundRemovalError) return response.status(error.statusCode).json({ error: error.message, code: error.code });
-    if (error instanceof SceneGenerationError) return response.status(error.statusCode).json({ error: error.message, code: error.code });
-    if (error instanceof PerspectiveCorrectionError) return response.status(error.statusCode).json({ error: error.message, code: "INVALID_PERSPECTIVE_POINTS" });
-    if (error instanceof SocialIdentityError) return response.status(error.statusCode).json({ error: error.message, code: error.code });
-    if (error instanceof AppleIapError) return response.status(error.statusCode).json({ error: error.message, code: error.code });
+    if (error instanceof z.ZodError) return response.status(400).json({ error: "Geçersiz istek.", code: "INVALID_REQUEST", error_code: "INVALID_REQUEST" });
+    if (error instanceof BackgroundRemovalError) return response.status(error.statusCode).json({ error: safeApiError(error.code), code: error.code, error_code: error.code });
+    if (error instanceof SceneGenerationError) return response.status(error.statusCode).json({ error: safeApiError(error.code), code: error.code, error_code: error.code });
+    if (error instanceof PerspectiveCorrectionError) return response.status(error.statusCode).json({ error: error.message, code: "INVALID_PERSPECTIVE_POINTS", error_code: "INVALID_PERSPECTIVE_POINTS" });
+    if (error instanceof SocialIdentityError) return response.status(error.statusCode).json({ error: safeApiError(error.code), code: error.code, error_code: error.code });
+    if (error instanceof AppleIapError) return response.status(error.statusCode).json({ error: safeApiError(error.code), code: error.code, error_code: error.code });
     const requestId = (request as Request & { requestId?: string }).requestId;
     // V23: beklenmeyen hata — istek kimliği/kullanıcı/yol ile korele, PII'siz raporla.
     errorReporter.report(error, {
@@ -955,11 +957,23 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     });
     response.status(500).json({
       error: config.NODE_ENV === "production" ? "Beklenmeyen sunucu hatası." : error instanceof Error ? error.message : "Beklenmeyen sunucu hatası.",
+      error_code: "UNEXPECTED_SERVER_ERROR",
       request_id: requestId
     });
   });
 
   return { app, store, jobWorker };
+}
+
+function safeApiError(code?: string) {
+  if (code?.startsWith("INPUT_")) return "Gönderilen fotoğraf veya hedef seçimi bu işlem için uygun değil.";
+  if (code?.includes("AUTH")) return "Bu işlem için kimlik doğrulaması tamamlanamadı.";
+  if (code?.includes("QUOTA") || code === "AI_BUDGET_EXCEEDED") return "Görsel hizmetinin kullanım sınırına ulaşıldı.";
+  if (code?.startsWith("BACKGROUND_")) return "Arka plan işlemi tamamlanamadı.";
+  if (code?.startsWith("IMAGE_PROVIDER_") || code?.startsWith("SCENE_")) return "Görsel üretim hizmeti geçici olarak kullanılamıyor.";
+  if (code === "IDENTITY_VALIDATION_FAILED") return "Sonuç ürün kimliği kontrolünden geçmedi; kredi iade edildi.";
+  if (code === "SALES_PACK_HERO_FAILED") return "Satış paketinin ana görseli hazırlanamadı; kredi iade edildi.";
+  return "İşlem tamamlanamadı. Lütfen tekrar deneyin.";
 }
 
 /**

@@ -601,6 +601,19 @@ export class ImageService {
     return this.storage.signedGetUrl(objectKey);
   }
 
+  /** Small, orientation-correct gallery asset. Full resolution remains untouched for detail/export. */
+  async createGalleryThumbnail(sourceObjectKey: string, userId = "anonymous") {
+    const source = await this.storage.get(sourceObjectKey);
+    const thumbnail = await sharp(source, { failOn: "none" })
+      .rotate()
+      .resize({ width: 480, height: 480, fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 78, effort: 4 })
+      .toBuffer();
+    const thumbnailObjectKey = this.objectKey(userId, `thumbnails/${randomUUID()}.webp`);
+    await this.putGeneratedOutput(thumbnailObjectKey, thumbnail, "image/webp");
+    return thumbnailObjectKey;
+  }
+
   async delete(objectKey: string) {
     await this.storage.delete(objectKey);
   }

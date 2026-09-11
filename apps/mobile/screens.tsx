@@ -1,5 +1,6 @@
 import { Feather } from '@expo/vector-icons';
 import * as AppleAuthentication from 'expo-apple-authentication';
+import * as Application from 'expo-application';
 import * as Linking from 'expo-linking';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
@@ -10,19 +11,20 @@ import {
   Platform, Pressable, ScrollView, StyleSheet, Text, View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { appLanguage, formatLocalDate, l } from './localization';
+import { appLanguage, formatLocalDate, l, setAppLanguage } from './localization';
 import { fonts, palette, radius, shadow, space } from './theme';
 import { s } from './legacyStyles';
 import { Shell, TopBar, BottomNav, showError } from './legacyUi';
 import { Button, Card, EmptyState, Field, ListRow, Option, PlanCard, ProgressBar, ScanLine, SectionGroup, T } from './ui';
 import {
-  API_URL, AI_PROVIDERS, PASSWORD_RESET_ENABLED, GOOGLE_SIGN_IN_ENABLED, CREDIT_PRODUCT_IDS, CREDIT_AMOUNTS, ONBOARDING_STEPS, scenes,
+  API_URL, AI_PROVIDERS, PASSWORD_RESET_ENABLED, GOOGLE_SIGN_IN_ENABLED, CREDIT_PRODUCT_IDS, CREDIT_AMOUNTS, getScenes,
   requestJSON, requestSocialCredential,
 } from './lib';
 import type {
   AuthMode, SocialProvider, CreditHistoryItem, GalleryJob,
 } from './lib';
 import { accountDisplayName, isPrivateRelayEmail } from './authFlow';
+import { localizeErrorCode } from './errorMessages';
 
 // Resmî Google butonu native bir bileşendir. Expo Go'da native modül bulunmadığı
 // için require başarısız olabilir; o durumda buton gizlenir ve akış yalnızca
@@ -88,15 +90,15 @@ export function LaunchScreen({ onFinished }: { onFinished: () => void }) {
           </View>
 
           <Text style={s.launchWordmark}>Vitrivo</Text>
-          <Text style={s.launchTagline}>ATELIER NEURAL ENGINE V4.2</Text>
+          <Text style={s.launchTagline}>{l('ATÖLYE YAPAY ZEKÂ MOTORU V4.2', 'ATELIER AI ENGINE V4.2')}</Text>
 
           <View style={s.launchSampleCard}>
             <View style={s.launchSampleFrame}>
               <Image source={require('./assets/scenes/stitch-splash-sample.jpg')} style={StyleSheet.absoluteFillObject} resizeMode="cover" />
               <LinearGradient colors={['rgba(23,0,64,0)', 'rgba(23,0,64,.72)']} locations={[0, 1]} style={s.launchImageShade} />
               <View style={s.launchSampleMeta}>
-                <Text style={s.launchSampleLabel}>SAMPLE FRAME: CÔTE D’AZUR</Text>
-                <Text style={s.launchRenderedLabel}>Studio-ready output</Text>
+                <Text style={s.launchSampleLabel}>{l('ÖRNEK KARE: CÔTE D’AZUR', 'SAMPLE FRAME: CÔTE D’AZUR')}</Text>
+                <Text style={s.launchRenderedLabel}>{l('Stüdyoya hazır çıktı', 'Studio-ready output')}</Text>
               </View>
             </View>
             <Text style={s.launchDescription}>{l('Akıllı Ürün Fotoğrafçılığı & Fotorealistik Stüdyo Sahneleme', 'Intelligent Product Photography & Photorealistic Studio Staging')}</Text>
@@ -207,7 +209,7 @@ export function OnboardingScreen({ onComplete }: { onComplete: (answers: Record<
   const slide = slides[step]!;
   return <SafeAreaView style={{ flex: 1, backgroundColor: palette.bg }}><StatusBar style="dark" /><ScrollView contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 20, paddingBottom: space.xl }} showsVerticalScrollIndicator={false}>
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: space.sm }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>{[0, 1, 2].map((dot) => <View key={dot} style={{ width: dot === step ? 28 : 6, height: 6, borderRadius: radius.pill, backgroundColor: dot === step ? palette.accent : palette.fillActive }} />)}</View><View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: palette.fill, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 5, gap: 5 }}><T variant="caption" color={palette.inkMuted}>{l(`ADIM ${step + 1} / 3`, `STEP ${step + 1} / 3`)}</T><View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: '#5654A8' }} /><T variant="caption" color={palette.accent}>{l('ATÖLYE STÜDYOSU', 'ATELIER STUDIO')}</T></View></View>
-    <View style={{ marginTop: space.md, borderRadius: radius.xl, overflow: 'hidden', backgroundColor: palette.surface, ...shadow.card }}><View style={{ height: 320, flexDirection: 'row' }}><View style={{ flex: 1 }}><Image source={require('./assets/scenes/stitch-onboarding-before.jpg')} style={{ width: '100%', height: '100%' }} resizeMode="cover" /><View style={{ position: 'absolute', left: 10, bottom: 10, backgroundColor: 'rgba(23,0,64,.82)', borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 5 }}><T variant="caption" color="#FFF">{l('HAM ÇEKİM', 'RAW CAPTURE')}</T></View></View><View style={{ flex: 1 }}><Image source={slide.image} style={{ width: '100%', height: '100%' }} resizeMode="cover" /><View style={{ position: 'absolute', right: 10, top: 10, flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: 'rgba(255,255,255,.9)', borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 5 }}><View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: '#5654A8' }} /><T variant="caption" color={palette.accent}>VITRIVO AI STUDIO</T></View><View style={{ position: 'absolute', right: 10, bottom: 10, backgroundColor: 'rgba(255,255,255,.86)', borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 5 }}><T variant="caption" color={palette.inkMuted}>{l('KAYDIR & KARŞILAŞTIR', 'SLIDE & COMPARE')}</T></View></View></View><View style={{ position: 'absolute', left: '50%', top: 142, marginLeft: -18, width: 36, height: 36, borderRadius: 18, backgroundColor: '#FFF', alignItems: 'center', justifyContent: 'center', ...shadow.card }}><Feather name="chevrons-left" size={15} color={palette.accent} /></View><View style={{ minHeight: 38, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Feather name="zap" size={13} color={palette.accent} /><T variant="caption">{l('Pahalı Ekipman ve Kiralama Gerektirmez', 'No Expensive Equipment or Rentals')}</T></View><Text style={{ color: '#5654A8', fontFamily: fonts.serifRegular, fontStyle: 'italic', fontSize: 10 }}>EDITION NO. 01</Text></View></View>
+    <View style={{ marginTop: space.md, borderRadius: radius.xl, overflow: 'hidden', backgroundColor: palette.surface, ...shadow.card }}><View style={{ height: 320, flexDirection: 'row' }}><View style={{ flex: 1 }}><Image source={require('./assets/scenes/stitch-onboarding-before.jpg')} style={{ width: '100%', height: '100%' }} resizeMode="cover" /><View style={{ position: 'absolute', left: 10, bottom: 10, backgroundColor: 'rgba(23,0,64,.82)', borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 5 }}><T variant="caption" color="#FFF">{l('HAM ÇEKİM', 'RAW CAPTURE')}</T></View></View><View style={{ flex: 1 }}><Image source={slide.image} style={{ width: '100%', height: '100%' }} resizeMode="cover" /><View style={{ position: 'absolute', right: 10, top: 10, flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: 'rgba(255,255,255,.9)', borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 5 }}><View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: '#5654A8' }} /><T variant="caption" color={palette.accent}>VITRIVO AI STUDIO</T></View><View style={{ position: 'absolute', right: 10, bottom: 10, backgroundColor: 'rgba(255,255,255,.86)', borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 5 }}><T variant="caption" color={palette.inkMuted}>{l('KAYDIR & KARŞILAŞTIR', 'SLIDE & COMPARE')}</T></View></View></View><View style={{ position: 'absolute', left: '50%', top: 142, marginLeft: -18, width: 36, height: 36, borderRadius: 18, backgroundColor: '#FFF', alignItems: 'center', justifyContent: 'center', ...shadow.card }}><Feather name="chevrons-left" size={15} color={palette.accent} /></View><View style={{ minHeight: 38, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><Feather name="zap" size={13} color={palette.accent} /><T variant="caption">{l('Pahalı Ekipman ve Kiralama Gerektirmez', 'No Expensive Equipment or Rentals')}</T></View><Text style={{ color: '#5654A8', fontFamily: fonts.serifRegular, fontStyle: 'italic', fontSize: 10 }}>{l('BASKI NO. 01', 'EDITION NO. 01')}</Text></View></View>
     <View style={{ paddingVertical: space.lg }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}><Feather name="zap" size={15} color="#5654A8" /><T variant="caption" color="#5654A8">{l('ATÖLYE DEVRİMİ', 'ATELIER REVOLUTION')}</T></View><T variant="display" style={{ marginTop: space.sm }}>{slide.title}</T><T variant="body" color={palette.inkMuted} style={{ marginTop: space.sm }}>{slide.text}</T></View>
   <View style={{ gap: space.sm, marginBottom: space.lg }}>{[{ icon: 'zap' as const, title: l('Daha Hızlı Ürün Hazırlığı', 'Faster Product Preparation'), text: l('Işık kurulumu ve düzenleme süresini azaltın.', 'Reduce lighting setup and editing time.'), pro: true }, { icon: 'grid' as const, title: l('Referans Odaklı Üretim', 'Reference-Guided Creation'), text: l('Ürün fotoğrafları; biçim, renk, etiket ve malzeme ayrıntıları için doğrudan referans alınır.', 'Product photos are used directly as references for shape, color, label, and material details.'), pro: false }].map((item) => <View key={item.title} style={{ flexDirection: 'row', gap: space.md, backgroundColor: palette.surface, borderRadius: radius.lg, padding: space.md, borderWidth: 1, borderColor: palette.hairline }}><View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: palette.accentSoft, alignItems: 'center', justifyContent: 'center' }}><Feather name={item.icon} size={18} color={palette.accent} /></View><View style={{ flex: 1 }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><T variant="callout" style={{ flexShrink: 1 }}>{item.title}</T>{item.pro && <View style={{ backgroundColor: '#E2DFFF', borderRadius: radius.pill, paddingHorizontal: 6, paddingVertical: 2 }}><T variant="caption" color={palette.accent}>PRO</T></View>}</View><T variant="footnote" color={palette.inkMuted} style={{ marginTop: 2 }}>{item.text}</T></View></View>)}</View>
     <View style={{ marginTop: 'auto', flexDirection: 'row', alignItems: 'center', gap: space.sm }}><Button variant="plain" title={l('Atla', 'Skip')} onPress={() => onComplete({}, false)} style={{ width: 64 }} /><Button variant="primary" title={step === 2 ? l('Fotoğrafla Başla', 'Start with a Photo') : l('Devam Et', 'Continue')} icon="arrow-right" onPress={() => step === 2 ? onComplete({}, true) : setStep((value) => value + 1)} style={{ flex: 1 }} /></View>
@@ -417,9 +419,8 @@ export function AccountScreen({ token, email, credits, busy, hasPassword, provid
     </SectionGroup>
 
     <SectionGroup header={l('Tercihler', 'Preferences')}>
-      <ListRow icon="globe" label={l('Uygulama Dili', 'App Language')} value={appLanguage === 'tr' ? 'Türkçe' : 'English'} />
-      <ListRow icon="smartphone" label={l('Görünüm', 'Appearance')} value={l('Sistem', 'System')} />
-      <ListRow icon="info" label={l('Uygulama Sürümü', 'App Version')} value="1.0.0" last />
+      <ListRow icon="globe" label={l('Uygulama Dili', 'App Language')} value={appLanguage === 'tr' ? 'Türkçe' : 'English'} onPress={() => Alert.alert(l('Uygulama dili', 'App language'), l('Kullanmak istediğiniz dili seçin.', 'Choose the language you want to use.'), [{ text: 'Türkçe', onPress: () => void setAppLanguage('tr') }, { text: 'English', onPress: () => void setAppLanguage('en') }, { text: l('Vazgeç', 'Cancel'), style: 'cancel' }])} />
+      <ListRow icon="info" label={l('Uygulama Sürümü', 'App Version')} value={`${Application.nativeApplicationVersion ?? '1.0.0'}${Application.nativeBuildVersion ? ` (${Application.nativeBuildVersion})` : ''}`} last />
     </SectionGroup>
 
     <SectionGroup header={l('Kredi hareketleri', 'Credit activity')} collapsible defaultCollapsed count={creditHistory.length}>
@@ -538,13 +539,15 @@ export function GalleryScreen({ token, credits, onStudio, onTools, onAccount, on
       </Card>
     )}
     {filter !== 'created' && activeJobs.map((job) => <Card key={job.id} style={{ marginBottom: space.md, backgroundColor: palette.accentSoft }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}><View style={{ width: 48, height: 48, borderRadius: radius.pill, backgroundColor: palette.surface, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={palette.accent} /></View><View style={{ flex: 1 }}><T variant="caption" color={palette.accent}>{l('İŞLENİYOR', 'PROCESSING')}</T><T variant="headline" style={{ marginTop: 2 }}>{l('Stüdyo Sahnesi Oluşturuluyor', 'Creating Studio Scene')}</T><T variant="footnote" color={palette.inkMuted}>{l('Tamamlandığında bildirim gönderilecek.', 'You will be notified when it is ready.')}</T></View><T variant="caption" color={palette.accent}>AI</T></View></Card>)}
-    {failedJobs.map((job) => <Card key={job.id} style={{ marginBottom: space.md }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}><View style={{ width: 48, height: 48, borderRadius: radius.pill, backgroundColor: palette.fill, alignItems: 'center', justifyContent: 'center' }}><Feather name={job.status === 'cancelled' ? 'x' : 'alert-circle'} size={20} color={palette.inkMuted} /></View><View style={{ flex: 1 }}><T variant="caption" color={palette.inkMuted}>{job.status === 'cancelled' ? l('İPTAL EDİLDİ', 'CANCELLED') : l('TAMAMLANAMADI', 'FAILED')}</T><T variant="footnote" color={palette.inkMuted}>{job.credit_refunded ? l('Kullanılan kredi otomatik iade edildi.', 'The used credit was automatically refunded.') : job.error ?? l('Bu işlem kredi kullanmadı.', 'This job did not use credit.')}</T></View></View></Card>)}
-    {!loading && visibleCompleted.length === 0 && activeJobs.length === 0 && <EmptyState icon="image" title={l('İlk görselinizi oluşturun', 'Create your first image')} message={l('Profesyonel ürün görselleriniz burada görünecek.', 'Your professional product images will appear here.')} action={{ label: l('Stüdyoya Git', 'Go to Studio'), onPress: onStudio }} />}
+    {filter === 'active' && failedJobs.length > 0 && <T variant="caption" color={palette.inkMuted} style={{ marginBottom: space.sm }}>{l('SON İŞLEMLER', 'RECENT JOBS')}</T>}
+    {filter === 'active' && failedJobs.map((job) => <Card key={job.id} style={{ marginBottom: space.md }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}><View style={{ width: 48, height: 48, borderRadius: radius.pill, backgroundColor: palette.fill, alignItems: 'center', justifyContent: 'center' }}><Feather name={job.status === 'cancelled' ? 'x' : 'alert-circle'} size={20} color={palette.inkMuted} /></View><View style={{ flex: 1 }}><T variant="caption" color={palette.inkMuted}>{job.status === 'cancelled' ? l('İPTAL EDİLDİ', 'CANCELLED') : l('TAMAMLANAMADI', 'FAILED')}</T><T variant="footnote" color={palette.inkMuted}>{job.credit_refunded ? l('Kullanılan kredi otomatik iade edildi.', 'The used credit was automatically refunded.') : localizeErrorCode(job.error_code, job.error)}</T></View></View></Card>)}
+    {!loading && filter === 'active' && activeJobs.length === 0 && <EmptyState icon="clock" title={l('Devam eden işleminiz bulunmuyor', 'No jobs in progress')} message={l('Yeni bir üretim başlattığınızda ilerlemesini burada takip edebilirsiniz.', 'When you start a new creation, you can follow its progress here.')} action={{ label: l('Stüdyoya Git', 'Go to Studio'), onPress: onStudio }} />}
+    {!loading && filter !== 'active' && visibleCompleted.length === 0 && activeJobs.length === 0 && <EmptyState icon="image" title={l('İlk görselinizi oluşturun', 'Create your first image')} message={l('Profesyonel ürün görselleriniz burada görünecek.', 'Your professional product images will appear here.')} action={{ label: l('Stüdyoya Git', 'Go to Studio'), onPress: onStudio }} />}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.md }}>
       {visibleCompleted.map((job, index) => (
         <StaggerItem key={job.id} index={index % 6} style={{ width: '47.5%' }}>
           <Pressable onPress={() => onOpen(job)} style={{ borderRadius: radius.md, overflow: 'hidden', borderWidth: 1, borderColor: palette.hairline, backgroundColor: palette.surface }}>
-            <RevealImage uri={job.final_url!} style={{ width: '100%', aspectRatio: index % 3 === 1 ? .88 : 1.05, backgroundColor: palette.fill }} />
+            <RevealImage uri={job.thumbnail_url ?? job.final_url!} style={{ width: '100%', aspectRatio: index % 3 === 1 ? .88 : 1.05, backgroundColor: palette.fill }} />
             <View style={{ padding: space.sm }}>
               <T variant="caption" color={palette.ink}>{galleryJobTitle(job)}</T>
               <T variant="caption" color={palette.inkFaint}>{formatLocalDate(job.created_at)}</T>
@@ -564,7 +567,7 @@ function galleryJobTitle(job: GalleryJob) {
   if (job.processing_mode === 'adjust') return l('Düzenlenmiş Görsel', 'Edited Image');
   if (job.processing_mode === 'watermark') return l('Filigranlı Görsel', 'Watermarked Image');
   if (job.processing_mode?.startsWith('export:')) return l('Boyutlandırılmış Görsel', 'Resized Image');
-  return scenes.find((item) => item.id === job.scene_id)?.title ?? l('Ürün Görseli', 'Product Image');
+  return getScenes().find((item) => item.id === job.scene_id)?.title ?? l('Ürün Görseli', 'Product Image');
 }
 
 export function CreditStoreScreen({ token, userId, credits, onBalance, onBack }: { token: string; userId: string; credits: number; onBalance: (balance: number) => void; onBack: () => void }) {

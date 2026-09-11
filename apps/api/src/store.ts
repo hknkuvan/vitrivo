@@ -589,6 +589,7 @@ type JobRow = {
   reference_object_keys: string[] | null;
   bg_removed_object_key: string | null;
   result_object_key: string | null;
+  thumbnail_object_key: string | null;
   final_url: string | null;
   scene_id: ImageJob["sceneId"] | null;
   status: ImageJob["status"];
@@ -602,6 +603,7 @@ type JobRow = {
   processing_mode: string | null;
   quality_notice: string | null;
   error: string | null;
+  error_code: string | null;
   route: string | null;
   route_version: string | null;
   placement_target: ImageJob["placementTarget"] | null;
@@ -895,14 +897,14 @@ export class PostgresStore implements Store {
   async saveJob(job: ImageJob, sql: Sql | TransactionSql = this.sql) {
     await sql`
       insert into image_jobs (
-        id, user_id, object_key, reference_object_keys, bg_removed_object_key, result_object_key, final_url, scene_id, kind, status,
+        id, user_id, object_key, reference_object_keys, bg_removed_object_key, result_object_key, thumbnail_object_key, final_url, scene_id, kind, status,
         attempts, max_attempts, next_attempt_at, cancellation_requested, credit_cost, credit_refunded,
-        processing_mode, quality_notice, error, route, route_version, placement_target, stages, created_at, updated_at
+        processing_mode, quality_notice, error, error_code, route, route_version, placement_target, stages, created_at, updated_at
       ) values (
         ${job.id}, ${job.userId}, ${job.objectKey}, ${sql.json(job.referenceObjectKeys ?? [])}, ${job.bgRemovedObjectKey ?? null},
-        ${job.resultObjectKey ?? null}, ${job.finalUrl ?? null}, ${job.sceneId ?? null}, ${job.kind}, ${job.status},
+        ${job.resultObjectKey ?? null}, ${job.thumbnailObjectKey ?? null}, ${job.finalUrl ?? null}, ${job.sceneId ?? null}, ${job.kind}, ${job.status},
         ${job.attempts}, ${job.maxAttempts}, ${job.nextAttemptAt ?? null}, ${job.cancellationRequested}, ${job.creditCost}, ${job.creditRefunded},
-        ${job.processingMode ?? null}, ${job.qualityNotice ?? null}, ${job.error ?? null},
+        ${job.processingMode ?? null}, ${job.qualityNotice ?? null}, ${job.error ?? null}, ${job.errorCode ?? null},
         ${job.route ?? null}, ${job.routeVersion ?? null}, ${job.placementTarget ? sql.json(job.placementTarget) : null},
         ${job.stages ? sql.json(job.stages) : null},
         ${job.createdAt}, ${job.updatedAt}
@@ -911,6 +913,7 @@ export class PostgresStore implements Store {
         bg_removed_object_key = excluded.bg_removed_object_key,
         reference_object_keys = excluded.reference_object_keys,
         result_object_key = excluded.result_object_key,
+        thumbnail_object_key = excluded.thumbnail_object_key,
         final_url = excluded.final_url,
         scene_id = excluded.scene_id,
         kind = excluded.kind,
@@ -924,6 +927,7 @@ export class PostgresStore implements Store {
         processing_mode = excluded.processing_mode,
         quality_notice = excluded.quality_notice,
         error = excluded.error,
+        error_code = excluded.error_code,
         route = excluded.route,
         route_version = excluded.route_version,
         placement_target = excluded.placement_target,
@@ -1321,6 +1325,7 @@ function mapJob(row: JobRow): ImageJob {
     referenceObjectKeys: row.reference_object_keys ?? [],
     bgRemovedObjectKey: row.bg_removed_object_key ?? undefined,
     resultObjectKey: row.result_object_key ?? undefined,
+    thumbnailObjectKey: row.thumbnail_object_key ?? undefined,
     finalUrl: row.final_url ?? undefined,
     sceneId: row.scene_id ?? undefined,
     kind: row.kind,
@@ -1334,6 +1339,7 @@ function mapJob(row: JobRow): ImageJob {
     processingMode: row.processing_mode ?? undefined,
     qualityNotice: row.quality_notice ?? undefined,
     error: row.error ?? undefined,
+    errorCode: row.error_code ?? undefined,
     route: row.route ?? undefined,
     routeVersion: row.route_version ?? undefined,
     placementTarget: row.placement_target ?? undefined,

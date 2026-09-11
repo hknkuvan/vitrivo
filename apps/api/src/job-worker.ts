@@ -160,7 +160,7 @@ export class ImageJobWorker {
       credit_cost: job.creditCost,
       credit_refunded: job.creditRefunded,
       quality_notice: Boolean(job.qualityNotice),
-      error_code: job.error ? job.error.slice(0, 120) : null,
+      error_code: job.errorCode ?? (job.error ? "IMAGE_JOB_FAILED" : null),
       total_ms: Number.isFinite(updated - created) ? updated - created : null,
       worker_ms: Date.now() - startedAt,
       timestamp: new Date().toISOString()
@@ -200,16 +200,19 @@ export class ImageJobWorker {
             return void await this.cancel(job);
           }
           await this.store.registerObject(result.objectKey, job.userId);
+          const thumbnailObjectKey = await this.createThumbnail(result.objectKey, job.userId);
           await this.store.saveJob({
             ...job,
             bgRemovedObjectKey: result.objectKey,
             resultObjectKey: result.objectKey,
+            thumbnailObjectKey,
             processingMode: result.mode,
             route: "background_remove",
             routeVersion: ROUTE_TABLE_VERSION,
             qualityNotice: result.qualityNotice,
             status: "completed",
             error: undefined,
+            errorCode: undefined,
             updatedAt: new Date().toISOString()
           });
           return;
@@ -222,16 +225,19 @@ export class ImageJobWorker {
             return void await this.cancel(job);
           }
           await this.store.registerObject(result.objectKey, job.userId);
+          const thumbnailObjectKey = await this.createThumbnail(result.objectKey, job.userId);
           await this.store.saveJob({
             ...job,
             bgRemovedObjectKey: result.objectKey,
             resultObjectKey: result.objectKey,
+            thumbnailObjectKey,
             processingMode: result.mode,
             route: "background_cutout",
             routeVersion: ROUTE_TABLE_VERSION,
             qualityNotice: result.qualityNotice,
             status: "completed",
             error: undefined,
+            errorCode: undefined,
             updatedAt: new Date().toISOString()
           });
           return;
@@ -243,14 +249,17 @@ export class ImageJobWorker {
           return void await this.cancel(job);
         }
         await this.store.registerObject(result.objectKey, job.userId);
+        const thumbnailObjectKey = await this.createThumbnail(result.objectKey, job.userId);
         await this.store.saveJob({
           ...job,
           bgRemovedObjectKey: result.objectKey,
+          thumbnailObjectKey,
           processingMode: result.mode,
           qualityNotice: result.qualityNotice,
           freeCorrectionSuggested: result.freeCorrectionSuggested,
           status: "completed",
           error: undefined,
+          errorCode: undefined,
           updatedAt: new Date().toISOString()
         });
         return;
@@ -266,14 +275,17 @@ export class ImageJobWorker {
           return void await this.cancel(job);
         }
         await this.store.registerObject(result.objectKey, job.userId);
+        const thumbnailObjectKey = await this.createThumbnail(result.objectKey, job.userId);
         await this.store.saveJob({
           ...job,
           resultObjectKey: result.objectKey,
+          thumbnailObjectKey,
           route: result.route,
           routeVersion: result.routeVersion,
           qualityNotice: result.qualityNotice,
           status: "completed",
           error: undefined,
+          errorCode: undefined,
           updatedAt: new Date().toISOString()
         });
         return;
@@ -289,13 +301,16 @@ export class ImageJobWorker {
           return void await this.cancel(job);
         }
         await this.store.registerObject(variantResult.objectKey, job.userId);
+        const thumbnailObjectKey = await this.createThumbnail(variantResult.objectKey, job.userId);
         await this.store.saveJob({
           ...job,
           resultObjectKey: variantResult.objectKey,
+          thumbnailObjectKey,
           processingMode: variantResult.mode,
           qualityNotice: variantResult.qualityNotice,
           status: "completed",
           error: undefined,
+          errorCode: undefined,
           updatedAt: new Date().toISOString()
         });
         return;
@@ -325,20 +340,24 @@ export class ImageJobWorker {
       const resultRouteVersion = "routeVersion" in result && typeof result.routeVersion === "string" ? result.routeVersion : job.routeVersion;
       if (intermediateObjectKey) await this.store.registerObject(intermediateObjectKey, job.userId);
       await this.store.registerObject(result.objectKey, job.userId);
+      const thumbnailObjectKey = await this.createThumbnail(result.objectKey, job.userId);
       await this.store.saveJob({
         ...job,
         bgRemovedObjectKey: intermediateObjectKey ?? job.bgRemovedObjectKey,
         resultObjectKey: result.objectKey,
+        thumbnailObjectKey,
         processingMode: result.mode,
         route: resultRoute,
         routeVersion: resultRouteVersion,
         qualityNotice,
         status: "completed",
         error: undefined,
+        errorCode: undefined,
         updatedAt: new Date().toISOString()
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : "İşlem başarısız";
+      const errorCode = jobErrorCode(error);
       if (
         (error instanceof BackgroundRemovalError && PERMANENT_BACKGROUND_CODES.has(error.code)) ||
         (error instanceof SceneGenerationError && PERMANENT_SCENE_CODES.has(error.code)) ||
@@ -347,7 +366,7 @@ export class ImageJobWorker {
       ) {
         // V05: bütçe kapağı da kimlik reddi gibi ele alınır — worker genel hata-yeniden-deneme
         // döngüsüne girip ikinci bir ücretli üretim denemez, direkt iade eder.
-        await this.store.saveJob({ ...job, status: "failed", error: message, updatedAt: new Date().toISOString() });
+        await this.store.saveJob({ ...job, status: "failed", error: message, errorCode, updatedAt: new Date().toISOString() });
         await this.store.refundJobCredit(job.id);
         return;
       }
@@ -357,11 +376,12 @@ export class ImageJobWorker {
           ...job,
           status: "pending",
           error: message,
+          errorCode,
           nextAttemptAt: new Date(Date.now() + delaySeconds * 1_000).toISOString(),
           updatedAt: new Date().toISOString()
         });
       } else {
-        await this.store.saveJob({ ...job, status: "failed", error: message, updatedAt: new Date().toISOString() });
+        await this.store.saveJob({ ...job, status: "failed", error: message, errorCode, updatedAt: new Date().toISOString() });
         await this.store.refundJobCredit(job.id);
       }
     } finally {
@@ -422,7 +442,7 @@ export class ImageJobWorker {
       const hero = await runStage("hero", () => this.images.composeProfessional(job.objectKey, "white_studio", job.userId, refs, category, job.id));
       if (!hero) {
         // Hiç görsel teslim edilemedi → tam iade, tek ledger olayı.
-        await persist({ status: "failed", error: "Profesyonel ana görsel üretilemedi; kredi tam iade edildi." });
+        await persist({ status: "failed", error: "Profesyonel ana görsel üretilemedi; kredi tam iade edildi.", errorCode: "SALES_PACK_HERO_FAILED" });
         await this.store.refundJobCredit(job.id);
         return;
       }
@@ -440,17 +460,20 @@ export class ImageJobWorker {
       const delivered = [hero, lifestyle, warm].filter((value): value is string => Boolean(value));
       const missing = PACK_DELIVERABLE_STAGES.length - delivered.length;
 
+      const thumbnailObjectKey = await this.createThumbnail(hero, job.userId);
       await persist({
         status: "completed",
         resultObjectKey: hero,
+        thumbnailObjectKey,
         qualityNotice: missing > 0
           ? `Satış paketinin ${delivered.length}/3 görseli hazır. Eksik ${missing} görsel için ${missing * 2} kredi iade edildi.`
           : undefined,
-        error: undefined
+        error: undefined,
+        errorCode: undefined
       });
       if (missing > 0) await this.store.refundJobCreditAmount(job.id, missing * 2);
     } catch (error) {
-      await persist({ status: "failed", error: error instanceof Error ? error.message : "Satış paketi başarısız oldu." });
+      await persist({ status: "failed", error: error instanceof Error ? error.message : "Satış paketi başarısız oldu.", errorCode: jobErrorCode(error) });
       await this.store.refundJobCredit(job.id);
     }
   }
@@ -459,6 +482,28 @@ export class ImageJobWorker {
     await this.store.saveJob({ ...job, stages, status: "cancelled", cancellationRequested: true, updatedAt: new Date().toISOString() });
     await this.store.refundJobCredit(job.id);
   }
+
+  private async createThumbnail(objectKey: string, userId: string) {
+    const thumbnailFactory = (this.images as ImageService & {
+      createGalleryThumbnail?: (sourceObjectKey: string, ownerId: string) => Promise<string>;
+    }).createGalleryThumbnail;
+    if (!thumbnailFactory) return undefined;
+    try {
+      const thumbnailObjectKey = await thumbnailFactory.call(this.images, objectKey, userId);
+      await this.store.registerObject(thumbnailObjectKey, userId);
+      return thumbnailObjectKey;
+    } catch (error) {
+      console.warn(JSON.stringify({ event: "gallery_thumbnail_failed", job_id: objectKey.split("/").pop(), reason: error instanceof Error ? error.name : "unknown" }));
+      return undefined;
+    }
+  }
+}
+
+function jobErrorCode(error: unknown) {
+  if (error instanceof BackgroundRemovalError || error instanceof SceneGenerationError) return error.code;
+  if (error instanceof BudgetExceededError) return "AI_BUDGET_EXCEEDED";
+  if (error instanceof IdentityValidationError) return "IDENTITY_VALIDATION_FAILED";
+  return "IMAGE_JOB_FAILED";
 }
 
 /** Q07: eksik aşamaları tamamlar; `in_progress` (crash'te kalmış) aşamayı `pending`'e çevirir. */
