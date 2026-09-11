@@ -91,3 +91,25 @@ npm test --workspace apps/api ; npm run build --workspace apps/api
 cd apps/mobile ; npm run typecheck ; npx expo-doctor
 ```
 Yeni build: `cd apps/mobile ; npm exec --yes --package=eas-cli@23.2.0 -- eas build --platform ios --profile production`
+## 2026-09-11 — Gün sonu App Store / Railway durumu
+
+- Railway canlı backend: `https://vitrivo-api-production.up.railway.app`
+- Canlı commit: `f758147a5920`; `/ready` 200, veritabanı ve R2 sağlıklı.
+- Railway'den eski `BFL_API_KEY` ve `BFL_IMAGE_MODEL` silindi. `FAL_KEY`, `FASHN_API_KEY`, `BFL_*`, `AZURE_MAI_*`, `FLUX_*` kalmadı.
+- App Store Server Notifications V2 production ve sandbox URL'leri kaydedildi: `https://vitrivo-api-production.up.railway.app/api/iap/apple-notifications`
+- EAS production Build **#35** tamamlandı ve App Store Connect'e yüklendi. Build ID: `5198fe56-ab20-44db-8a81-7d2fc54c59a9`; git commit: `f758147a592086b7ba3f814b1f0085a1f17ab796`.
+- Build #35, App Store sürüm **1.0** ile eşleştirildi ve kaydedildi.
+- App Privacy yayımlandı: Email Address, Photos or Videos, User ID, Device ID, Purchase History, Product Interaction; hepsi App Functionality, kullanıcıya bağlı, tracking yok.
+- App Information kaydedildi: alt başlık `AI product photography`; kategoriler Photo & Video / Business; yaş derecesi 4+; content rights `Yes`.
+- App Store 1.0 için güncel İngilizce ve Türkçe tanıtım metni, açıklama ve anahtar kelimeler girildi; copyright `2026 Hakan Kuvan`.
+- IAP fiyatları doğrulandı: 10 kredi ₺249,99 (gelir ₺168,22), 30 kredi ₺599,99 (gelir ₺403,74), 100 kredi ₺1.499,99 (gelir ₺1.009,37).
+- IAP'lerin üçü de `Prepare for Submission`; her biri için kredi mağazasını gösteren review screenshot eksik.
+- HTTP temel ölçüm: `/health` 50/50 başarı, p95 956 ms; `/ready` 50/50 başarı, p95 1124,8 ms. Bu gerçek AI/RAM soak testi değil.
+
+### Yarın ilk sıra
+
+1. Gerçek iPhone'dan 6.5/6.9 inç App Store ekran görüntülerini ve kredi mağazası IAP review görüntüsünü almak/yüklemek.
+2. App Review test hesabı (e-posta + şifre) ve iletişim telefonu/e-postasını doldurmak.
+3. Üç IAP'yi sürüm 1.0'a eklemek; eksikler bitince kullanıcıya son özeti gösterip ayrı onayla `Add for Review` / submit yapmak.
+4. Build #35'i iPhone'da test etmek: girişler, satın alma/restore, tam çözünürlükte kaydetme, arka planda iş ve push bildirimi.
+5. Ayrı veri setiyle mod başına 10 örnek kalite testi ve gerçek AI iş yükü/RAM testi. Bunlar henüz tamamlanmış sayılmayacak.
