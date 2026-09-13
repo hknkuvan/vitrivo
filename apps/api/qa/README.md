@@ -29,6 +29,15 @@ YOK). Bu satırları bir dosyaya toplayıp rapor üretin:
 npm run qa:report -- path/to/worker-logs.jsonl
 ```
 
+## Ölçüm (Madde 9, 2026-09-13)
+
+`src/services/qa-metrics.ts` — insan gözünün yanına nesnel, tekrarlanabilir bir
+sayısal katman. Salt okunur: hiçbir üretim/servis yolundan çağrılmaz, çıktıyı
+değiştirmez. `npm run qa:background` artık `qa-output/measurements.json`'a
+alfa kanalı histogramı (opak/yumuşak-kenar/şeffaf oranı) ve önizlemenin kenar
+beyazlık sapmasını yazar. Testler: `tests/qa-metrics.test.ts` (sentetik,
+bilinen-doğru fixture'larla doğrulanmış).
+
 ## Genel açılış eşiği
 
 Bir mod `MODE_GATES` içinde `"on"` yapılmadan önce: mod başına ≥ 10 izinli örnekte

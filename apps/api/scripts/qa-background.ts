@@ -3,6 +3,7 @@ import path from "node:path";
 import sharp from "sharp";
 import { readConfig } from "../src/config.js";
 import { BackgroundRemovalService } from "../src/services/background-removal-service.js";
+import { measureAlphaCoverage, measureBorderWhiteness } from "../src/services/qa-metrics.js";
 
 const outputDirectory = path.resolve(process.cwd(), "qa-output");
 await mkdir(outputDirectory, { recursive: true });
@@ -38,10 +39,23 @@ const preview = await sharp({
   .png()
   .toBuffer();
 
+// Madde 9: insan gözünün yanına nesnel, tekrarlanabilir bir ölçüm katmanı —
+// çıktıyı (result.buffer) hiçbir şekilde değiştirmez, yalnız üzerinde ölçüm yapar.
+const alphaCoverage = await measureAlphaCoverage(result.buffer);
+const borderWhiteness = await measureBorderWhiteness(preview);
+const measurements = {
+  generatedAt: new Date().toISOString(),
+  mode: result.mode,
+  alphaCoverage,
+  previewBorderWhiteness: borderWhiteness
+};
+
 await Promise.all([
   writeFile(path.join(outputDirectory, "01-source.png"), source),
   writeFile(path.join(outputDirectory, "02-transparent.png"), result.buffer),
-  writeFile(path.join(outputDirectory, "03-preview.png"), preview)
+  writeFile(path.join(outputDirectory, "03-preview.png"), preview),
+  writeFile(path.join(outputDirectory, "measurements.json"), JSON.stringify(measurements, null, 2))
 ]);
 
 console.log(`Arka plan QA tamamlandı (${result.mode}): ${outputDirectory}`);
+console.log(`Ölçüm: opak=%${(alphaCoverage.opaquePixelRatio * 100).toFixed(1)} yumuşak-kenar=%${(alphaCoverage.softEdgePixelRatio * 100).toFixed(1)} şeffaf=%${(alphaCoverage.transparentPixelRatio * 100).toFixed(1)} · önizleme kenar-beyazlık-sapması=${borderWhiteness.deviationFromWhite}`);
