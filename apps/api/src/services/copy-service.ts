@@ -26,6 +26,11 @@ function fallbackCopy(productName: string, features: string[], language: CopyLan
 export class CopyService {
   constructor(private readonly config: AppConfig) {}
 
+  /** Madde 6: yapılandırılmamışsa generate() hiç ücretli çağrı yapmaz (yerel şablona düşer) — çağıran taraf bütçe rezervasyonunu bu durumda atlayabilir. */
+  isConfigured() {
+    return Boolean(this.config.OPENAI_API_KEY);
+  }
+
   async generate(productName: string, features: string[], language: CopyLanguage = "tr", channel: CopyChannel = "marketplace") {
     if (!this.config.OPENAI_API_KEY) return fallbackCopy(productName, features, language);
 

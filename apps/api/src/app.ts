@@ -18,7 +18,8 @@ import { rateLimit } from "./rate-limit.js";
 import { CopyService } from "./services/copy-service.js";
 import { BackgroundRemovalError } from "./services/background-removal-service.js";
 import { ROUTE_TABLE_VERSION } from "./services/image-router.js";
-import { exportPresets, ImageService, type BudgetGuard } from "./services/image-service.js";
+import { exportPresets, ImageService, BudgetExceededError, type BudgetGuard } from "./services/image-service.js";
+import { COPY_GENERATION_ESTIMATED_USD } from "./services/pricing.js";
 import { PasswordResetService } from "./services/password-reset-service.js";
 import { PushNotificationService } from "./services/push-notification-service.js";
 import { SceneGenerationError } from "./services/scene-generation-service.js";
@@ -864,7 +865,24 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
 
   app.post("/api/copy/generate", rateLimit(10), requireAuth, async (request, response) => {
     const input = copySchema.parse(request.body);
-    response.json({ text: await copyService.generate(input.product_name, input.features, input.language, input.channel) });
+    // Madde 6: bu uç kredi düşmüyor ve öncesinde hiçbir günlük bütçe kapağına
+    // tabi değildi — CopyService.generate() yapılandırılıyken (OPENAI_API_KEY
+    // varsa) gerçek bir ücretli OpenAI çağrısı yapıyor. Diğer tüm ücretli
+    // çağrılarla aynı atomik rezerve/settle/release deseni uygulanır; yapılandırılmamışsa
+    // (yerel şablona düşülüyor, ücretsiz) rezervasyon hiç yapılmaz.
+    if (!copyService.isConfigured()) {
+      return response.json({ text: await copyService.generate(input.product_name, input.features, input.language, input.channel) });
+    }
+    const reservation = await budgetGuard.reserve("openai", "copy_generation", COPY_GENERATION_ESTIMATED_USD);
+    if (!reservation.reserved) throw new BudgetExceededError(`Günlük yapay zekâ bütçesi doldu (openai/copy_generation için ~$${COPY_GENERATION_ESTIMATED_USD} rezerve edilemedi).`);
+    try {
+      const text = await copyService.generate(input.product_name, input.features, input.language, input.channel);
+      if (reservation.reservationId) await budgetGuard.settle(reservation.reservationId, COPY_GENERATION_ESTIMATED_USD);
+      response.json({ text });
+    } catch (error) {
+      if (reservation.reservationId) await budgetGuard.release(reservation.reservationId);
+      throw error;
+    }
   });
 
   app.get("/api/iap/products", requireAuth, (_request, response) => {
@@ -958,6 +976,9 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     if (error instanceof PerspectiveCorrectionError) return response.status(error.statusCode).json({ error: error.message, code: "INVALID_PERSPECTIVE_POINTS", error_code: "INVALID_PERSPECTIVE_POINTS" });
     if (error instanceof SocialIdentityError) return response.status(error.statusCode).json({ error: safeApiError(error.code), code: error.code, error_code: error.code });
     if (error instanceof AppleIapError) return response.status(error.statusCode).json({ error: safeApiError(error.code), code: error.code, error_code: error.code });
+    // Madde 6: senkron uçlarda (ör. /api/copy/generate) fırlatılan bütçe aşımı — kuyruklu
+    // iş yolunda bu zaten jobErrorCode() ile "AI_BUDGET_EXCEEDED" olarak işleniyordu.
+    if (error instanceof BudgetExceededError) return response.status(503).json({ error: "Yapay zekâ üretim bütçesi şu anda dolu.", code: "AI_BUDGET_EXCEEDED", error_code: "AI_BUDGET_EXCEEDED" });
     const requestId = (request as Request & { requestId?: string }).requestId;
     // V23: beklenmeyen hata — istek kimliği/kullanıcı/yol ile korele, PII'siz raporla.
     errorReporter.report(error, {

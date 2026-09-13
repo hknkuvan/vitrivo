@@ -28,6 +28,14 @@ export function estimateOpenAiCostUsd(estimatedInputTokens: number, estimatedOut
   return round5((estimatedInputTokens / 1_000_000) * 0.40 + (estimatedOutputTokens / 1_000_000) * 1.60);
 }
 
+/**
+ * Madde 6: `/api/copy/generate` (CopyService, metin üretimi) tek başına ücretsiz
+ * ve kredi düşülmeden çağrılabiliyordu, günlük bütçe rezervasyonu da yoktu —
+ * her ücretli görsel üretiminde olduğu gibi burada da atomik rezervasyon
+ * kullanılsın diye temkinli bir üst-sınır (800 girdi + 300 çıktı token) tahmini.
+ */
+export const COPY_GENERATION_ESTIMATED_USD = estimateOpenAiCostUsd(800, 300);
+
 function round5(value: number) {
   return Math.round(value * 100_000) / 100_000;
 }
