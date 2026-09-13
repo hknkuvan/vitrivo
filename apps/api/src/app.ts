@@ -548,7 +548,11 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     response.status(202).json({ job_id: jobId, status: "pending", balance: await store.creditBalance(userId) });
   });
 
+  // Madde 7: mobil uygulamada (apps/mobile) hiçbir yerde çağrılmıyor — grep ile doğrulandı
+  // (2026-09-13). Kaldırılmadı çünkü eski/bilinmeyen bir istemci hâlâ kullanıyor olabilir;
+  // yalnız `Deprecation` başlığıyla işaretlendi. Davranış/durum kodu DEĞİŞMEDİ.
   app.post("/api/images/fix-perspective", requireAuth, async (request, response) => {
+    response.setHeader("Deprecation", "true");
     const input = fixPerspectiveSchema.parse(request.body);
     const userId = (request as AuthenticatedRequest).userId;
     if (!(await store.ownsObject(input.object_key, userId))) return response.status(404).json({ error: "Görsel bulunamadı." });
@@ -588,7 +592,11 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
     }))) });
   });
 
+  // Madde 7: mobil uygulamada hiçbir yerde çağrılmıyor — yalnız eski galeri kayıtlarının
+  // processing_mode==='watermark' etiketi görüntüleniyor (screens.tsx galleryJobTitle),
+  // canlı bir çağrı yok. Kaldırılmadı, yalnız `Deprecation` başlığıyla işaretlendi.
   app.post("/api/images/watermark", requireAuth, async (request, response) => {
+    response.setHeader("Deprecation", "true");
     const input = watermarkSchema.parse(request.body);
     const userId = (request as AuthenticatedRequest).userId;
     if (!(await store.ownsObject(input.object_key, userId))) return response.status(404).json({ error: "Görsel bulunamadı." });

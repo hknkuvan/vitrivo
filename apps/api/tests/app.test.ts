@@ -234,6 +234,8 @@ describe("MVP API", () => {
     });
     expect(perspective.status).toBe(200);
     expect(perspective.body.preview_url).toContain("/storage/");
+    // Madde 7: mobilde çağrılmıyor, yalnız Deprecation başlığıyla işaretli — davranış aynı.
+    expect(perspective.headers["deprecation"]).toBe("true");
     const remove = await request(app).post("/api/images/remove-bg").set("Authorization", `Bearer ${token}`).send({ object_key: upload.body.object_key });
     expect(remove.status).toBe(202);
     const removed = await waitForJob(remove.body.job_id);
@@ -323,6 +325,8 @@ describe("MVP API", () => {
       object_key: adjusted.body.object_key, text: "Vitrivo", opacity: 0.7, position: "southeast"
     }).expect(200);
     expect(watermarked.body.preview_url).toContain("/storage/");
+    // Madde 7: mobilde çağrılmıyor, yalnız Deprecation başlığıyla işaretli — davranış aynı.
+    expect(watermarked.headers["deprecation"]).toBe("true");
 
     const exported = await request(app).post("/api/images/export-sizes").set(auth).send({
       object_key: watermarked.body.object_key, presets: ["square_1080", "portrait_4_5"]
