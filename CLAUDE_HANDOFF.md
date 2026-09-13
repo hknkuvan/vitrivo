@@ -1,11 +1,25 @@
 # Vitrivo — devir notu
 
-## CURRENT TRUTH / GÜNCEL GERÇEK — 2026-09-11
+## CURRENT TRUTH / GÜNCEL GERÇEK — 2026-09-13
 
 - Repo `main`; canlı API yalnız Railway: `https://vitrivo-api-production.up.railway.app`.
 - Aktif görsel runtime: OpenAI `gpt-image-2` (beyaz fon low; üretken modlar medium), şeffaf kesim için yapılandırmaya göre remove.bg veya PhotoRoom. Fal/FASHN/BFL/FLUX/Azure MAI/Render aktif değildir.
 - Build #35 App Store Connect'te bulunuyor; bu dosyadaki daha eski build/Render anlatımları tarihsel kayıttır. Hakan istemeden deploy, EAS build veya submit yapılmaz.
-- TR/EN kalıcı uygulama içi dil seçimi, kod tabanlı hata yerelleştirme, galeri thumbnail hattı ve doğru galeri boş durumları 2026-09-11 çalışma dalında hazırlanmıştır; migration `202609110016_job_error_codes_and_thumbnails.sql` uygulanmadan yeni backend alanları canlı sayılmaz.
+- TR/EN kalıcı uygulama içi dil seçimi, kod tabanlı hata yerelleştirme, galeri thumbnail hattı ve doğru galeri boş durumları 2026-09-11 çalışma dalında hazırlanmış, migration `202609110016_job_error_codes_and_thumbnails.sql` uygulanmıştır.
+- **2026-09-13 "son tamamlama turu" (madde 1-9, commit'ler `6d92426`..`43d5f71`, `main`'e push'landı):**
+  galeri `ScrollView`→`FlatList` sanallaştırma; TR/EN'de ~24 eksik hata kodu +
+  InputGateError için sunucu-taraflı doğru dilde metnin artık istemcide
+  görmezden gelinmemesi (`localized: true`); auth'ta timing-bazlı hesap
+  enumeration'ı kapatan bcrypt/e-posta gönderim düzeltmeleri + hesap kurtarma
+  regresyon testleri; `/api/copy/generate`'in artık diğer ücretli uçlarla aynı
+  atomik AI bütçe rezervasyonuna tabi olması; ölü `fix-perspective`/`watermark`
+  endpoint'lerinin `Deprecation` başlığıyla işaretlenmesi (silinmedi); mock/
+  fixture soak test altyapısı (`tests/soak.test.ts`); salt-okunur görsel QA
+  ölçüm katmanı (`qa-metrics.ts`, alfa kapsamı + kenar beyazlığı). GPT model/
+  kalite/prompt/mod eşiği hiçbirinde DEĞİŞTİRİLMEDİ. apps/api 42/42 dosya ·
+  262/262 test yeşil, apps/mobile typecheck temiz. Railway deploy/EAS build
+  yapılmadı — yalnız `git push origin main` (Railway auto-deploy tetiklenmiş
+  olabilir, ayrıca doğrulanmadı).
 - App Store gönderimi ertelendi. İnceleme parolası, telefon, API anahtarları ve banka bilgileri bu repoya yazılmaz.
 
 ## TARİHSEL DEVİR KAYDI — aşağıdaki eski durum güncel talimat değildir

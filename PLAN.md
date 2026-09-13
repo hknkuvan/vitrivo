@@ -15,6 +15,36 @@ Codex ve Claude'un ortak çalışma panosu. **Codex plan yazar, Claude kod yazar
 
 ## Backlog
 
+### 2026-09-13 — Madde 11: düşük öncelikli notlar (VITRIVO son tamamlama turu denetiminden, aciliyeti yok)
+
+Bu turun (madde 1-9) denetimlerinde görülen ama şu an müdahale gerektirmeyen,
+gelecekte değerlendirilebilecek noktalar:
+
+- **Push bildirimi sırası** — `job-worker.ts`da `markJobNotified` çağrısı
+  `push.send`'den ÖNCE `true` dönüyor; worker tam o arada çökerse bildirim
+  hiç gitmez ama tekrar da denenmez ("en fazla bir kez" — kasıtlı, çift
+  bildirim yerine kayıp bildirimi tercih ediyor). Kullanıcı yine de galeriden
+  sonucu görebildiği için düşük risk; istenirse "en az bir kez" + client-side
+  dedup'a geçiş ayrı bir iş olarak değerlendirilebilir.
+- **Kimlik doğrulama (identity) vision kontrolü bütçesiz** —
+  `product-identity-service.ts`'teki `structuredVision` (OpenAI vision, iki
+  görsel + 900 çıktı token) her zaman zaten bütçelenmiş bir görsel üretiminin
+  ARDINDAN çalışıyor (bağımsız/spamlanabilir bir uç değil), bu yüzden
+  `/api/copy/generate` gibi acil değildi; yine de tam maliyet görünürlüğü
+  isteniyorsa bu çağrı da `budgetGuard` ile sarılabilir. Kalite eşiği/prompt'a
+  dokunmadan yalnız maliyet takibi eklemek mümkün — ayrı, dikkatli bir iş.
+- **Rate limiter tek süreç, bellek-içi** (`rate-limit.ts`) — Railway'de tek
+  instance çalıştığı sürece sorun değil; yatay ölçekleme gündeme gelirse
+  Redis/Postgres tabanlı paylaşımlı bir sayaca geçilmeli.
+- **Mağaza tanıtım metni "Perspektif düzeltme" ifadesi** (`STORE_SUBMISSION.md`)
+  — bu muhtemelen Profesyonel Yeniden Çekim'in "açı/perspektif yeniden
+  kurgulama" özelliğine atıfta bulunuyor (kod adı `mode: 'perspective'`), az
+  önce deprecated işaretlenen ayrı köşe-tabanlı `/api/images/fix-perspective`
+  uç noktasıyla KARIŞTIRILMAMALI. Metin değiştirilmedi (App Store'a
+  gönderilmiş olabilir, iş kararı Hakan'a ait); netleştirme istenirse ayrı iş.
+- **`hakankuvan148@gmail.com`** eski test hesabı DB'de duruyor (CLAUDE_HANDOFF.md'den
+  taşınan açık uç, hâlâ çözülmedi) — Supabase panelinden elle silinebilir.
+
 ### 2026-09-11 — ÖNCELİKLİ ÜRÜN KALİTESİ KUYRUĞU: TR/EN, hata metinleri, galeri, hesap ve güncel dokümanlar
 
 **DURUM (2026-09-11):** Hakan'ın bu turdaki açık talebiyle L01–L05 doğrudan Codex tarafından tamamlandı. Runtime değişiklikleri `a6b1628`, güncel doküman temizliği `384a602`. Dil seçimi reaktif ve SecureStore'da kalıcı; API/job hataları kararlı kodlarla mobilde TR/EN gösteriliyor; yeni işler için 480 px WebP galeri thumbnail'ı ve doğru filtre boş durumları var; sahte görünüm satırı kaldırıldı ve sürüm native config'ten okunuyor. Eski galeri kayıtları thumbnail yoksa tam görsele kontrollü fallback yapar. Migration: `202609110016_job_error_codes_and_thumbnails.sql`. API 245/245 test, API build, mobil typecheck ve Expo Doctor 18/18 geçti. Railway deploy, push ve EAS/TestFlight build yapılmadı.
@@ -303,6 +333,26 @@ Kaynaklar: [BFL fiyatlandırma](https://bfl.ai/pricing?category=flux.2), [BFL AP
 ## Doing
 
 ## Done
+
+### 2026-09-13 — VITRIVO son tamamlama turu, madde 1-9 (Claude; Hakan'ın 11 maddelik son denetim/iş listesi)
+
+Hakan'ın "kalan işler / son tamamlama turu" talimatındaki 11 maddeden 1-9 tamamlandı,
+her madde ayrı commit ve testle (`main`'e push'landı, sırayla): `6d92426` (madde 2),
+`e8804d1` (madde 3), `82ece9c` (madde 4), `2b97e3a` (madde 6), `fc8f224` (madde 7),
+`e4e7d53` (madde 8), `43d5f71` (madde 9). Madde 1 ve 5 saf denetimdi (kod değişikliği
+gerekmedi — bulgular aşağıda). Madde 10-11 bu commit'te.
+
+- **Madde 1 (denetim)** — git/PLAN.md/CLAUDE_HANDOFF.md doğrulandı, HEAD `36d9414`→bu turun başlangıcı.
+- **Madde 2** — `apps/mobile/screens.tsx` `GalleryScreen`: `ScrollView`+manuel wrap → `FlatList numColumns=2`. Yalnız görünür kartlar mount edilir (RevealImage/thumbnail yalnız görünür hücrede çekilir). "Yeni Çekim" fayansı grid veri dizisinin son öğesi (ayrı footer değil). Server-side thumbnail zaten L03'te bitmişti, backfill job gerekmedi.
+- **Madde 3** — TR/EN denetiminde ~24 hata kodunun (`INVALID_PROVIDER_OUTPUT`, `CUTOUT_*`, `SOCIAL_IDENTITY_*`, `IAP_*`, vb.) `errorMessages.ts`'te karşılığı olmadığı bulundu → eklendi. Daha köklü bulgu: Q02 InputGateService sunucuda `pick(language,...)` ile doğru dilde metin üretiyordu ama mobil bunu hep görmezden gelip code'a göre jenerik mesaj gösteriyordu — `app.ts` artık `localized: true` gönderiyor, mobil bu bayrakla server metnini doğrudan kullanıyor. Yeni regresyon testi `tests/error-code-i18n.test.ts` (statik kod taraması, gelecekte kapsanmayan yeni kod eklenirse kırılır).
+- **Madde 4** — Auth/hesap kurtarma: token expiry/reuse zaten DB seviyesinde atomikti (doğrulandı). Gerçek bulgu: `/api/auth/login`'de kullanıcı yok/social-only iken bcrypt.compare atlanıyordu (timing-bazlı enumeration) → her durumda `TIMING_SAFE_DUMMY_HASH`'e karşı çalıştırılıyor. `forgot-password`/`resend-verification`'da e-posta gönderimi request/response döngüsünü bekliyordu (aynı timing sızıntısı) → fire-and-forget yapıldı (signup'taki strictDelivery yolu değişmedi). E-posta/sosyal hesap birleşmesi zaten doğru çalışıyordu (doğrulandı, test eklendi). Yeni test: `tests/account-recovery.test.ts` (7 test).
+- **Madde 5 (denetim, değişiklik yok)** — worker restart (Postgres `for update skip locked` + 8dk stale reclaim), R2 geçici hata toleransı (V03 — depolama hatası ücretli üretimi tekrarlatmıyor), duplicate push bildirimi (`markJobNotified` idempotent) — üçü de zaten sağlam ve test edilmişti.
+- **Madde 6** — `/api/copy/generate` (metin üretimi) kredi düşmüyordu VE hiçbir günlük AI bütçe kapağına tabi değildi — pricing.ts'te hazır duran ama hiç kullanılmayan `estimateOpenAiCostUsd` bunu doğruladı. `COPY_GENERATION_ESTIMATED_USD` eklendi, route artık diğer ücretli uçlarla aynı atomik reserve/settle/release desenini kullanıyor; global hata middleware'i `BudgetExceededError`'ı 503 `AI_BUDGET_EXCEEDED`'e çeviriyor. Yeni test: `tests/copy-generation-budget.test.ts`.
+- **Madde 7** — `/api/images/fix-perspective` ve `/api/images/watermark` mobilde hiçbir yerde çağrılmıyor (grep ile doğrulandı). Kaldırılmadı (bilinmeyen istemci riski), yalnız `Deprecation: true` HTTP başlığıyla işaretlendi.
+- **Madde 8** — `tests/soak.test.ts`: gerçek/ücretli çağrı yapmadan (local-basic) 24 iş art arda worker'dan geçiriliyor, terminal durum/çift kayıt/galeri sayfalama tutarlılığı doğrulanıyor.
+- **Madde 9** — `src/services/qa-metrics.ts`: salt okunur, üretim yoluna hiç bağlı olmayan iki ölçüm fonksiyonu (`measureAlphaCoverage`, `measureBorderWhiteness`). `npm run qa:background` artık `qa-output/measurements.json` yazıyor — çıktının kendisi değişmedi.
+
+**Kısıtlar korundu:** Railway deploy/EAS build yapılmadı, GPT model/kalite/prompt/mod eşiği hiçbirinde değiştirilmedi, ücretli gerçek API çağrısı yapılmadı, API anahtarı okunmadı/loglanmadı/commit'lenmedi. apps/api 42/42 dosya · 262/262 test yeşil (madde 9 sonu); apps/mobile typecheck her adımda temiz.
 
 ### 2026-09-11 — V23/V10/V09/V04/V24/V11: kredi güvenliği + gözlemlenebilirlik + dayanıklılık (Claude; Hakan "hepsini tamamla + push + migration" dedi)
 

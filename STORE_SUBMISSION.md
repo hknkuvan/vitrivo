@@ -1,6 +1,6 @@
 # Vitrivo — App Store Connect 1.0 Gönderim Paketi
 
-## CURRENT TRUTH / GÜNCEL GERÇEK — 2026-09-11
+## CURRENT TRUTH / GÜNCEL GERÇEK — 2026-09-13 (madde 10 denetiminde yeniden doğrulandı, içerik değişmedi)
 
 - Canlı API yalnız Railway: `https://vitrivo-api-production.up.railway.app`.
 - Aktif görsel sağlayıcıları: OpenAI (`gpt-image-2`), remove.bg ve PhotoRoom. Fal, FASHN, BFL/FLUX, Azure MAI ve Render aktif runtime değildir.

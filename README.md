@@ -1,12 +1,15 @@
 # Vitrivo — AI Ürün Fotoğrafı
 
-## Güncel çalışma gerçeği (2026-09-11)
+## Güncel çalışma gerçeği (2026-09-13)
 
-- Backend Railway'de çalışır; `main` push otomatik deploy tetikler.
+- Backend Railway'de çalışır (`https://vitrivo-api-production.up.railway.app`); `main` push otomatik deploy tetikler.
 - Beyaz Fon `gpt-image-2` low; profesyonel ve görselleştirme modları `gpt-image-2` medium kullanır.
 - Gerçek şeffaf PNG yalnız yapılandırılmış remove.bg/PhotoRoom hattından gelir.
 - Fal, FASHN, BFL/FLUX, Azure MAI ve Render aktif runtime değildir.
+- Depolama Cloudflare R2 üzerinde (`STORAGE_MODE=r2`); yerel disk yalnız geliştirme/test ortamı.
+- Apple IAP (App Store Server API imzalı doğrulama, sunucu bildirimleri, iade/iptal, idempotency) canlı ve test edilmiş.
 - Mobil Türkçe/İngilizceyi cihazdan başlatır ve hesap ekranındaki seçimi SecureStore'da kalıcı tutar.
+- Galeri ızgarası FlatList ile sanallaştırılmış — yalnız görünür kartların thumbnail'ı yüklenir.
 - Hakan açıkça istemeden Railway deploy veya EAS/TestFlight build alınmaz.
 
 Türk butik ve küçük e-ticaret satıcıları için ürün fotoğrafını hazır sahnelere yerleştiren ve Türkçe ilan açıklaması üreten iOS MVP'si.
@@ -125,14 +128,18 @@ adresi kullanılmalıdır. Yayında HTTPS zorunludur.
 
 ## Kritik üretim işleri
 
-Bu sürüm geliştirme için çalışan dikey dilimdir. App Store'a gönderilmeden önce:
+Madde 10 denetimi (2026-09-13): bu listedeki "R2/S3'e geçiş", "imzalı IAP doğrulaması"
+ve "gizlilik/hesap silme" maddeleri daha önce burada hâlâ yapılacakmış gibi
+duruyordu — üçü de tamamlanmış durumda (bkz. yukarıdaki "Güncel çalışma
+gerçeği"). Gerçekten açık kalanlar:
 
-- Apple/Google gerçek cihaz oturumları ve e-posta teslimatı production kimlik bilgileriyle uçtan uca doğrulanmalı.
-- Yerel dosya servisi Cloudflare R2/S3 ve süreli URL'lerle değiştirilmeli.
-- App Store Server API ile imzalı işlem doğrulaması ve tekrar-kredi engeli tamamlanmalı.
-- Gizlilik politikası, kullanım koşulları ve uygulama içinden veri/hesap silme eklenmeli.
-- PhotoRoom çıktıları farklı ürün türleriyle kalite testinden geçirilmeli.
-- Xcode'da gerçek cihaz, TestFlight ve StoreKit sandbox testleri yapılmalı.
+- Gerçek cihazda uçtan uca TestFlight/StoreKit sandbox testi (girişler, satın
+  alma/restore, arka plan işi + push bildirimi) — App Store 1.0 gönderimi
+  öncesi kullanıcı tarafından elle yapılacak.
+- App Store Connect panel adımları (screenshot, App Privacy formu, App Review
+  demo hesabı, IAP review görüntüsü) — bkz. `STORE_SUBMISSION.md`.
+- PhotoRoom/remove.bg çıktılarının farklı ürün türleriyle (cam, ince sap,
+  şeffaf malzeme) genişletilmiş insan QA'sı — `apps/api/qa/README.md`.
 
 ## Klasörler
 
