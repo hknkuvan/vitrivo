@@ -188,7 +188,7 @@ export async function requestJSON<T>(path: string, options: RequestInit = {}, to
     clearTimeout(timer);
   }
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new VitrivoApiError(data.error_code ?? data.code ?? `HTTP_${response.status}`, response.status, data.error);
+  if (!response.ok) throw new VitrivoApiError(data.error_code ?? data.code ?? `HTTP_${response.status}`, response.status, data.error, data.localized === true);
   return data as T;
 }
 

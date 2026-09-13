@@ -683,7 +683,10 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
       }
     } catch (error) {
       if (error instanceof InputGateError) {
-        return response.status(error.statusCode).json({ error: error.message, code: error.code, guidance: error.guidance });
+        // Madde 3: error.message burada zaten `pick(language, tr, en)` ile istek dilinde
+        // seçilmiş gerçek metin — jenerik safeApiError() gibi TR-sabit/redakte değil.
+        // Mobil taraf bunu code'a bakmadan doğrudan gösterebilsin diye işaretliyoruz.
+        return response.status(error.statusCode).json({ error: error.message, code: error.code, guidance: error.guidance, localized: true });
       }
       throw error;
     }
