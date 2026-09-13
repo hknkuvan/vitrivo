@@ -88,6 +88,10 @@ const fixPerspectiveSchema = z.object({
   object_key: z.string().min(1),
   corners: z.array(z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) })).length(4)
 });
+// Madde 4: hesap var mı yok mu sorusunun yanıt SÜRESİNDEN sızmaması için — kullanıcı
+// bulunamadığında/parolası olmadığında da bu sabit hash'e karşı bcrypt.compare çalıştırılır.
+// Gerçek bir parolanın karşılığı değildir, yalnız zamanlama normalizasyonu içindir.
+const TIMING_SAFE_DUMMY_HASH = "$2b$12$YM0bFp0QLDSPdpH2vjbU4O4e6bOSTOPTYhl9Qvvp.GOEtNaZL3Yae";
 const forgotPasswordSchema = z.object({ email: emailSchema, language: languageSchema });
 const resetPasswordSchema = z.object({ token: z.string().min(32).max(256), password: passwordSchema });
 const directUploadTicketSchema = z.object({
@@ -259,7 +263,11 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
   app.post("/api/auth/login", async (request, response) => {
     const input = loginSchema.parse(request.body);
     const user = await store.findUserByEmail(input.email);
-    if (!user?.passwordHash || !(await bcrypt.compare(input.password, user.passwordHash))) return response.status(401).json({ error: "E-posta veya şifre hatalı." });
+    // Madde 4: kullanıcı yoksa/social-only ise bcrypt.compare'i atlamak, hesabın var
+    // olup olmadığını yanıt süresinden sızdırır (timing-based enumeration). Her durumda
+    // aynı maliyetli karşılaştırma çalıştırılır.
+    const passwordMatches = await bcrypt.compare(input.password, user?.passwordHash ?? TIMING_SAFE_DUMMY_HASH);
+    if (!user?.passwordHash || !passwordMatches) return response.status(401).json({ error: "E-posta veya şifre hatalı." });
     if (config.REQUIRE_EMAIL_VERIFICATION && !user.emailVerifiedAt) return response.status(403).json({ error: "Giriş yapmadan önce e-posta adresinizi doğrulayın.", code: "EMAIL_NOT_VERIFIED" });
     return response.json({ access_token: await createSession(user.id, store, config), token_type: "bearer" });
   });
@@ -332,11 +340,12 @@ export function createApp(options: { config?: AppConfig; store?: Store; startWor
         createdAt: new Date().toISOString()
       });
       if (passwordResetService.isConfigured()) {
-        try {
-          await passwordResetService.send(user.email, token, input.language);
-        } catch (error) {
+        // Madde 4: gönderimi burada beklemek, "bu e-posta kayıtlı mı" sorusunun
+        // yanıt SÜRESİNDEN sızmasına yol açar (mesaj metni jenerik olsa bile).
+        // Arka planda devam etsin; hata yalnız loglanır.
+        passwordResetService.send(user.email, token, input.language).catch((error) => {
           console.error("[forgot-password] e-posta gönderilemedi", error);
-        }
+        });
       } else developmentToken = token;
     }
     return response.status(202).json({
@@ -1090,11 +1099,23 @@ async function issueEmailVerification(userId: string, email: string, store: Stor
   const token = randomBytes(32).toString("hex");
   await store.createEmailVerificationToken({ id: randomUUID(), userId, tokenHash: hashResetToken(token), expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), createdAt: new Date().toISOString() });
   if (emailService.isConfigured()) {
-    try {
-      await emailService.sendVerification(email, token, language);
-    } catch (error) {
+    const delivery = emailService.sendVerification(email, token, language).catch((error) => {
       console.error("[email-verification] e-posta gönderilemedi", error);
-      if (strictDelivery) throw new Error("Doğrulama e-postası gönderilemedi. Lütfen biraz sonra tekrar deneyin.");
+      throw error;
+    });
+    // Madde 4: signup akışı (strictDelivery) teslimatın gerçekten başarılı olduğunu
+    // bilmek zorunda, o yüzden bekler. Yeniden gönderme (resend-verification) ise
+    // enumeration'a açık bir uç — e-posta gönderimini burada beklemek, hesabın
+    // kayıtlı+doğrulanmamış olup olmadığını yanıt süresinden sızdırır. O akışta
+    // gönderim arka planda devam eder, hata varsa yalnız loglanır.
+    if (strictDelivery) {
+      try {
+        await delivery;
+      } catch {
+        throw new Error("Doğrulama e-postası gönderilemedi. Lütfen biraz sonra tekrar deneyin.");
+      }
+    } else {
+      delivery.catch(() => undefined);
     }
   }
   return token;
